@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
-import AdminPanel, { type AdminAudit } from "./AdminPanel";
+import AdminPanel, { type AdminAudit, type AdminFirmTombstone } from "./AdminPanel";
 import "./admin.css";
 import {
   customerFromCloud,
@@ -1757,6 +1757,8 @@ export default function App() {
   const [newFirm, setNewFirm] = useState({ companyName: "", ownerName: "", username: "", password: "", phone: "", city: "", plan: "7 Günlük Demo" });
   const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "Kd!2026#92", companyName: "KON-DES METAL", ownerName: "Mustafa Duysak", phone: "0530 695 92 68", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
   useEffect(() => { writeStoredValue("marhlab.admin.firms.v1", adminFirms); }, [adminFirms]);
+  const [adminFirmTombstones, setAdminFirmTombstones] = useState<AdminFirmTombstone[]>(() => readStoredArray("marhlab.admin.firm-tombstones.v1", [], (value) => ({ firm: normalizeAdminFirm(value?.firm), deletedAt: String(value?.deletedAt || new Date().toISOString()) })));
+  useEffect(() => { writeStoredValue("marhlab.admin.firm-tombstones.v1", adminFirmTombstones); }, [adminFirmTombstones]);
   const [adminAudits, setAdminAudits] = useState<AdminAudit[]>(() => readLocalAudit());
   const [adminAuditLoading, setAdminAuditLoading] = useState(false);
   const [adminAuditConfigured, setAdminAuditConfigured] = useState(false);
@@ -1846,7 +1848,9 @@ export default function App() {
         const remote = await fetchAdminTenants();
         if (cancelled) return;
         const merged = new Map<string, any>(adminFirms.filter((firm) => typeof firm.username === "string").map((firm) => [firm.username.toLowerCase(), firm]));
-        (Array.isArray(remote) ? remote : []).map(tenantFromCloud).map(normalizeAdminFirm).forEach((firm) => merged.set(firm.username.toLowerCase(), { ...merged.get(firm.username.toLowerCase()), ...firm }));
+        const removedIds = new Set(adminFirmTombstones.map((item) => item.firm.id));
+        const removedUsers = new Set(adminFirmTombstones.map((item) => item.firm.username.toLowerCase()));
+        (Array.isArray(remote) ? remote : []).map(tenantFromCloud).map(normalizeAdminFirm).filter((firm) => !removedIds.has(firm.id) && !removedUsers.has(firm.username.toLowerCase())).forEach((firm) => merged.set(firm.username.toLowerCase(), { ...merged.get(firm.username.toLowerCase()), ...firm }));
         setAdminFirms([...merged.values()]);
         setAdminCloudReady(true);
         publishSyncStatus("synced", "Firma kayıtları buluttan güncellendi.");
@@ -1855,7 +1859,7 @@ export default function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, [viewMode]);
+  }, [viewMode, adminFirmTombstones]);
 
   useEffect(() => {
     if (viewMode !== "admin" || !adminCloudReady || !supabase) return;
@@ -4647,6 +4651,8 @@ export default function App() {
         <AdminPanel
           firms={adminFirms}
           setFirms={setAdminFirms}
+          firmTombstones={adminFirmTombstones}
+          setFirmTombstones={setAdminFirmTombstones}
           audits={adminAudits}
           auditConfigured={adminAuditConfigured}
           auditLoading={adminAuditLoading}
