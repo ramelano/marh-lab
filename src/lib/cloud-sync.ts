@@ -56,7 +56,12 @@ function enqueue(job: QueueJob) {
 async function perform(job: QueueJob) {
   if (!supabase) return;
   if (job.operation === "audit") {
-    const { error } = await supabase.functions.invoke("admin-audit-log", { body: job.rows[0] });
+    const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+    if (!token) throw new Error("Admin audit oturumu bulunamadı.");
+    const { error } = await supabase.functions.invoke("admin-audit-log", {
+      body: { operation: "write", audit: job.rows[0] },
+      headers: { Authorization: `Bearer ${token}` },
+    });
     if (error) throw error;
     return;
   }
@@ -190,10 +195,24 @@ export async function fetchAdminTenants() {
 }
 
 export async function fetchAdminAuditLogs(limit = 500) {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(limit);
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+  if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
+  const { data, error } = await supabase.functions.invoke("admin-audit-log", {
+    body: { operation: "list", limit },
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (error) throw error;
-  return data || [];
+  return Array.isArray(data?.audits) ? data.audits : [];
+}
+
+export async function createAdminAuditSession(username: string, password: string) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.functions.invoke("admin-audit-log", {
+    body: { operation: "authenticate", username, password },
+  });
+  if (error || !data?.token) return null;
+  if (typeof window !== "undefined") window.sessionStorage.setItem("marhlab.audit.session", data.token);
+  return String(data.token);
 }
 
 export async function writeAdminAuditLog(entry: Record<string, unknown>) {
@@ -204,7 +223,12 @@ export async function writeAdminAuditLog(entry: Record<string, unknown>) {
     return false;
   }
   try {
-    const { error } = await supabase.functions.invoke("admin-audit-log", { body: payload });
+    const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+    if (!token) throw new Error("Admin audit oturumu bulunamadı.");
+    const { error } = await supabase.functions.invoke("admin-audit-log", {
+      body: { operation: "write", audit: payload },
+      headers: { Authorization: `Bearer ${token}` },
+    });
     if (!error) return true;
   } catch { /* Edge erişilemiyorsa offline kuyruğuna düş */ }
   enqueue({ id: crypto.randomUUID(), table: "audit_logs", rows: [payload], conflict: "idempotency_key", operation: "audit", updatedAt: new Date().toISOString() });

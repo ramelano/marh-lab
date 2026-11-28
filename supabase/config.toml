@@ -1,0 +1,4 @@
+# admin-audit-log kendi kısa ömürlü HMAC admin oturumunu doğrular.
+# Supabase Auth JWT kullanılmadığı için gateway JWT doğrulaması kapatılmalıdır.
+[functions.admin-audit-log]
+verify_jwt = false

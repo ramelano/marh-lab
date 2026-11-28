@@ -27,6 +27,7 @@ create index if not exists audit_logs_actor_idx on public.audit_logs (actor);
 create index if not exists audit_logs_action_idx on public.audit_logs (action);
 create index if not exists audit_logs_tenant_idx on public.audit_logs (tenant_id);
 
--- Üretimde yalnızca admin rolü/servisi SELECT/INSERT yapabilmelidir.
--- Bu uygulamanın özel kullanıcı adı/şifre oturumu Supabase Auth JWT üretmediği için
--- aşağıdaki politikalar otomatik açılmaz; mevcut RLS/GRANT modeline göre ayrıca tanımlanmalıdır.
+-- Özel marhlab-admin oturumu Supabase Auth JWT üretmez. İstemci anon anahtarıyla
+-- audit tablosuna doğrudan erişemez; okuma/yazma Edge Function service-role üzerinden yapılır.
+alter table public.audit_logs enable row level security;
+revoke all on table public.audit_logs from anon, authenticated;

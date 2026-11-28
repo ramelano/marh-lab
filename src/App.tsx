@@ -17,6 +17,7 @@ import {
   tenantFromCloud,
   uploadFirmLogo,
   fetchAdminAuditLogs,
+  createAdminAuditSession,
   writeAdminAuditLog,
   publishTenantMutation,
   subscribeToTenantMutations,
@@ -1768,7 +1769,7 @@ export default function App() {
   };
   const refreshAdminAudits = async () => {
     setAdminAuditLoading(true);
-    try { const remote = await fetchAdminAuditLogs(); if (remote.length) { setAdminAudits(remote); setAdminAuditConfigured(true); writeStoredValue(ADMIN_AUDIT_KEY, remote); } }
+    try { const remote = await fetchAdminAuditLogs(); setAdminAudits(remote); setAdminAuditConfigured(true); writeStoredValue(ADMIN_AUDIT_KEY, remote); }
     catch { setAdminAuditConfigured(false); }
     finally { setAdminAuditLoading(false); }
   };
@@ -2146,6 +2147,7 @@ export default function App() {
       setLoginError("");
       setAdminCloudReady(false);
       setShowLoginModal(false);
+      if (supabase) await createAdminAuditSession(u, p);
       void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
       setViewMode("admin");
       return;
