@@ -1,0 +1,145 @@
+/* MARH-LAB shadcn/ui visual system — behavior-neutral surface layer */
+:root {
+  --background: 0 0% 100%;
+  --foreground: 222.2 47.4% 11.2%;
+  --card: 0 0% 100%;
+  --card-foreground: 222.2 47.4% 11.2%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222.2 47.4% 11.2%;
+  --primary: 221.2 83.2% 53.3%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 210 40% 96.1%;
+  --secondary-foreground: 222.2 47.4% 11.2%;
+  --muted: 210 40% 96.1%;
+  --muted-foreground: 215.4 16.3% 46.9%;
+  --accent: 210 40% 96.1%;
+  --accent-foreground: 222.2 47.4% 11.2%;
+  --destructive: 0 72.2% 50.6%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 214.3 31.8% 91.4%;
+  --input: 214.3 31.8% 91.4%;
+  --ring: 221.2 83.2% 53.3%;
+  --radius: 0.75rem;
+  color-scheme: light;
+}
+
+.marhlab-shell {
+  background: hsl(var(--background)) !important;
+  color: hsl(var(--foreground)) !important;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.marhlab-shell .landing-light-shell,
+.marhlab-shell .member-light-shell { background: hsl(var(--background)) !important; color: hsl(var(--foreground)) !important; }
+.marhlab-shell .landing-light-shell > header,
+.marhlab-shell .landing-light-shell > main,
+.marhlab-shell .landing-light-shell > footer,
+.marhlab-shell .member-light-shell > div,
+.marhlab-shell .member-light-shell section { color: hsl(var(--foreground)); }
+
+/* Shared surface primitives. */
+.marhlab-shell .bg-slate-900\/90,
+.marhlab-shell .bg-slate-900\/85,
+.marhlab-shell .bg-slate-900\/80,
+.marhlab-shell .bg-slate-900\/70,
+.marhlab-shell .bg-slate-900,
+.marhlab-shell .bg-slate-950,
+.marhlab-shell .bg-slate-950\/90,
+.marhlab-shell .bg-slate-800\/80,
+.marhlab-shell .bg-slate-800\/70,
+.marhlab-shell .bg-slate-700\/50 {
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--card-foreground)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+.marhlab-shell [class*="border-slate-"],
+.marhlab-shell [class*="border-amber-"],
+.marhlab-shell [class*="border-sky-"],
+.marhlab-shell [class*="border-violet-"],
+.marhlab-shell [class*="border-emerald-"] { border-color: hsl(var(--border)) !important; }
+.marhlab-shell .text-white,
+.marhlab-shell .text-slate-100,
+.marhlab-shell .text-slate-200,
+.marhlab-shell .text-slate-300 { color: hsl(var(--foreground)) !important; }
+.marhlab-shell .text-slate-400,
+.marhlab-shell .text-slate-500 { color: hsl(var(--muted-foreground)) !important; }
+.marhlab-shell input:not([type="checkbox"]):not([type="file"]),
+.marhlab-shell textarea,
+.marhlab-shell select {
+  background: hsl(var(--background)) !important;
+  color: hsl(var(--foreground)) !important;
+  border: 1px solid hsl(var(--input)) !important;
+  border-radius: calc(var(--radius) - 2px) !important;
+}
+.marhlab-shell input:focus,
+.marhlab-shell textarea:focus,
+.marhlab-shell select:focus { outline: none !important; border-color: hsl(var(--ring)) !important; box-shadow: 0 0 0 3px hsl(var(--ring) / .16) !important; }
+.marhlab-shell button,
+.marhlab-shell a { transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.marhlab-shell .bg-amber-500,
+.marhlab-shell .bg-sky-500,
+.marhlab-shell .bg-violet-500,
+.marhlab-shell .bg-emerald-500 { background: hsl(var(--primary)) !important; color: hsl(var(--primary-foreground)) !important; }
+.marhlab-shell .text-amber-400,
+.marhlab-shell .text-amber-300,
+.marhlab-shell .text-sky-300,
+.marhlab-shell .text-violet-300,
+.marhlab-shell .text-emerald-300 { color: hsl(var(--primary)) !important; }
+
+/* Landing: restrained shadcn application shell. */
+.marhlab-shell .landing-light-shell { min-height: 100%; }
+.marhlab-shell .landing-light-shell nav,
+.marhlab-shell .landing-light-shell .heroui-glass,
+.marhlab-shell .landing-light-shell article,
+.marhlab-shell .landing-light-shell .hero-preview-card,
+.marhlab-shell .landing-light-shell .feature-card,
+.marhlab-shell .landing-light-shell section > div[class*="rounded"] {
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: 0 1px 2px hsl(var(--foreground) / .04), 0 10px 28px hsl(var(--foreground) / .05) !important;
+}
+.marhlab-shell .landing-light-shell nav { margin-top: 16px; }
+.marhlab-shell .landing-light-shell .hero-copy h1 { color: hsl(var(--foreground)) !important; letter-spacing: -.04em; }
+.marhlab-shell .landing-light-shell .gold-gradient { background: none; color: hsl(var(--primary)); -webkit-text-fill-color: currentColor; }
+.marhlab-shell .landing-light-shell .hero-copy p { color: hsl(var(--muted-foreground)) !important; }
+.marhlab-shell .landing-light-shell .island-link { color: hsl(var(--muted-foreground)) !important; border-radius: calc(var(--radius) - 2px); }
+.marhlab-shell .landing-light-shell .island-link:hover { background: hsl(var(--accent)) !important; color: hsl(var(--accent-foreground)) !important; }
+.marhlab-shell .landing-light-shell .island-link.active { background: hsl(var(--primary)) !important; color: hsl(var(--primary-foreground)) !important; }
+
+/* Member workspace: one surface, one spacing scale, shadcn-like tabs and cards. */
+.marhlab-shell .member-light-shell { --member-accent: hsl(var(--primary)); }
+.marhlab-shell .member-light-shell .member-header-card,
+.marhlab-shell .member-light-shell .member-box,
+.marhlab-shell .member-light-shell .member-dashboard-card,
+.marhlab-shell .member-light-shell [class*="shadow-xl"],
+.marhlab-shell .member-light-shell [class*="shadow-2xl"] {
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: 0 1px 2px hsl(var(--foreground) / .04), 0 12px 30px hsl(var(--foreground) / .055) !important;
+}
+.marhlab-shell .member-light-shell .member-header-card { padding: 14px 18px !important; }
+.marhlab-shell .member-light-shell .member-desktop-nav button,
+.marhlab-shell .member-light-shell .member-mobile-dock-item { color: hsl(var(--muted-foreground)) !important; border-radius: calc(var(--radius) - 3px) !important; }
+.marhlab-shell .member-light-shell .member-desktop-nav button:hover,
+.marhlab-shell .member-light-shell .member-desktop-nav button[class*="bg-"],
+.marhlab-shell .member-light-shell .member-mobile-dock-item.is-active { background: hsl(var(--accent)) !important; color: hsl(var(--accent-foreground)) !important; }
+.marhlab-shell .member-light-shell table { border-color: hsl(var(--border)); }
+.marhlab-shell .member-light-shell th { color: hsl(var(--muted-foreground)) !important; background: hsl(var(--muted) / .55) !important; }
+.marhlab-shell .member-light-shell td { color: hsl(var(--foreground)) !important; border-color: hsl(var(--border)) !important; }
+.marhlab-shell .member-light-shell .bg-amber-500 { box-shadow: 0 1px 2px hsl(var(--primary) / .2); }
+
+/* Dialog / alert / toast surfaces. */
+.marhlab-shell .login-light-modal,
+.marhlab-shell .login-light-modal ~ div,
+.marhlab-shell [role="dialog"],
+.marhlab-shell .print-modal-shell { background: hsl(var(--background) / .92) !important; }
+.marhlab-shell .login-light-modal > div,
+.marhlab-shell [role="dialog"] > div { background: hsl(var(--popover)) !important; border: 1px solid hsl(var(--border)) !important; color: hsl(var(--popover-foreground)) !important; border-radius: var(--radius) !important; box-shadow: 0 24px 70px hsl(var(--foreground) / .18) !important; }
+.marhlab-shell [role="alert"] { border-color: hsl(38 92% 50% / .35) !important; background: hsl(48 100% 96%) !important; color: hsl(32 80% 25%) !important; border-radius: var(--radius) !important; }
+.marhlab-shell .member-mobile-dock-panel { background: hsl(var(--popover)) !important; border-color: hsl(var(--border)) !important; }
+
+@media (max-width: 760px) {
+  .marhlab-shell .landing-light-shell nav { margin-top: 10px; }
+  .marhlab-shell .member-light-shell .member-header-card { border-radius: calc(var(--radius) - 2px) !important; }
+}

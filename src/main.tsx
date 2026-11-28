@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import ShowcasePage from "./components/ShowcasePage";
 import "./styles.css";
+import "./shadcn-theme.css";
 
 type ErrorBoundaryState = {
   error: Error | null;

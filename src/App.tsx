@@ -2,8 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
 import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings } from "./AdminPanel";
 import "./admin.css";
-import HealthDashboard, { healthIcons } from "./components/showcase/HealthDashboard";
-import "./components/showcase.css";
+import "./admin-shadcn.css";
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -1724,8 +1723,6 @@ export default function App() {
   }, [viewMode, showcasePlaying, showcaseDirection]);
 
   const [memberTab, setMemberTab] = useState("studio");
-  const [memberHealthPeriod, setMemberHealthPeriod] = useState("Month");
-  const [memberHealthPatientOffset, setMemberHealthPatientOffset] = useState(0);
   const [mobileMemberMenuOpen, setMobileMemberMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const showToast = (msg) => {
@@ -2175,10 +2172,7 @@ export default function App() {
   const totalOutgoings = cashFinanceEntries.filter((entry) => ["expense", "refund", "adjustment_out"].includes(entry.kind)).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
   const overallReceivables = [...new Set<string>(approvedQuotes.map((quote) => String(quote.customerName)))].reduce<number>((sum, name) => sum + customerReceivable(name), 0);
   const netCash = totalReceived - totalOutgoings;
-  const memberHealthCounts = [approvedQuotes.length, pendingQuotes.length, customers.length, allFinanceEntries.length];
-  const memberHealthTotal = memberHealthCounts.reduce((sum, value) => sum + value, 0);
-  const memberHealthRevenueSources = [{ label: "Onaylı işler", value: memberHealthTotal ? Math.round(approvedQuotes.length / memberHealthTotal * 100) : 0, tone: "purple" as const }, { label: "Bekleyen teklifler", value: memberHealthTotal ? Math.round(pendingQuotes.length / memberHealthTotal * 100) : 0, tone: "green" as const }, { label: "Müşteriler", value: memberHealthTotal ? Math.round(customers.length / memberHealthTotal * 100) : 0, tone: "blue" as const }, { label: "Mali hareketler", value: memberHealthTotal ? Math.round(allFinanceEntries.length / memberHealthTotal * 100) : 0, tone: "amber" as const }];
-  const memberHealthGauge = allFinanceEntries.length ? Math.max(0, Math.min(100, netCash > 0 ? 78 : 28)) : 0;
+
   const todayDate = new Date().toISOString().slice(0, 10);
   const datedOpenEntries = allFinanceEntries.filter((entry) => entry.dueDate && !entry.isClosed).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
   const overdueEntries = datedOpenEntries.filter((entry) => entry.dueDate < todayDate);
@@ -2636,7 +2630,7 @@ export default function App() {
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
   return (
-    <div className="marhlab-shell min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col">
+    <div className="min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col">
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div><div className="font-bold">Uygulama veri uyarısı</div><p className="mt-1 whitespace-pre-wrap break-words text-sm">{runtimeNotice}</p><p className="mt-2 text-xs text-amber-200/80">Güvenli varsayılan verilerle devam edildi. Sorun sürerse hata metnini destek ekibinizle paylaşın.</p></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
       {/* KESİN TEK SAYFA DİKEY A4 YAZDIRMA (@media print) STİL KİLİDİ */}
       <style>{`
@@ -2759,7 +2753,7 @@ export default function App() {
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
       {/* ==================================================================== */}
       {viewMode === "landing" && (
-        <div className="no-print flex-1 flex flex-col justify-between landing-light-shell bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-amber-950/20 via-[#070b14] to-[#050810]">
+        <div className="no-print flex-1 flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-amber-950/20 via-[#070b14] to-[#050810]">
           {/* Üst Yüzen Navigasyon (Sadece Giriş Yap, Kayıt Ol ve Bilgi Al) */}
           <header className="max-w-7xl w-full mx-auto px-4 pt-4">
             <nav className="bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
@@ -3175,7 +3169,7 @@ export default function App() {
       {/* VIEW 2: ÜYE ÇALIŞMA ALANI (TEKLİF & 3D CAD STÜDYOSU)                 */}
       {/* ==================================================================== */}
       {viewMode === "member" && (
-        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-light-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || "purple-orange"}`}>
+        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || "purple-orange"}`}>
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); setViewMode("admin"); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
@@ -3311,7 +3305,6 @@ export default function App() {
 
             {memberTab === "home" && (
               <section className="max-w-[1440px] mx-auto px-3 sm:px-6 py-7 space-y-5">
-                <HealthDashboard title={`${firmSettings.companyName} çalışma merkezi`} subtitle="Teklif, müşteri ve finans akışınızın canlı özeti" metrics={[{ label: "Toplam teklif", value: quotes.length.toLocaleString("tr-TR"), change: `${pendingQuotes.length} bekleyen`, icon: healthIcons.chart, tone: "blue", visual: "bars" }, { label: "Onaylı işler", value: approvedQuotes.length.toLocaleString("tr-TR"), change: "Aktif üretim akışı", icon: healthIcons.approved, tone: "green", visual: "line" }, { label: "Müşteri arşivi", value: customers.length.toLocaleString("tr-TR"), change: "Firma rehberi", icon: healthIcons.users, tone: "lilac", visual: "revenue" }, { label: "Net kasa", value: formatMoney(netCash), change: `${allFinanceEntries.length} mali hareket`, icon: healthIcons.revenue, tone: "peach", visual: "gauge", gaugePercent: memberHealthGauge }]} chartValues={[quotes.length, pendingQuotes.length, approvedQuotes.length, customers.length, allFinanceEntries.length, Math.abs(netCash) / 1000].map((value) => value ? Math.min(100, value * 8) : 0)} chartLabels={["Teklif", "Bekl.", "Onay", "Müş.", "Mali", "Kasa"]} chartTitle="Firma operasyon akışı" chartSubtitle="Teklif, müşteri ve finans kayıtları" revenueSources={memberHealthRevenueSources} revenueTotal="Kayıt" revenueInsight={syncState === "synced" ? "Firma verileri bulutla eşitlendi." : syncState === "queued" ? "Değişiklikler senkron kuyruğunda." : "Veriler güvenli yerel çalışma modunda."} patients={customers.slice(0, 8).map((customer, index) => ({ name: customer.name, detail: customer.phone || "Müşteri kaydı", doctor: firmSettings.companyName, time: customer.address || "Adres belirtilmedi", tone: ["coral", "blue", "green", "amber"][index % 4] }))} patientsTitle="Müşteri arşivi" patientsSubtitle="Son müşteri kayıtları" period={memberHealthPeriod} setPeriod={setMemberHealthPeriod} patientOffset={memberHealthPatientOffset} setPatientOffset={setMemberHealthPatientOffset} footerNote="Dashboard kartları mevcut teklif, müşteri ve muhasebe state'lerinden beslenir." />
                 <div className="bg-slate-900/90 border border-sky-500/25 rounded-2xl p-5 sm:p-7 shadow-xl">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
@@ -4760,7 +4753,7 @@ export default function App() {
       {/* ÜYE GİRİŞ PENCERESİ                                                  */}
       {/* ==================================================================== */}
       {showLoginModal && (
-        <div className="no-print login-light-modal fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">

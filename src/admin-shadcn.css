@@ -1,0 +1,109 @@
+/* Admin shell: shadcn/ui tokens and primitives, behavior-neutral. */
+.admin-shell {
+  --background: 210 40% 98%;
+  --foreground: 222.2 47.4% 11.2%;
+  --card: 0 0% 100%;
+  --card-foreground: 222.2 47.4% 11.2%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222.2 47.4% 11.2%;
+  --primary: 221.2 83.2% 53.3%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 210 40% 96.1%;
+  --secondary-foreground: 222.2 47.4% 11.2%;
+  --muted: 210 40% 96.1%;
+  --muted-foreground: 215.4 16.3% 46.9%;
+  --accent: 210 40% 96.1%;
+  --accent-foreground: 222.2 47.4% 11.2%;
+  --destructive: 0 72.2% 50.6%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 214.3 31.8% 91.4%;
+  --input: 214.3 31.8% 91.4%;
+  --ring: 221.2 83.2% 53.3%;
+  --radius: .75rem;
+  background: hsl(var(--background)) !important;
+  color: hsl(var(--foreground)) !important;
+  gap: 24px;
+  padding: 24px;
+}
+.admin-shell .admin-sidebar,
+.admin-shell .admin-topbar,
+.admin-shell .admin-card,
+.admin-shell .kpi-card,
+.admin-shell .admin-kpis > div,
+.admin-shell .admin-form,
+.admin-shell .admin-table-wrap,
+.admin-shell .firm-summary-modal,
+.admin-shell .admin-confirm,
+.admin-shell .profile-settings-card,
+.admin-shell .profile-settings-intro,
+.admin-shell .profile-session-card {
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--card-foreground)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: 0 1px 2px hsl(var(--foreground) / .04), 0 12px 30px hsl(var(--foreground) / .05) !important;
+  backdrop-filter: none !important;
+}
+.admin-shell .admin-sidebar { margin: 0; position: sticky; top: 24px; height: calc(100vh - 48px); min-height: 540px; padding: 20px 14px; }
+.admin-shell .admin-main { padding: 0 0 48px; max-width: 1500px; }
+.admin-shell .admin-topbar { padding: 18px 20px !important; margin-bottom: 18px; border-bottom: 1px solid hsl(var(--border)) !important; }
+.admin-shell .admin-brand { border-bottom-color: hsl(var(--border)); }
+.admin-shell .admin-brand strong,
+.admin-shell .admin-heading h1,
+.admin-shell .admin-card h2,
+.admin-shell .admin-card h3,
+.admin-shell .admin-kpis strong,
+.admin-shell .profile-settings-card h2 { color: hsl(var(--foreground)) !important; }
+.admin-shell .admin-heading p,
+.admin-shell .admin-card p,
+.admin-shell .admin-card small,
+.admin-shell .admin-eyebrow,
+.admin-shell .admin-empty,
+.admin-shell .admin-brand span,
+.admin-shell .profile-settings-card p { color: hsl(var(--muted-foreground)) !important; }
+.admin-shell .admin-overview-link,
+.admin-shell .admin-nav-group-trigger,
+.admin-shell .admin-subnav button,
+.admin-shell .profile-settings-trigger { color: hsl(var(--muted-foreground)) !important; }
+.admin-shell .admin-overview-link:hover,
+.admin-shell .admin-nav-group-trigger:hover,
+.admin-shell .admin-subnav button:hover,
+.admin-shell .admin-overview-link.active,
+.admin-shell .admin-nav-group-trigger.active,
+.admin-shell .admin-subnav button.active { background: hsl(var(--accent)) !important; color: hsl(var(--accent-foreground)) !important; border-color: hsl(var(--border)) !important; box-shadow: none !important; }
+.admin-shell .admin-mark,
+.admin-shell .profile-avatar,
+.admin-shell .summary-avatar { background: hsl(var(--primary)) !important; color: hsl(var(--primary-foreground)) !important; box-shadow: none !important; }
+.admin-shell .admin-primary { background: hsl(var(--primary)) !important; border-color: hsl(var(--primary)) !important; color: hsl(var(--primary-foreground)) !important; border-radius: calc(var(--radius) - 2px) !important; }
+.admin-shell .admin-primary:hover { background: hsl(221.2 83.2% 45%) !important; transform: none; }
+.admin-shell .admin-ghost,
+.admin-shell .admin-text-button,
+.admin-shell .icon-ghost { background: hsl(var(--background)) !important; border-color: hsl(var(--border)) !important; color: hsl(var(--foreground)) !important; border-radius: calc(var(--radius) - 2px) !important; }
+.admin-shell .admin-ghost:hover,
+.admin-shell .icon-ghost:hover { background: hsl(var(--accent)) !important; color: hsl(var(--accent-foreground)) !important; }
+.admin-shell input,
+.admin-shell select,
+.admin-shell textarea,
+.admin-shell .admin-search { background: hsl(var(--background)) !important; color: hsl(var(--foreground)) !important; border-color: hsl(var(--input)) !important; border-radius: calc(var(--radius) - 2px) !important; }
+.admin-shell input:focus,
+.admin-shell select:focus,
+.admin-shell textarea:focus { outline: none; border-color: hsl(var(--ring)) !important; box-shadow: 0 0 0 3px hsl(var(--ring) / .16) !important; }
+.admin-shell .admin-badge,
+.admin-shell .glass-pill,
+.admin-shell .status-pill { background: hsl(var(--secondary)) !important; border-color: hsl(var(--border)) !important; color: hsl(var(--secondary-foreground)) !important; }
+.admin-shell .admin-badge.success { color: hsl(142 72% 29%) !important; background: hsl(142 76% 94%) !important; border-color: hsl(142 70% 84%) !important; }
+.admin-shell .admin-badge.danger { color: hsl(var(--destructive)) !important; background: hsl(0 86% 97%) !important; border-color: hsl(0 72% 90%) !important; }
+.admin-shell table th { color: hsl(var(--muted-foreground)) !important; background: hsl(var(--muted) / .55) !important; border-color: hsl(var(--border)) !important; }
+.admin-shell table td { color: hsl(var(--foreground)) !important; border-color: hsl(var(--border)) !important; }
+.admin-shell .admin-row-actions button { background: hsl(var(--background)) !important; border-color: hsl(var(--border)) !important; color: hsl(var(--muted-foreground)) !important; }
+.admin-shell .admin-row-actions button:hover { background: hsl(var(--accent)) !important; color: hsl(var(--accent-foreground)) !important; }
+.admin-shell .rank-track { background: hsl(var(--secondary)) !important; }
+.admin-shell .rank-track i { background: hsl(var(--primary)) !important; }
+.admin-shell .admin-danger { background: hsl(var(--destructive)) !important; border-color: hsl(var(--destructive)) !important; color: hsl(var(--destructive-foreground)) !important; }
+.admin-shell .admin-warning,
+.admin-shell .analytics-empty-state,
+.admin-shell .admin-connection-card,
+.admin-shell .admin-profile { background: hsl(var(--muted) / .65) !important; border-color: hsl(var(--border)) !important; color: hsl(var(--foreground)) !important; }
+.admin-shell .admin-modal-backdrop { background: hsl(var(--foreground) / .45) !important; backdrop-filter: blur(4px); }
+.admin-shell .admin-confirm { box-shadow: 0 24px 70px hsl(var(--foreground) / .18) !important; }
+@media (max-width: 900px) { .admin-shell { padding: 12px; gap: 12px; } .admin-shell .admin-sidebar { top: 12px; height: calc(100dvh - 24px); } .admin-shell .admin-main { padding: 0 0 32px; } }
