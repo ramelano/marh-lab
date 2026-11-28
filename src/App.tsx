@@ -1786,6 +1786,7 @@ export default function App() {
   const [adminAudits, setAdminAudits] = useState<AdminAudit[]>(() => readLocalAudit());
   const [adminAuditLoading, setAdminAuditLoading] = useState(false);
   const [adminAuditConfigured, setAdminAuditConfigured] = useState(false);
+  const [adminAuditError, setAdminAuditError] = useState("");
   const [siteAnalyticsRange, setSiteAnalyticsRange] = useState<SiteAnalyticsRange>({ days: 7 });
   const [adminBrandSettings, setAdminBrandSettings] = useState<AdminBrandSettings>(() => {
     try { return { displayName: "MARH-LAB Admin", title: "MARH-LAB", subtitle: "CONTROL TOWER", logoUrl: "", ...JSON.parse(localStorage.getItem("marhlab.admin.brand.v1") || "{}") }; }
@@ -1794,6 +1795,7 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem("marhlab.admin.brand.v1", JSON.stringify(adminBrandSettings)); } catch { showToast("Marka ayarları bu tarayıcıda saklanamadı."); } }, [adminBrandSettings]);
   const [siteAnalytics, setSiteAnalytics] = useState<Awaited<ReturnType<typeof fetchSiteAnalytics>> | null>(null);
   const [siteAnalyticsLoading, setSiteAnalyticsLoading] = useState(false);
+  const [siteAnalyticsError, setSiteAnalyticsError] = useState("");
   const [adminFirmSummaries, setAdminFirmSummaries] = useState<Awaited<ReturnType<typeof fetchAdminFirmSummaries>>>([]);
   const recordAdminAudit = async (entry: Omit<AdminAudit, "id" | "created_at">) => {
     const safeEntry = JSON.parse(JSON.stringify(entry, (key, value) => /password|pass|secret|token/i.test(key) ? undefined : value));
@@ -1805,14 +1807,20 @@ export default function App() {
   };
   const refreshAdminAudits = async () => {
     setAdminAuditLoading(true);
-    try { const remote = await fetchAdminAuditLogs(); setAdminAudits(remote); setAdminAuditConfigured(true); writeStoredValue(ADMIN_AUDIT_KEY, remote); }
-    catch (error) { setAdminAuditConfigured(false); publishSyncStatus("error", readableError(error, "Audit kayıtları Edge Function üzerinden okunamadı.")); }
+    setAdminAuditError("");
+    try { const remote = await fetchAdminAuditLogs(); setAdminAudits(remote); setAdminAuditConfigured(true); writeStoredValue(ADMIN_AUDIT_KEY, remote); setAdminAuditError(""); }
+    catch (error) { const detail = readableError(error, "Audit kayıtları Edge Function üzerinden okunamadı."); setAdminAuditConfigured(false); setAdminAuditError(detail); publishSyncStatus("error", detail); }
     finally { setAdminAuditLoading(false); }
   };
   const refreshAdminAnalytics = async (range = siteAnalyticsRange) => {
     setSiteAnalyticsLoading(true);
-    try { setSiteAnalytics(await fetchSiteAnalytics(range)); }
-    catch { /* Analitik erişim sorunu tenant senkronizasyon durumunu değiştirmemelidir. */ }
+    setSiteAnalyticsError("");
+    try {
+      const result = await fetchSiteAnalytics(range);
+      if (!result) throw new Error("site_analytics_empty_response: Edge Function analytics gövdesi döndürmedi.");
+      setSiteAnalytics(result);
+    }
+    catch (error) { setSiteAnalyticsError(readableError(error, "site_analytics çağrısı başarısız.")); }
     finally { setSiteAnalyticsLoading(false); }
   };
   const refreshAdminFirmSummaries = async () => {
@@ -4703,6 +4711,7 @@ export default function App() {
           audits={adminAudits}
           auditConfigured={adminAuditConfigured}
           auditLoading={adminAuditLoading}
+          auditError={adminAuditError}
           onRefreshAudits={() => void refreshAdminAudits()}
           onAudit={(entry) => void recordAdminAudit(entry)}
           onTenantMutation={publishTenantMutation}
@@ -4723,6 +4732,7 @@ export default function App() {
           showToast={showToast}
           siteAnalytics={siteAnalytics}
           siteAnalyticsLoading={siteAnalyticsLoading}
+          siteAnalyticsError={siteAnalyticsError}
           siteAnalyticsRange={siteAnalyticsRange}
           setSiteAnalyticsRange={setSiteAnalyticsRange}
           onRefreshAnalytics={() => void refreshAdminAnalytics()}

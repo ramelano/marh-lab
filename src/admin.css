@@ -29,3 +29,40 @@
 .admin-form{border-radius:22px}.admin-profile{border-radius:18px}.chart-bars{scrollbar-width:thin}.admin-support-banner{border-radius:0 0 20px 20px}
 .chart-scroll{max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:rgba(52,211,153,.35) transparent}.chart-scroll>.chart-bars{overflow:visible}
 .admin-profile-settings{max-width:1000px}
+
+
+/* Floating glass capsule requested for the admin sidebar. */
+.admin-sidebar{position:sticky;top:16px;align-self:flex-start;flex:0 0 252px;width:252px;height:calc(100vh - 32px);min-height:520px;max-height:calc(100vh - 32px);margin:16px 0 16px 16px;overflow:hidden;border:1px solid rgba(255,255,255,.12);border-radius:26px;background:rgba(7,16,15,.82);box-shadow:0 22px 70px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.04);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);transition:all .28s cubic-bezier(.22,1,.36,1)}
+.admin-nav-groups{flex:1;min-height:0;overflow:auto;align-content:start;scrollbar-width:thin;scrollbar-color:rgba(52,211,153,.24) transparent}
+.admin-connection-card>small{max-height:78px;overflow:auto;white-space:normal;overflow-wrap:anywhere;scrollbar-width:thin}
+.analytics-overview-page{display:grid;gap:14px;animation:admin-tab-enter .32s cubic-bezier(.22,1,.36,1) both}
+.analytics-overview-kpis{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.analytics-overview-grid{grid-template-columns:minmax(0,1.35fr) minmax(260px,.65fr);align-items:stretch}
+.analytics-trend-card{min-height:270px}
+.analytics-device-card .rank-list{margin-top:8px}
+.analytics-quick-card{grid-column:1/-1;display:flex;align-items:center;gap:14px;min-height:112px}
+.analytics-quick-card>div:nth-child(2){flex:1;min-width:0}
+.analytics-quick-card h2{margin:4px 0;color:#e1eee6;font-size:14px}
+.analytics-quick-card p{margin:5px 0 0;color:#8da096;font-size:9px;line-height:1.55}
+.analytics-quick-icon,.profile-section-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:1px solid rgba(52,211,153,.22);border-radius:13px;background:rgba(16,185,129,.1);color:#6ee7b7}
+.analytics-empty-state{padding:11px 13px;border:1px solid rgba(96,165,250,.22);border-radius:12px;background:rgba(59,130,246,.07);color:#bfdbfe;font-size:9px;line-height:1.55}
+.analytics-state-error{overflow-wrap:anywhere}
+.refresh-icon-spinning{animation:admin-refresh-spin .8s linear infinite}
+@keyframes admin-refresh-spin{to{transform:rotate(360deg)}}
+.admin-ghost:disabled,.admin-primary:disabled{cursor:wait;opacity:.72}
+.admin-profile-settings{display:grid;gap:14px;max-width:1000px}
+.profile-settings-intro,.profile-settings-card{margin:0}
+.profile-settings-intro{padding:18px 20px}
+.profile-settings-intro h2{margin:4px 0 0;color:#e5f4eb;font-size:17px}
+.profile-settings-intro p{margin:6px 0 0;color:#8fa198;font-size:9px;line-height:1.6}
+.profile-settings-card{padding:18px 20px}
+.profile-section-heading{display:flex;align-items:flex-start;gap:11px;margin-bottom:15px}
+.profile-section-heading h2{margin:3px 0 0;color:#e1eee6;font-size:13px}
+.profile-section-heading p{margin:5px 0 0;color:#82948a;font-size:8px;line-height:1.5}
+.profile-identity-grid{grid-template-columns:minmax(220px,1fr)}
+.profile-brand-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.profile-settings-card .brand-preview{padding-top:12px;border-top:1px solid var(--admin-border)}
+.profile-session-card{margin-top:0}
+@media(max-width:900px){.admin-sidebar,.sidebar-collapsed .admin-sidebar{position:fixed;inset:12px auto 12px 12px;z-index:99;flex:0 0 266px;width:266px;height:calc(100dvh - 24px);min-height:0;max-height:none;margin:0;border:1px solid rgba(255,255,255,.12);border-radius:26px;transform:translateX(calc(-100% - 20px));box-shadow:18px 0 55px rgba(0,0,0,.48)}.admin-sidebar.open{transform:translateX(0)}}
+@media(max-width:700px){.analytics-overview-grid{grid-template-columns:1fr}.analytics-quick-card{grid-column:auto;align-items:flex-start;flex-wrap:wrap}.analytics-quick-card .admin-primary{width:100%;justify-content:center}.profile-settings-intro,.profile-settings-card{padding:15px}.profile-brand-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.analytics-overview-page,.refresh-icon-spinning{animation:none!important}.admin-sidebar{transition:none!important}}
