@@ -7,4 +7,4 @@
 - [x] Teklif listesi satırından PDF belge önizlemesi aç; kullanıcı önizledikten sonra yazdırma/PDF kaydetme eylemi sun; A4 baskı düzenini responsive ekranda da göster.
 - [ ] TypeScript/üretim derlemesini, route manifestini ve masaüstü/mobil görünümü son değişikliklerden sonra kontrol et; güncel kaynak arşivini üret ve değişiklikleri kaydet.
 - [ ] `/component`, `#/component` ve `?view=component` yollarından açılan bağımsız UI Component Showcase oluştur; mevcut ana uygulama, admin paneli, üye paneli, senkronizasyon, tombstone, hesaplama, PDF ve tema kurallarına dokunma.
-- [ ] Showcase içinde referans estetiğine uygun yüzen ikon rayı, KPI/aksiyon başlığı, timer ve Won/Lost durumları, segmented timeline, oyuk klasör kartları, Planned/Done görev akışı ve belge önizlemeli Files kartlarını etkileşimli ve kod kopyalanabilir şekilde sun.
+- [ ] Showcase içinde yeni sağlık dashboard referansına uygun açık lavender-mint cihaz çerçevesi, sol ikon rayı, dört KPI kartı, toplam randevu grafiği, gelir kaynak dağılımı, yaklaşan hasta kartları ve clinic dropdown/search/period/carousel etkileşimlerini kod kopyalanabilir şekilde sun.

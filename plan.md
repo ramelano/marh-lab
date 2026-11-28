@@ -22,9 +22,9 @@ Yönetici alanında oturum açma ve demo tenant/lisans kartı bulunur. A4 belge 
 
 ## UI Component Showcase ek tasarım kararı
 
-`/component`, `#/component` ve `?view=component` yollarından açılan bağımsız showcase; referans görseldeki derin antrasit-mor yüzeyleri, pastel nane/lime/lila/mercan aksanları ve yoğun dashboard kompozisyonunu kullanır. Sol yüzen ikon rayı, büyük KPI başlığı, timer ve Won/Lost durumları; segmented timeline; oyuk köşeli Details/Revenue kartları; Planned/Done görev akışı ve belge önizlemeli Files kartları aynı görsel dilde, ancak mevcut uygulamanın veri ve stillerinden izole olarak çalışır.
+`/component`, `#/component` ve `?view=component` yollarından açılan bağımsız showcase; yeni referanstaki açık lavender-mint sağlık SaaS dashboard estetiğini kullanır. Cihaz/laptop çerçevesi, sol ikon rayı, dört KPI kartı, toplam randevu grafiği, gelir kaynak dağılımı ve yaklaşan hasta kartları aynı görsel dilde, ancak mevcut uygulamanın veri ve stillerinden izole olarak çalışır.
 
-Tasarım hareketi editorial SaaS dashboard / tactile dark glass olarak seçildi. Çekirdek ilkeler yoğun ama nefes alan panel ritmi, tek bakışta metrik hiyerarşisi, pastel aksanlarla durum anlatımı ve mikro etkileşimlerin yüzeyleri canlı tutmasıdır. Rail seçimi, timer, görev tamamlandı durumu, tooltip, toast, kod inceleme ve clipboard kopyalama yalnız showcase durumunu etkiler. `src/components/ShowcasePage.tsx` içerik ve durumları; `src/components/showcase.css` tüm stil kapsamını; `src/main.tsx` yalnız URL seçimini yönetir.
+Tasarım hareketi soft clinical operations / glassy lavender workspace olarak seçildi. Çekirdek ilkeler yüksek okunabilirlik, beyaz kartlarda yumuşak gölge, mint-lavender sağlık aksanları ve küçük ama anlaşılır veri görselleştirmeleridir. Rail seçimi, clinic dropdown, arama, dönem seçici, hasta carousel’i, toast, kod inceleme ve clipboard kopyalama yalnız showcase durumunu etkiler. `src/components/ShowcasePage.tsx` içerik ve durumları; `src/components/showcase.css` tüm stil kapsamını; `src/main.tsx` yalnız URL seçimini yönetir.
 
 ## Geliştirme
 

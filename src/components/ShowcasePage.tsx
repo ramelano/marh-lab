@@ -1,69 +1,65 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
-  Archive,
-  ArrowLeft,
+  ArrowDownRight,
+  ArrowUpRight,
   Bell,
+  BriefcaseMedical,
   CalendarDays,
   Check,
-  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleHelp,
-  Clock3,
+  ClipboardList,
   Copy,
-  Download,
-  FileBarChart2,
+  DollarSign,
   FileText,
-  FolderOpen,
-  Globe2,
+  HeartPulse,
   LayoutGrid,
-  Mail,
+  Menu,
+  MessageCircle,
+  Microscope,
   MoreHorizontal,
-  Paperclip,
-  Pencil,
-  Play,
-  Plus,
+  Pill,
   Search,
-  Send,
   Settings2,
-  Sparkles,
-  Star,
-  TimerReset,
-  Upload,
+  ShieldCheck,
+  Stethoscope,
+  Syringe,
   UserRound,
-  X,
-  Zap,
+  UsersRound,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import "./showcase.css";
 
-type RailItem = { label: string; icon: typeof LayoutGrid };
-type Task = { id: number; title: string; meta: string; date: string; status: "Yesterday" | "Today"; done?: boolean };
+type NavItem = { label: string; icon: LucideIcon };
+type Patient = { name: string; detail: string; doctor: string; time: string; tone: string };
 
-const railItems: RailItem[] = [
-  { label: "Overview", icon: LayoutGrid },
-  { label: "Calendar", icon: CalendarDays },
-  { label: "Revenue", icon: Activity },
-  { label: "Messages", icon: Mail },
-  { label: "Files", icon: Archive },
-  { label: "Reports", icon: FileBarChart2 },
-  { label: "Settings", icon: Settings2 },
+const navItems: NavItem[] = [
+  { label: "Dashboard", icon: LayoutGrid },
+  { label: "Patients", icon: UsersRound },
+  { label: "Appointments", icon: CalendarDays },
+  { label: "Prescriptions", icon: Pill },
+  { label: "Invoices", icon: BriefcaseMedical },
+  { label: "Messages", icon: MessageCircle },
+  { label: "Reports", icon: FileText },
 ];
 
-const tasks: Task[] = [
-  { id: 1, title: "Context call", meta: "Yauhen · Tony Turner · MoveEr Inc", date: "12 Jan", status: "Yesterday" },
-  { id: 2, title: "Send documents to the client", meta: "Yauhen · Tony Turner · MoveEr Inc", date: "10 Jan", status: "Today" },
-  { id: 3, title: "Online meeting with the client", meta: "Yauhen · Tony Turner · MoveEr Inc", date: "9 Jan", status: "Yesterday", done: true },
-  { id: 4, title: "Prepare the final estimate", meta: "Yauhen · Sarah James · MoveEr Inc", date: "8 Jan", status: "Today", done: true },
+const patients: Patient[] = [
+  { name: "Chloe Wilson", detail: "Thyroid function follow-up", doctor: "Dr. Daniel Ross", time: "Tue, Nov 13, 2025, 9:00 a.m.", tone: "coral" },
+  { name: "Marcus Reed", detail: "Check-up", doctor: "Dr. Liam Taylor", time: "Tue, Nov 13, 2025, 12 a.m.", tone: "blue" },
+  { name: "Bessie Cooper", detail: "Type 2 diabetes", doctor: "Dr. Emily Parker", time: "Tue, Nov 13, 2025, 11:45 a.m.", tone: "green" },
+  { name: "Noah Brooks", detail: "Annual physical", doctor: "Dr. Emily Parker", time: "Wed, Nov 14, 2025, 10:30 a.m.", tone: "amber" },
 ];
 
-const codeSnippets: Record<string, string> = {
-  rail: '<FloatingRail active="Revenue" items={items} />',
-  header: '<KpiHeader value="$25,567.00" status="Won" />',
-  timeline: '<SegmentedTimeline steps={steps} active={2} />',
-  folders: '<NotchedCard tone="lemon" title="Details" />',
-  activity: '<ActivityTimeline tasks={tasks} />',
-  files: '<FilePreviewCard title="Bill for surgery" />',
+const barValues = [62, 49, 83, 55, 65, 43, 36, 74, 59, 70, 67, 48];
+const codeSnippets = {
+  rail: '<Sidebar active="Dashboard" items={items} />',
+  kpis: '<MetricGrid metrics={metrics} />',
+  chart: '<AppointmentsChart period="month" />',
+  patients: '<UpcomingPatients items={patients} />',
 };
 
 function CopyControl({ snippet }: { snippet: string }) {
@@ -73,160 +69,60 @@ function CopyControl({ snippet }: { snippet: string }) {
       await navigator.clipboard.writeText(snippet);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      setCopied(false);
-    }
+    } catch { setCopied(false); }
   };
-  return (
-    <details className="showcase-code-control">
-      <summary><Copy size={13} /> {copied ? "Kopyalandı" : "Kod"}</summary>
-      <div className="showcase-code-popover">
-        <code>{snippet}</code>
-        <button type="button" onClick={copy} aria-label="Kodu kopyala"><Copy size={13} /></button>
-      </div>
-    </details>
-  );
+  return <details className="showcase-code-control"><summary><Copy size={12} /> {copied ? "Copied" : "Code"}</summary><div className="showcase-code-popover"><code>{snippet}</code><button type="button" onClick={copy} aria-label="Copy code"><Copy size={12} /></button></div></details>;
 }
 
-function SectionHeading({ eyebrow, title, snippet }: { eyebrow: string; title: string; snippet: string }) {
-  return (
-    <div className="showcase-section-heading">
-      <div><span>{eyebrow}</span><h2>{title}</h2></div>
-      <CopyControl snippet={snippet} />
-    </div>
-  );
+function Rail({ active, onChange }: { active: number; onChange: (index: number) => void }) {
+  return <aside className="showcase-rail" aria-label="Healthcare dashboard navigation">
+    <div className="showcase-brand-mark"><HeartPulse size={18} /></div>
+    <div className="showcase-rail-list">{navItems.map(({ label, icon: Icon }, index) => <button key={label} type="button" className={`showcase-rail-button ${active === index ? "is-active" : ""}`} onClick={() => onChange(index)} title={label} aria-label={label}><Icon size={17} strokeWidth={1.8} /><span>{label}</span></button>)}</div>
+    <div className="showcase-rail-bottom"><button type="button" title="Notifications" aria-label="Notifications"><Bell size={17} /></button><button type="button" title="Settings" aria-label="Settings"><Settings2 size={17} /></button></div>
+  </aside>;
 }
 
-function FloatingRail({ active, onChange }: { active: number; onChange: (index: number) => void }) {
-  return (
-    <aside className="showcase-rail" aria-label="Component navigation">
-      <div className="showcase-rail-mark">p</div>
-      <div className="showcase-rail-items">
-        {railItems.map(({ label, icon: Icon }, index) => (
-          <button className={`showcase-rail-button ${active === index ? "is-active" : ""}`} key={label} type="button" onClick={() => onChange(index)} title={label} aria-label={label}>
-            <Icon size={17} strokeWidth={1.8} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-      <button className="showcase-rail-more" type="button" aria-label="More navigation"><MoreHorizontal size={17} /></button>
-    </aside>
-  );
+function DashboardHeader({ query, setQuery, clinicOpen, setClinicOpen, onToast }: { query: string; setQuery: (value: string) => void; clinicOpen: boolean; setClinicOpen: (value: boolean) => void; onToast: (message: string) => void }) {
+  return <header className="showcase-dashboard-header">
+    <div className="showcase-mobile-brand"><HeartPulse size={17} /><strong>Clinexa</strong></div>
+    <div className="showcase-header-title"><div className="showcase-header-symbol"><HeartPulse size={19} /></div><div><h1>Dashboard</h1><span>Tuesday, November 13, 2025</span></div></div>
+    <div className="showcase-header-actions"><label className="showcase-search"><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search patients, invoices..." aria-label="Search patients" /></label><button type="button" className="showcase-header-icon" onClick={() => onToast("Notifications are up to date")} aria-label="Notifications"><Bell size={16} /></button><button type="button" className="showcase-user"><span>DR</span><ChevronDown size={13} /></button></div>
+    <div className="showcase-clinic-select-wrap"><button type="button" className="showcase-clinic-select" onClick={() => setClinicOpen(!clinicOpen)}><span className="showcase-clinic-logo"><ShieldCheck size={13} /></span><span><b>Edem Medicover</b><small>Clinic workspace</small></span><ChevronDown size={14} /></button>{clinicOpen && <div className="showcase-clinic-menu"><button type="button" onClick={() => { setClinicOpen(false); onToast("Edem Medicover selected"); }}>Edem Medicover</button><button type="button" onClick={() => { setClinicOpen(false); onToast("Demo clinic selected"); }}>Demo clinic</button></div>}</div>
+  </header>;
 }
 
-function TopHeader({ timerRunning, onToggleTimer }: { timerRunning: boolean; onToggleTimer: () => void }) {
-  return (
-    <header className="showcase-topbar">
-      <div className="showcase-breadcrumb"><button type="button" aria-label="Back"><ArrowLeft size={15} /></button><strong>Sarah James</strong><span>MoveEr Inc</span></div>
-      <label className="showcase-search"><Search size={14} /><input aria-label="Search" placeholder="Search" /><button type="button" aria-label="Add"><Plus size={16} /></button></label>
-      <div className="showcase-top-actions"><button type="button" aria-label="Notifications"><Bell size={15} /></button><button type="button" aria-label="Help"><CircleHelp size={15} /></button><div className="showcase-avatar">SJ</div></div>
-      <div className="showcase-kpi-row">
-        <div className="showcase-kpi-label">Client revenue</div>
-        <div className="showcase-kpi-value"><small>$</small>25,567<em>.00</em></div>
-        <div className="showcase-status-actions">
-          <button type="button" className={`showcase-timer ${timerRunning ? "is-running" : ""}`} onClick={onToggleTimer}><Clock3 size={14} /> {timerRunning ? "Timer running" : "Start timer"}<Play size={11} /></button>
-          <button type="button" className="showcase-add-round" aria-label="Add action"><Plus size={15} /></button>
-          <button type="button" className="showcase-status won">Won</button><button type="button" className="showcase-status lost">Lost</button><button type="button" className="showcase-status-more" aria-label="More actions"><MoreHorizontal size={15} /></button>
-        </div>
-      </div>
-    </header>
-  );
+function MetricCard({ label, value, change, icon: Icon, tone, visual, snippet }: { label: string; value: string; change: string; icon: LucideIcon; tone: string; visual: "bars" | "line" | "revenue" | "gauge"; snippet: string }) {
+  return <article className={`showcase-metric-card ${tone}`}><div className="showcase-card-top"><div><span>{label}</span><strong>{value}</strong></div><span className="showcase-metric-icon"><Icon size={16} /></span></div><div className="showcase-metric-bottom"><span className="showcase-change"><ArrowUpRight size={13} /> {change}</span><CopyControl snippet={snippet} /></div><div className={`showcase-metric-visual ${visual}`}>{visual === "gauge" ? <><span className="gauge-arc" /><span className="gauge-center">87%</span></> : visual === "line" ? <svg viewBox="0 0 140 45" preserveAspectRatio="none"><path d="M0 35 C15 32, 18 16, 32 24 S52 39, 66 20 S85 23, 98 9 S122 16, 140 4" /></svg> : <>{[34, 52, 42, 68, 48, 77, 58].map((height, index) => <i key={index} style={{ height: `${height}%` }} />)}</>}</div></article>;
 }
 
-function SegmentedTimeline() {
-  return (
-    <div className="showcase-timeline-wrap">
-      <div className="showcase-timeline-meta"><span>Scheduled</span><span><CalendarDays size={13} /> February 24, 2024</span></div>
-      <div className="showcase-timeline">
-        <div className="showcase-timeline-segment done"><span>9 Days</span><Check size={14} /></div>
-        <div className="showcase-timeline-segment done wide"><span>13 Days</span><Check size={14} /></div>
-        <div className="showcase-timeline-segment current"><span>9 Days</span><Clock3 size={13} /></div>
-        <div className="showcase-timeline-segment empty" /><span className="showcase-zero">0 Days</span>
-      </div>
-    </div>
-  );
+function AppointmentsChart({ period, setPeriod }: { period: string; setPeriod: (value: string) => void }) {
+  return <article className="showcase-panel showcase-appointments"><div className="showcase-panel-heading"><div><h2>Total appointments</h2><span>Patient visits across all departments</span></div><div className="showcase-period-control">{["Week", "Month", "Year"].map((item) => <button type="button" key={item} className={period === item ? "is-active" : ""} onClick={() => setPeriod(item)}>{item}</button>)}</div><CopyControl snippet={codeSnippets.chart} /></div><div className="showcase-chart"><div className="showcase-chart-y"><span>4k</span><span>3k</span><span>2k</span><span>1k</span><span>0k</span></div><div className="showcase-bars">{barValues.map((value, index) => <div className="showcase-bar-column" key={index}><div className="showcase-bar" style={{ height: `${value}%` }}><span /></div><small>{["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][index]}</small></div>)}</div></div></article>;
 }
 
-function NotchedCard({ tone, title, icon, children }: { tone: "lemon" | "lilac"; title: string; icon: ReactNode; children: ReactNode }) {
-  return (
-    <article className={`showcase-notched-card ${tone}`}>
-      <div className="showcase-notched-head"><div><span className="showcase-card-icon">{icon}</span><b>{title}</b></div><div className="showcase-card-actions"><button type="button" aria-label="Edit"><Pencil size={13} /></button><button type="button" aria-label="More"><MoreHorizontal size={14} /></button></div></div>
-      <div className="showcase-notched-content">{children}</div>
-    </article>
-  );
+function RevenuePanel() {
+  return <article className="showcase-panel showcase-revenue"><div className="showcase-panel-heading"><div><h2>Revenue source distribution</h2><span>Where this month’s income comes from</span></div><CopyControl snippet="<RevenueDonut data={sources} />" /></div><div className="showcase-donut"><div className="showcase-donut-hole"><DollarSign size={21} /><span>Revenue</span></div></div><div className="showcase-legend"><div><i className="dot purple" /><span>Consultations</span><b>33%</b></div><div><i className="dot green" /><span>Lab tests</span><b>23%</b></div><div><i className="dot blue" /><span>Operation</span><b>19%</b></div><div><i className="dot amber" /><span>Insurance</span><b>15%</b></div><div><i className="dot gray" /><span>Others</span><b>12%</b></div></div><div className="showcase-insight"><Activity size={14} /> Your insurance income is climbing up by 12%!</div></article>;
 }
 
-function DetailCards() {
-  return (
-    <div className="showcase-card-stack">
-      <NotchedCard tone="lemon" title="Details" icon={<UserRound size={14} />}>
-        <dl className="showcase-detail-list"><div><dt>Name</dt><dd>Sarah James</dd></div><div><dt>Company</dt><dd>MoveEr Inc</dd></div><div><dt>Email</dt><dd>sarah.james@gmail.com</dd></div><div><dt>Phone</dt><dd>+1-202-555-0152</dd></div></dl>
-        <div className="showcase-socials"><button type="button"><Send size={12} /></button><button type="button"><Globe2 size={12} /></button><button type="button"><MessageIcon /></button><button type="button"><Mail size={12} /></button><button type="button"><Sparkles size={12} /></button></div>
-      </NotchedCard>
-      <NotchedCard tone="lilac" title="Revenue" icon={<Zap size={14} />}>
-        <dl className="showcase-detail-list"><div><dt>Subscription</dt><dd>$5.000</dd></div><div><dt>Start date</dt><dd>9 September</dd></div><div><dt>End date</dt><dd>12 november</dd></div></dl>
-        <div className="showcase-progress"><span style={{ width: "72%" }} /></div><small>72% of annual target</small>
-      </NotchedCard>
-    </div>
-  );
+function PatientCard({ patient }: { patient: Patient }) {
+  return <article className="showcase-patient-card"><div className={`showcase-patient-avatar ${patient.tone}`}><UserRound size={21} /></div><div className="showcase-patient-name"><strong>{patient.name}</strong><span>{patient.detail}</span></div><MoreHorizontal size={15} className="showcase-patient-more" /><div className="showcase-patient-meta"><span><CalendarDays size={12} /> {patient.time}</span><span><Stethoscope size={12} /> {patient.doctor}</span></div></article>;
 }
 
-function MessageIcon() { return <span className="showcase-message-mark">◈</span>; }
-
-function ActivityTimeline({ completed, onToggle }: { completed: number[]; onToggle: (id: number) => void }) {
-  return (
-    <div className="showcase-activity-list">
-      {tasks.map((task) => {
-        const done = task.done || completed.includes(task.id);
-        return <div className={`showcase-task ${done ? "is-done" : ""}`} key={task.id}>
-          <div className="showcase-task-node"><span>{task.date}</span><div>{done ? <Check size={13} /> : <Clock3 size={13} />}</div></div>
-          <button className="showcase-task-body" type="button" onClick={() => onToggle(task.id)}><span className="showcase-checkbox">{done && <Check size={12} />}</span><strong>{task.title}</strong><em>{task.status}</em><MoreHorizontal className="task-more" size={14} /><small>{task.meta}</small></button>
-        </div>;
-      })}
-      <div className="showcase-note-bar"><Paperclip size={14} /><input aria-label="Take a note" placeholder="Take a note" /><button type="button"><Plus size={14} /> Add new</button></div>
-    </div>
-  );
-}
-
-function FilePreviewCard({ title, date, kind }: { title: string; date: string; kind: "invoice" | "report" }) {
-  return <article className="showcase-file-card"><div className="showcase-file-meta"><span>{date}</span><div><button type="button" aria-label="Favorite"><Star size={13} /></button><button type="button" aria-label="More"><MoreHorizontal size={14} /></button></div></div><h3>{title}</h3><div className={`showcase-document ${kind}`}><div className="document-topline"><b>{kind === "invoice" ? "INVOICE" : "EXPENSE REPORT"}</b><span>MARH-LAB</span></div><div className="document-title">{kind === "invoice" ? "Medical services invoice" : "Monthly expenses"}</div><div className="document-lines"><i /><i /><i /><i /><i /><i /></div><div className="document-total">{kind === "invoice" ? "$2,450.00" : "$3,821.00"}</div></div></article>;
+function UpcomingPatients({ offset, setOffset }: { offset: number; setOffset: (value: number) => void }) {
+  const visiblePatients = useMemo(() => [0, 1, 2].map((index) => patients[(index + offset) % patients.length]), [offset]);
+  return <article className="showcase-panel showcase-upcoming"><div className="showcase-panel-heading"><div><h2>Upcoming patients</h2><span>Next appointments in your clinic</span></div><div className="showcase-carousel-actions"><button type="button" onClick={() => setOffset((offset + patients.length - 1) % patients.length)} aria-label="Previous patients"><ChevronLeft size={15} /></button><button type="button" onClick={() => setOffset((offset + 1) % patients.length)} aria-label="Next patients"><ChevronRight size={15} /></button><button type="button" className="showcase-view-all" onClick={() => setOffset((offset + 1) % patients.length)}>View all <ArrowUpRight size={13} /></button></div><CopyControl snippet={codeSnippets.patients} /></div><div className="showcase-patient-grid">{visiblePatients.map((patient) => <PatientCard patient={patient} key={patient.name} />)}</div></article>;
 }
 
 export default function ShowcasePage() {
-  const [activeRail, setActiveRail] = useState(2);
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-  const [completed, setCompleted] = useState<number[]>([]);
+  const [activeNav, setActiveNav] = useState(0);
+  const [query, setQuery] = useState("");
+  const [period, setPeriod] = useState("Month");
+  const [clinicOpen, setClinicOpen] = useState(false);
+  const [patientOffset, setPatientOffset] = useState(0);
   const [toast, setToast] = useState("");
-
-  useEffect(() => {
-    if (!timerRunning) return undefined;
-    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [timerRunning]);
-
-  const timerLabel = useMemo(() => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`, [seconds]);
-  const toggleTask = (id: number) => setCompleted((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 1800); };
-
   return <main className="showcase-page">
-    <div className="showcase-noise" />
-    <div className="showcase-shell">
-      <FloatingRail active={activeRail} onChange={(index) => { setActiveRail(index); notify(`${railItems[index].label} selected`); }} />
-      <section className="showcase-workspace">
-        <div className="showcase-lab-bar"><div><span className="showcase-lab-dot" /> MARH-LAB UI Component Lab <span>— Önizleme & Kopyala</span></div><div className="showcase-lab-actions"><span className="showcase-live-dot" /> Interactive preview <button type="button" onClick={() => notify("Showcase is ready to use")}><CircleHelp size={14} /></button></div></div>
-        <TopHeader timerRunning={timerRunning} onToggleTimer={() => { setTimerRunning((running) => !running); notify(timerRunning ? "Timer paused" : "Timer started"); }} />
-        <div className="showcase-timer-readout"><TimerReset size={13} /> {timerLabel}</div>
-        <SegmentedTimeline />
-        <div className="showcase-tabs"><span className="is-selected">Notes</span><span>Activity</span><span>Call</span><span>Mails</span><span>Documents</span><span>Invoice</span><span>Invoice</span></div>
-        <div className="showcase-section-grid">
-          <section><SectionHeading eyebrow="01 · SURFACE" title="Notched folder cards" snippet={codeSnippets.folders} /><DetailCards /></section>
-          <section className="showcase-activity-section"><SectionHeading eyebrow="02 · FLOW" title="Planned & done" snippet={codeSnippets.activity} /><ActivityTimeline completed={completed} onToggle={toggleTask} /></section>
-          <section className="showcase-files-section"><SectionHeading eyebrow="03 · PREVIEW" title="Files" snippet={codeSnippets.files} /><div className="showcase-files-grid"><FilePreviewCard date="12 Jan" title="Bill for surgery" kind="invoice" /><FilePreviewCard date="5 Jan" title="Expense report" kind="report" /></div><button type="button" className="showcase-upload" onClick={() => notify("Upload action") }><Upload size={14} /> Upload a new file <ChevronRight size={14} /></button></section>
-        </div>
-        <div className="showcase-component-strip"><SectionHeading eyebrow="04 · PRIMITIVES" title="Floating rail · KPI · segmented timeline" snippet={`${codeSnippets.rail}\n${codeSnippets.header}\n${codeSnippets.timeline}`} /><div className="showcase-primitive-row"><span><Archive size={14} /> Floating icon rail</span><span><FileText size={14} /> Large KPI header</span><span><CheckCircle2 size={14} /> Segmented timeline</span><span><Download size={14} /> Exportable surface</span></div></div>
-      </section>
-    </div>
+    <div className="showcase-floating-tags"><span>Health care</span><span>Web App</span><span>CRM</span></div><div className="showcase-corner-brand"><HeartPulse size={18} /> <b>Clinexa</b></div>
+    <div className="showcase-device"><div className="showcase-device-notch" /><div className="showcase-device-screen"><div className="showcase-dashboard-shell"><Rail active={activeNav} onChange={(index) => { setActiveNav(index); notify(`${navItems[index].label} selected`); }} /><section className="showcase-dashboard"><DashboardHeader query={query} setQuery={setQuery} clinicOpen={clinicOpen} setClinicOpen={setClinicOpen} onToast={notify} /><div className="showcase-kpi-grid"><MetricCard label="Active patients" value="3.549" change="31% this month" icon={Stethoscope} tone="blue" visual="bars" snippet='<MetricCard label="Active patients" value="3.549" />' /><MetricCard label="New patients" value="+1,537" change="13% this month" icon={CalendarDays} tone="lilac" visual="line" snippet='<MetricCard label="New patients" value="+1,537" />' /><MetricCard label="Revenue" value="$11,750" change="17% this month" icon={DollarSign} tone="green" visual="revenue" snippet='<MetricCard label="Revenue" value="$11,750" />' /><MetricCard label="Client satisfaction" value="87%" change="11% this month" icon={HeartPulse} tone="peach" visual="gauge" snippet='<MetricCard label="Satisfaction" value="87%" />' /></div><div className="showcase-main-grid"><AppointmentsChart period={period} setPeriod={setPeriod} /><RevenuePanel /><UpcomingPatients offset={patientOffset} setOffset={setPatientOffset} /></div><div className="showcase-footer-note"><div><Microscope size={15} /> <span>Healthcare operations at a glance</span></div><div><Syringe size={14} /> <span>Last synced 2 minutes ago</span></div><div className="showcase-footer-code"><CopyControl snippet={codeSnippets.rail + "\n" + codeSnippets.kpis} /></div></div></section></div></div></div>
     {toast && <div className="showcase-toast"><Check size={14} /> {toast}</div>}
   </main>;
 }
