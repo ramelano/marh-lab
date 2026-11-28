@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
 const STATUS_EVENT = "marhlab:supabase-status";
 const ADMIN_AUDIT_SESSION_KEY = "marhlab.audit.session";
+const ADMIN_AUDIT_SESSION_EVENT = "marhlab:admin-audit-session";
 const ADMIN_AUDIT_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 type QueueJob = { id: string; table: string; rows: Record<string, unknown>[]; conflict: string; operation?: "upsert" | "delete" | "audit"; filterId?: string; updatedAt?: string };
@@ -89,6 +90,7 @@ function getAdminAuditTokenExpiry(token: string) {
 function clearAdminAuditSession() {
   if (typeof window === "undefined") return;
   try { window.sessionStorage.removeItem(ADMIN_AUDIT_SESSION_KEY); } catch { /* storage kapalı olabilir */ }
+  window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_SESSION_EVENT, { detail: { available: false } }));
 }
 
 function readAdminAuditSessionToken() {
@@ -128,33 +130,56 @@ function storeAdminAuditSession(token: string) {
   if (typeof window === "undefined") return false;
   try {
     window.sessionStorage.setItem(ADMIN_AUDIT_SESSION_KEY, JSON.stringify(session));
+    window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_SESSION_EVENT, { detail: { available: true } }));
     return true;
   } catch { return false; }
+}
+
+function clearAdminAuditSessionIfCurrentToken(expectedToken: string) {
+  if (readAdminAuditSessionToken() === expectedToken) clearAdminAuditSession();
+}
+
+export function hasAdminAuditSession() {
+  return Boolean(readAdminAuditSessionToken());
+}
+
+export function subscribeToAdminAuditSession(handler: (available: boolean) => void) {
+  if (typeof window === "undefined") return () => {};
+  const listener = (event: Event) => handler(Boolean((event as CustomEvent<{ available?: boolean }>).detail?.available));
+  window.addEventListener(ADMIN_AUDIT_SESSION_EVENT, listener);
+  handler(hasAdminAuditSession());
+  return () => window.removeEventListener(ADMIN_AUDIT_SESSION_EVENT, listener);
 }
 
 async function invokeAudit(body: Record<string, unknown>, options: { sessionRequired?: boolean } = {}) {
   if (!supabase) throw new Error("Supabase yapılandırılmamış.");
   const sessionRequired = options.sessionRequired !== false;
-  const token = sessionRequired ? readAdminAuditSessionToken() : null;
-  if (sessionRequired && !token) throw new Error("Admin audit oturumu bulunamadı veya 8 saatlik süresi doldu; yeniden admin girişi yapın.");
-  const { data, error } = await supabase.functions.invoke("admin-audit-log", {
-    body,
-    ...(sessionRequired ? { headers: { Authorization: `Bearer ${token}` } } : {}),
-  });
-  if (!error) return data;
-  const context = (error as any)?.context;
-  try {
-    const payload = context?.clone ? await context.clone().json() : null;
+  let retriedWithLatestSession = false;
+  while (true) {
+    const token = sessionRequired ? readAdminAuditSessionToken() : null;
+    if (sessionRequired && !token) throw new Error("Admin audit oturumu bulunamadı veya 8 saatlik süresi doldu; yeniden admin girişi yapın.");
+    const { data, error } = await supabase.functions.invoke("admin-audit-log", {
+      body,
+      ...(sessionRequired ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    });
+    if (!error) return data;
+
+    const context = (error as any)?.context;
+    let payload: any = null;
+    try { payload = context?.clone ? await context.clone().json() : null; } catch { /* Yanıt JSON değilse genel hata kullanılacak. */ }
     if (payload?.error === "admin_session_required") {
-      clearAdminAuditSession();
+      const latestToken = sessionRequired ? readAdminAuditSessionToken() : null;
+      if (sessionRequired && token && latestToken && latestToken !== token && !retriedWithLatestSession) {
+        retriedWithLatestSession = true;
+        continue;
+      }
+      if (token) clearAdminAuditSessionIfCurrentToken(token);
       throw new Error("Admin audit oturumu sona erdi veya geçersiz; yeniden admin girişi yapın.");
     }
     const detail = [payload?.error, payload?.detail].filter(Boolean).join(": ");
     if (detail) throw new Error(detail);
-  } catch (parseError) {
-    if (parseError instanceof Error && parseError.message !== "Unexpected end of JSON input") throw parseError;
+    throw new Error("admin-audit-log isteği başarısız oldu.");
   }
-  throw new Error("admin-audit-log isteği başarısız oldu.");
 }
 function enqueue(job: QueueJob) {
   let queue = readQueue();
