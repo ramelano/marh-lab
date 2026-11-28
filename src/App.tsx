@@ -92,7 +92,7 @@ const DEFAULT_FIRM_SETTINGS = {
   watermarkOpacity: 0.07,
   cityTariffs: [{ city: "Konya Merkez", unitPrice: 13300, travel: 0 }, { city: "Antalya", unitPrice: 14000, travel: 14000 }, { city: "Muğla", unitPrice: 16800, travel: 16800 }],
   dailyAllowance: 1500,
-  password: "Kd!2026#92",
+  password: "",
   showClassicSignatures: false,
   memberTheme: "dark",
   memberAccentTheme: "purple-orange",
@@ -1780,7 +1780,7 @@ export default function App() {
   const [adminAnnouncement, setAdminAnnouncement] = useState("");
   const [showNewFirmForm, setShowNewFirmForm] = useState(false);
   const [newFirm, setNewFirm] = useState({ companyName: "", ownerName: "", username: "", password: "", phone: "", city: "", plan: "7 Günlük Demo" });
-  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "Kd!2026#92", companyName: "KON-DES METAL", ownerName: "Mustafa Duysak", phone: "0530 695 92 68", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
+  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "", companyName: "KON-DES METAL", ownerName: "Mustafa Duysak", phone: "0530 695 92 68", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
   useEffect(() => { writeStoredValue("marhlab.admin.firms.v1", adminFirms); }, [adminFirms]);
   const [adminFirmTombstones, setAdminFirmTombstones] = useState<AdminFirmTombstone[]>(() => readStoredArray("marhlab.admin.firm-tombstones.v1", [], (value) => ({ firm: normalizeAdminFirm(value?.firm), deletedAt: String(value?.deletedAt || new Date().toISOString()) })));
   useEffect(() => { writeStoredValue("marhlab.admin.firm-tombstones.v1", adminFirmTombstones); }, [adminFirmTombstones]);
@@ -2203,17 +2203,21 @@ export default function App() {
     e.preventDefault();
     const u = loginUser.trim();
     const p = loginPass.trim();
-    if (u === "marhlab-admin" && p === "MarhLab!2026") {
-      setLoginError("");
-      setAdminCloudReady(false);
-      setShowLoginModal(false);
-      if (supabase) await createAdminAuditSession(u, p);
-      void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
-      setAdminSupportFirm(null);
-      setViewMode("admin");
+    if (u === "marhlab-admin") {
+      const adminSession = supabase ? await createAdminAuditSession(u, p) : null;
+      if (adminSession) {
+        setLoginError("");
+        setAdminCloudReady(false);
+        setShowLoginModal(false);
+        void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
+        setAdminSupportFirm(null);
+        setViewMode("admin");
+        return;
+      }
+      setLoginError("Admin doğrulaması yapılamadı; bulut güvenlik bağlantısını kontrol edin.");
       return;
     }
-    let firm = adminFirms.find((f) => typeof f.username === "string" && f.isActive !== false && f.username.toLowerCase() === u.toLowerCase() && (f.password || (u === "kondes_metal" ? "Kd!2026#92" : "")) === p);
+    let firm = adminFirms.find((f) => typeof f.username === "string" && f.isActive !== false && f.username.toLowerCase() === u.toLowerCase() && Boolean(f.password) && f.password === p);
     if (!firm && supabase && u && p) {
       try {
         const cloudFirm = await fetchTenant(u.toLowerCase());
