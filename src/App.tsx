@@ -4713,6 +4713,7 @@ export default function App() {
           auditLoading={adminAuditLoading}
           auditError={adminAuditError}
           onRefreshAudits={() => void refreshAdminAudits()}
+          onRequestLogin={() => { setLoginError(""); setShowLoginModal(true); }}
           onAudit={(entry) => void recordAdminAudit(entry)}
           onTenantMutation={publishTenantMutation}
           onOpenMember={(firm) => {
