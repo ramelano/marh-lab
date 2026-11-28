@@ -1,6 +1,0 @@
-import CopyControl from "./CopyControl";
-import { barValues, codeSnippets, monthLabels } from "./showcaseData";
-
-export default function AppointmentsChart({ period, setPeriod, values = barValues, labels = monthLabels, title = "Total appointments", subtitle = "Patient visits across all departments" }: { period: string; setPeriod: (value: string) => void; values?: number[]; labels?: string[]; title?: string; subtitle?: string }) {
-  return <article className="showcase-panel showcase-appointments"><div className="showcase-panel-heading"><div><h2>{title}</h2><span>{subtitle}</span></div><div className="showcase-period-control">{["Week", "Month", "Year"].map((item) => <button type="button" key={item} className={period === item ? "is-active" : ""} onClick={() => setPeriod(item)}>{item}</button>)}</div><CopyControl snippet={codeSnippets.chart} /></div><div className="showcase-chart"><div className="showcase-chart-y"><span>4k</span><span>3k</span><span>2k</span><span>1k</span><span>0k</span></div><div className="showcase-bars">{values.map((value, index) => <div className="showcase-bar-column" key={`${labels[index] || "bar"}-${index}`}><div className="showcase-bar" style={{ height: `${value}%` }}><span /></div><small>{labels[index] || index + 1}</small></div>)}</div></div></article>;
-}

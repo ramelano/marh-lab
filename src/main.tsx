@@ -1,7 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import ShowcasePage from "./components/ShowcasePage";
 import "./styles.css";
 import "./shadcn-theme.css";
 
@@ -82,17 +81,11 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBounda
 }
 
 const rootElement = document.getElementById("root");
-const isShowcaseRoute = (() => {
-  const path = window.location.pathname.replace(/\/+$/, "") || "/";
-  const hashPath = window.location.hash.replace(/^#/, "").split("?")[0].replace(/\/+$/, "") || "/";
-  const queryView = new URLSearchParams(window.location.search).get("view");
-  return path === "/component" || path.endsWith("/component") || hashPath === "/component" || queryView === "component";
-})();
 if (rootElement) {
   createRoot(rootElement).render(
     <React.StrictMode>
       <ErrorBoundary>
-        {isShowcaseRoute ? <ShowcasePage /> : <App />}
+        <App />
       </ErrorBoundary>
     </React.StrictMode>,
   );

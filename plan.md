@@ -9,7 +9,6 @@ Kullanıcı isteği kapsamındaki ekler: açık arka plan üzerindeki kart, meti
 ## Yapı ve uygulama yaklaşımı
 
 - `src/App.tsx`: firma çalışma alanı, platform yönetim girişi/paneli, teklif tablosu, A4 belge önizlemesi ve eylemler.
-- `src/data.ts`: demo başlangıç kayıtları, firma teklifleri ve localStorage yardımcıları.
 - `src/styles.css`: Tailwind v4 + HeroUI importu, erişilebilir marka teması, kontrastlı açık tema, responsive ve print-only kuralları.
 - `index.html`: MARH-LAB ürün metadataları ve favicon.
 - `public/legacy/`: kullanıcı arşivindeki eski uygulama ve destek dosyaları.
@@ -19,12 +18,6 @@ Kullanıcı isteği kapsamındaki ekler: açık arka plan üzerindeki kart, meti
 Seçili yön: kontrastı yükseltilmiş mimari endüstriyel çalışma alanı. Sıcak nötr arka plan ve koyu grafit metin; ayrık, açık/beyaz yüzeylerde belirgin kenarlık ve okunaklı gövde metni; bakır aksanlar eylemleri vurgular. MARH-LAB markası ve yönetim alanı ile KONDES METAL firma hesabı açıkça ayrılır. Mobilde çekmeceli navigasyon ve yatay kaydırmalı tablo; masaüstünde sabit ürün menüsü ve geniş çalışma paneli.
 
 Yönetici alanında oturum açma ve demo tenant/lisans kartı bulunur. A4 belge önizlemesi yazdırma/PDF eyleminden önce açılır. Azaltılmış hareket, görünür odak işaretleri ve etiketli form alanları korunur. Admin kimlik bilgileri uygulamanın istemci paketinde olduğundan bu özellik gerçek güvenlik sağlamaz; üretim öncesi backend kimlik doğrulama, parola saklama ve tenant izolasyonu gerekir.
-
-## UI Component Showcase ek tasarım kararı
-
-`/component`, `#/component` ve `?view=component` yollarından açılan bağımsız showcase; yeni referanstaki açık lavender-mint sağlık SaaS dashboard estetiğini kullanır. Cihaz/laptop çerçevesi, sol ikon rayı, dört KPI kartı, toplam randevu grafiği, gelir kaynak dağılımı ve yaklaşan hasta kartları aynı görsel dilde, ancak mevcut uygulamanın veri ve stillerinden izole olarak çalışır.
-
-Tasarım hareketi soft clinical operations / glassy lavender workspace olarak seçildi. Çekirdek ilkeler yüksek okunabilirlik, beyaz kartlarda yumuşak gölge, mint-lavender sağlık aksanları ve küçük ama anlaşılır veri görselleştirmeleridir. Rail seçimi, clinic dropdown, arama, dönem seçici, hasta carousel’i, toast, kod inceleme ve clipboard kopyalama yalnız showcase durumunu etkiler. `src/components/ShowcasePage.tsx` içerik ve durumları; `src/components/showcase.css` tüm stil kapsamını; `src/main.tsx` yalnız URL seçimini yönetir.
 
 ## Geliştirme
 
