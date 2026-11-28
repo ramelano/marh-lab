@@ -31,3 +31,4 @@ create index if not exists audit_logs_tenant_idx on public.audit_logs (tenant_id
 -- audit tablosuna doğrudan erişemez; okuma/yazma Edge Function service-role üzerinden yapılır.
 alter table public.audit_logs enable row level security;
 revoke all on table public.audit_logs from anon, authenticated;
+grant select, insert, update on table public.audit_logs to service_role;

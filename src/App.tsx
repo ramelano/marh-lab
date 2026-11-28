@@ -1770,7 +1770,7 @@ export default function App() {
   const refreshAdminAudits = async () => {
     setAdminAuditLoading(true);
     try { const remote = await fetchAdminAuditLogs(); setAdminAudits(remote); setAdminAuditConfigured(true); writeStoredValue(ADMIN_AUDIT_KEY, remote); }
-    catch { setAdminAuditConfigured(false); }
+    catch (error) { setAdminAuditConfigured(false); publishSyncStatus("error", readableError(error, "Audit kayıtları Edge Function üzerinden okunamadı.")); }
     finally { setAdminAuditLoading(false); }
   };
   useEffect(() => { if (viewMode === "admin") void refreshAdminAudits(); }, [viewMode]);
