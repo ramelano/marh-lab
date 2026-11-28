@@ -8,6 +8,9 @@ export type CustomerRecord = { id: string; name: string; phone?: string; address
 export type QuoteRecord = Record<string, any>;
 export type SiteAnalytics = {
   rangeDays: number;
+  startDate: string | null;
+  endDate: string | null;
+  allTime: boolean;
   totalViews: number;
   uniqueVisitorDays: number;
   daily: Array<{ date: string; views: number; uniqueVisitors: number; operations: number }>;
@@ -30,6 +33,7 @@ export type AdminFirmSummary = {
   browserSummary: string | null;
   customerCount: number;
   quoteCount: number;
+  recentActivity: Array<{ action: string; module: string | null; details: string | null; createdAt: string }>;
 };
 
 export function publishSyncStatus(status: "local" | "syncing" | "synced" | "queued" | "error", message?: string) {
@@ -249,11 +253,24 @@ export async function trackSiteVisit(visit: { visitorId: string; path: string; d
   }
 }
 
-export async function fetchSiteAnalytics(days: number): Promise<SiteAnalytics> {
+export type SiteAnalyticsRange = { days?: 7 | 30; startDate?: string; endDate?: string; allTime?: boolean };
+export async function fetchSiteAnalytics(range: SiteAnalyticsRange): Promise<SiteAnalytics> {
   const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
   if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
-  const data = await invokeAudit({ operation: "site_analytics", days }, token);
+  const data = await invokeAudit({ operation: "site_analytics", ...range }, token);
   return data?.analytics as SiteAnalytics;
+}
+
+export async function clearAdminAudits(scope: "older_than_30_days" | "all") {
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+  if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
+  return invokeAudit({ operation: "clear_audits", scope }, token);
+}
+
+export async function revokeAdminSessions() {
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+  if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
+  return invokeAudit({ operation: "revoke_sessions" }, token);
 }
 
 export async function fetchAdminFirmSummaries(): Promise<AdminFirmSummary[]> {

@@ -84,12 +84,19 @@ async function signature(value: string) {
   return toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value))));
 }
 
-async function createSession(username: string) {
-  const payload = toBase64Url(encoder.encode(JSON.stringify({ sub: username, exp: Date.now() + 8 * 60 * 60 * 1000 })));
+async function currentSessionEpoch(service: ReturnType<typeof serviceClient>) {
+  const { data, error } = await service.from("admin_session_control").select("epoch").eq("id", true).single();
+  if (error) throw dbFailure(error, "session_control");
+  return Number(data?.epoch || 1);
+}
+
+async function createSession(username: string, service: ReturnType<typeof serviceClient>) {
+  const epoch = await currentSessionEpoch(service);
+  const payload = toBase64Url(encoder.encode(JSON.stringify({ sub: username, exp: Date.now() + 8 * 60 * 60 * 1000, epoch })));
   return `${payload}.${await signature(payload)}`;
 }
 
-async function validSession(req: Request) {
+async function validSession(req: Request, service: ReturnType<typeof serviceClient>) {
   try {
     const header = req.headers.get("authorization") || "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -101,7 +108,7 @@ async function validSession(req: Request) {
     for (let index = 0; index < expected.length; index += 1) mismatch |= expected.charCodeAt(index) ^ provided.charCodeAt(index);
     if (mismatch !== 0) return false;
     const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(payload)));
-    return parsed.sub === env("MARHLAB_ADMIN_USERNAME", "marhlab-admin") && Number(parsed.exp) > Date.now();
+    return parsed.sub === env("MARHLAB_ADMIN_USERNAME", "marhlab-admin") && Number(parsed.exp) > Date.now() && Number(parsed.epoch) === await currentSessionEpoch(service);
   } catch {
     return false;
   }
@@ -139,13 +146,39 @@ function normalizedHeaderValue(value: string | null, maxLength: number) {
 }
 
 function requestLocation(req: Request) {
-  // Yalnız proxy tarafından sağlanan yaklaşık konum başlıkları okunur.
-  // x-forwarded-for / cf-connecting-ip başlıkları özellikle okunmaz veya saklanmaz.
   const rawCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
   const country = countryPattern.test(rawCountry) && rawCountry !== "XX" ? rawCountry : null;
   const city = normalizedHeaderValue(req.headers.get("cf-ipcity") || req.headers.get("x-vercel-ip-city"), 120);
   const region = normalizedHeaderValue(req.headers.get("cf-region") || req.headers.get("x-vercel-ip-country-region"), 120);
   return { country, city: city || region };
+}
+
+function isPublicIp(ip: string) {
+  if (ipv4Pattern.test(ip)) {
+    const parts = ip.split(".").map(Number);
+    return !(parts[0] === 10 || parts[0] === 127 || parts[0] === 0 || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168) || parts[0] >= 224);
+  }
+  const normalized = ip.toLowerCase();
+  return normalized !== "::1" && !normalized.startsWith("fe80:") && !normalized.startsWith("fc") && !normalized.startsWith("fd") && normalized !== "::";
+}
+
+async function resolveLocation(req: Request) {
+  const location = requestLocation(req);
+  if (location.country && location.city) return location;
+  const ip = clientIp(req);
+  if (!ip || !isPublicIp(ip)) return location;
+  try {
+    const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(2000), headers: { Accept: "application/json" } });
+    if (!response.ok) return location;
+    const result = await response.json();
+    if (result?.success === false) return location;
+    const rawCountry = String(result?.country_code || "").trim().toUpperCase();
+    const country = location.country || (countryPattern.test(rawCountry) ? rawCountry : null);
+    const city = location.city || normalizedHeaderValue(typeof result?.city === "string" ? result.city : null, 120);
+    return { country, city };
+  } catch {
+    return location;
+  }
 }
 
 async function dailyVisitorHash(visitorId: string, day: string) {
@@ -193,16 +226,18 @@ async function buildTenantSummaries(service: ReturnType<typeof serviceClient>) {
   const tenantResult = await service.from("tenants").select("id,username,company_name,plan,expires_at,is_active,created_at").order("created_at", { ascending: false }).limit(500);
   if (tenantResult.error) throw dbFailure(tenantResult.error, "tenant_summaries");
   const tenants = tenantResult.data || [];
-  const auditResult = await service.from("audit_logs").select("tenant_id,record_id,action,device_type,user_agent,created_at").in("action", ["login", "sync", "update", "create", "remove"]).order("created_at", { ascending: false }).limit(10000);
-  if (auditResult.error) throw dbFailure(auditResult.error, "tenant_summaries");
-  const logs = auditResult.data || [];
+  let logs: any[];
+  try {
+    logs = await readAllRows<any>(service.from("audit_logs").select("id,tenant_id,record_id,actor,action,module,details,device_type,user_agent,created_at").in("action", ["login", "sync", "update", "create", "remove"]).order("created_at", { ascending: false }).order("id", { ascending: false }));
+  } catch (error) { throw dbFailure(error, "tenant_summaries"); }
   const groups: Array<typeof tenants> = [];
   for (let index = 0; index < tenants.length; index += 12) groups.push(tenants.slice(index, index + 12));
   const summaries: Record<string, unknown>[] = [];
   for (const group of groups) {
     const rows = await Promise.all(group.map(async (tenant: any) => {
       const id = String(tenant.id);
-      const associated = logs.filter((entry: any) => String(entry.tenant_id || entry.record_id || "") === id);
+      const username = String(tenant.username || "").toLowerCase();
+      const associated = logs.filter((entry: any) => String(entry.tenant_id || "") === id || String(entry.record_id || "") === id || String(entry.record_id || "").toLowerCase() === username || String(entry.actor || "").toLowerCase() === username);
       const latest = (predicate: (entry: any) => boolean) => associated.find(predicate)?.created_at || null;
       const lastActivity = latest((entry: any) => ["update", "create", "remove"].includes(entry.action));
       const latestLogin = associated.find((entry: any) => entry.action === "login");
@@ -225,6 +260,7 @@ async function buildTenantSummaries(service: ReturnType<typeof serviceClient>) {
         browserSummary: browserSummary(latestLogin?.user_agent || null),
         customerCount,
         quoteCount,
+        recentActivity: associated.slice(0, 10).map((entry: any) => ({ action: String(entry.action || ""), module: entry.module ? String(entry.module) : null, details: entry.details ? String(entry.details).slice(0, 500) : null, createdAt: String(entry.created_at) })),
       };
     }));
     summaries.push(...rows);
@@ -232,22 +268,61 @@ async function buildTenantSummaries(service: ReturnType<typeof serviceClient>) {
   return summaries;
 }
 
-async function buildSiteAnalytics(service: ReturnType<typeof serviceClient>, requestedDays: unknown) {
-  const days = Number(requestedDays) === 7 ? 7 : 14;
-  const dates = dateRange(days);
-  const startDate = dates[0];
-  const endDate = dates[dates.length - 1];
-  const [visitResult, auditResult] = await Promise.all([
-    service.from("site_visits").select("visit_date,visitor_hash,page_path,device_type,location_country,location_city,created_at").gte("visit_date", startDate).lte("visit_date", endDate).order("created_at", { ascending: false }).limit(20000),
-    service.from("audit_logs").select("created_at,action").gte("created_at", `${startDate}T00:00:00.000Z`).lte("created_at", `${endDate}T23:59:59.999Z`).in("action", ["login", "logout", "create", "update", "delete", "remove", "sync", "export"]).limit(20000),
-  ]);
-  if (visitResult.error) throw dbFailure(visitResult.error, "site_analytics");
-  if (auditResult.error) throw dbFailure(auditResult.error, "site_analytics");
-  const visits = (visitResult.data || []) as VisitRow[];
+function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && utcDate(date) === value;
+}
+
+async function readAllRows<T>(query: any): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await query.range(offset, offset + 999);
+    if (error) throw error;
+    const page = (data || []) as T[];
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+
+async function buildSiteAnalytics(service: ReturnType<typeof serviceClient>, params: Record<string, unknown>) {
+  const allTime = params.allTime === true;
+  const days = Number(params.days) === 30 ? 30 : 7;
+  let requestedStart: string | null = null;
+  let requestedEnd: string | null = null;
+  if (!allTime) {
+    if (params.startDate !== undefined && !isIsoDate(params.startDate)) throw fail("invalid_analytics_range", 400, "Başlangıç tarihi YYYY-MM-DD biçiminde olmalıdır.");
+    if (params.endDate !== undefined && !isIsoDate(params.endDate)) throw fail("invalid_analytics_range", 400, "Bitiş tarihi YYYY-MM-DD biçiminde olmalıdır.");
+    const today = utcDate(new Date());
+    const defaults = dateRange(days);
+    requestedStart = (params.startDate as string | undefined) || defaults[0];
+    requestedEnd = (params.endDate as string | undefined) || today;
+    if (requestedStart > requestedEnd || requestedEnd > today) throw fail("invalid_analytics_range", 400, "Tarih aralığı geçersiz veya gelecekte.");
+  }
+  let visitsQuery: any = service.from("site_visits").select("visit_date,visitor_hash,page_path,device_type,location_country,location_city,created_at").order("visit_date", { ascending: true }).order("id", { ascending: true });
+  let auditQuery: any = service.from("audit_logs").select("created_at,action").in("action", ["login", "logout", "create", "update", "delete", "remove", "sync", "export"]).order("created_at", { ascending: true }).order("id", { ascending: true });
+  if (!allTime) {
+    visitsQuery = visitsQuery.gte("visit_date", requestedStart).lte("visit_date", requestedEnd);
+    auditQuery = auditQuery.gte("created_at", `${requestedStart}T00:00:00.000Z`).lte("created_at", `${requestedEnd}T23:59:59.999Z`);
+  }
+  let visits: VisitRow[];
+  let auditRows: Array<{ created_at: string; action: string }>;
+  try {
+    [visits, auditRows] = await Promise.all([readAllRows<VisitRow>(visitsQuery), readAllRows<{ created_at: string; action: string }>(auditQuery)]);
+  } catch (error) {
+    throw dbFailure(error, "site_analytics");
+  }
+  const today = utcDate(new Date());
+  const startDate = requestedStart || [...visits.map((item) => item.visit_date), ...auditRows.map((item) => utcDate(new Date(item.created_at)))].sort()[0] || today;
+  const endDate = requestedEnd || today;
+  const dates: string[] = [];
+  for (let cursor = new Date(`${startDate}T00:00:00.000Z`), final = new Date(`${endDate}T00:00:00.000Z`); cursor <= final; cursor.setUTCDate(cursor.getUTCDate() + 1)) dates.push(utcDate(cursor));
   const operationsByDay = new Map<string, number>();
-  for (const entry of auditResult.data || []) increment(operationsByDay, utcDate(new Date(entry.created_at)));
+  for (const entry of auditRows) increment(operationsByDay, utcDate(new Date(entry.created_at)));
+  const byDay = new Map<string, VisitRow[]>();
+  visits.forEach((item) => { const list = byDay.get(item.visit_date) || []; list.push(item); byDay.set(item.visit_date, list); });
   const daily = dates.map((date) => {
-    const dayVisits = visits.filter((item) => item.visit_date === date);
+    const dayVisits = byDay.get(date) || [];
     return { date, views: dayVisits.length, uniqueVisitors: new Set(dayVisits.map((item) => item.visitor_hash)).size, operations: operationsByDay.get(date) || 0 };
   });
   const countBy = (keyOf: (entry: VisitRow) => string | null) => {
@@ -263,12 +338,9 @@ async function buildSiteAnalytics(service: ReturnType<typeof serviceClient>, req
     item.count += 1; cities.set(key, item);
   });
   return {
-    rangeDays: days,
-    totalViews: visits.length,
-    uniqueVisitorDays: daily.reduce((total, day) => total + day.uniqueVisitors, 0),
-    daily,
-    devices: countBy((entry) => entry.device_type),
-    countries: countBy((entry) => entry.location_country),
+    rangeDays: dates.length, startDate: allTime ? (visits.length ? startDate : null) : startDate, endDate: allTime ? (visits.length ? endDate : null) : endDate, allTime,
+    totalViews: visits.length, uniqueVisitorDays: daily.reduce((total, day) => total + day.uniqueVisitors, 0), daily,
+    devices: countBy((entry) => entry.device_type), countries: countBy((entry) => entry.location_country),
     cities: [...cities.values()].sort((a, b) => b.count - a.count).slice(0, 10),
   };
 }
@@ -294,7 +366,7 @@ Deno.serve(async (req) => {
 
     if (operation === "authenticate") {
       if (!configuredPassword || body.username !== configuredUsername || body.password !== configuredPassword) return json(req, { ok: false, error: "invalid_admin_credentials", detail: "Admin kimlik bilgileri geçersiz." }, 401);
-      return json(req, { ok: true, token: await createSession(configuredUsername), expires_in: 8 * 60 * 60 });
+      return json(req, { ok: true, token: await createSession(configuredUsername, serviceClient()), expires_in: 8 * 60 * 60 });
     }
 
     if (operation === "track_visit") {
@@ -305,7 +377,7 @@ Deno.serve(async (req) => {
       const pagePath = rawPath.slice(0, 180);
       const visitDate = utcDate(new Date());
       const visitorHash = await dailyVisitorHash(visitorId, visitDate);
-      const { country, city } = requestLocation(req);
+      const { country, city } = await resolveLocation(req);
       const service = serviceClient();
       const { error } = await service.from("site_visits").upsert({
         visit_date: visitDate,
@@ -319,9 +391,8 @@ Deno.serve(async (req) => {
       return json(req, { ok: true });
     }
 
-    if (!(await validSession(req))) return json(req, { ok: false, error: "admin_session_required", detail: "Geçerli admin audit oturumu gerekli." }, 401);
-
     const service = serviceClient();
+    if (!(await validSession(req, service))) return json(req, { ok: false, error: "admin_session_required", detail: "Geçerli admin audit oturumu gerekli." }, 401);
     if (operation === "list") {
       const requestedLimit = Number(body.limit);
       const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 500) : 500;
@@ -331,13 +402,40 @@ Deno.serve(async (req) => {
     }
 
     if (operation === "site_analytics") {
-      const analytics = await buildSiteAnalytics(service, body.days);
+      const analytics = await buildSiteAnalytics(service, body);
       return json(req, { ok: true, analytics });
     }
 
     if (operation === "tenant_summaries") {
       const tenants = await buildTenantSummaries(service);
       return json(req, { ok: true, tenants });
+    }
+
+    if (operation === "clear_audits") {
+      const scope = body.scope === "older_than_30_days" ? "older_than_30_days" : body.scope === "all" ? "all" : null;
+      if (!scope) return json(req, { ok: false, error: "invalid_clear_scope", detail: "Temizlik kapsamı geçersiz." }, 400);
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      let deletion: any = service.from("audit_logs").delete({ count: "exact" });
+      if (scope === "older_than_30_days") deletion = deletion.lt("created_at", cutoff);
+      else deletion = deletion.not("id", "is", null);
+      const { count, error } = await deletion;
+      if (error) throw dbFailure(error, "clear_audits");
+      const audit = { idempotency_key: crypto.randomUUID(), actor: configuredUsername, tenant_id: null, action: "delete", module: "audit_logs", record_id: null, ip_address: null, user_agent: null, device_type: null, source: "supabase-edge", details: scope === "all" ? `Tüm denetim kayıtları temizlendi (${Number(count || 0)} kayıt).` : `30 günden eski denetim kayıtları temizlendi (${Number(count || 0)} kayıt).`, before_data: { deleted_count: Number(count || 0), scope, cutoff: scope === "older_than_30_days" ? cutoff : null }, after_data: { remaining_policy: scope }, created_at: new Date().toISOString() };
+      const { error: auditError } = await service.from("audit_logs").insert(audit);
+      if (auditError) throw dbFailure(auditError, "clear_audits");
+      return json(req, { ok: true, deleted: Number(count || 0) });
+    }
+
+    if (operation === "revoke_sessions") {
+      const { data: control, error: readError } = await service.from("admin_session_control").select("epoch").eq("id", true).single();
+      if (readError) throw dbFailure(readError, "session_control");
+      const beforeEpoch = Number(control?.epoch || 1);
+      const nextEpoch = beforeEpoch + 1;
+      const { error: auditError } = await service.from("audit_logs").insert({ idempotency_key: crypto.randomUUID(), actor: configuredUsername, action: "update", module: "authentication", record_id: null, tenant_id: null, ip_address: null, user_agent: null, device_type: null, source: "supabase-edge", details: "Yönetici tüm admin oturumlarını sonlandırdı.", before_data: { session_epoch: beforeEpoch }, after_data: { session_epoch: nextEpoch, revoked_all_sessions: true }, created_at: new Date().toISOString() });
+      if (auditError) throw dbFailure(auditError, "revoke_sessions");
+      const { error } = await service.from("admin_session_control").update({ epoch: nextEpoch, updated_at: new Date().toISOString() }).eq("id", true);
+      if (error) throw dbFailure(error, "session_control");
+      return json(req, { ok: true, revoked: true });
     }
 
     if (operation === "write") {

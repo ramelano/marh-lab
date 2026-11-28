@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
-import AdminPanel, { type AdminAudit, type AdminFirmTombstone } from "./AdminPanel";
+import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings } from "./AdminPanel";
 import "./admin.css";
 import {
   customerFromCloud,
@@ -20,6 +20,9 @@ import {
   createAdminAuditSession,
   fetchAdminFirmSummaries,
   fetchSiteAnalytics,
+  clearAdminAudits,
+  revokeAdminSessions,
+  type SiteAnalyticsRange,
   trackSiteVisit,
   writeAdminAuditLog,
   publishTenantMutation,
@@ -1783,12 +1786,18 @@ export default function App() {
   const [adminAudits, setAdminAudits] = useState<AdminAudit[]>(() => readLocalAudit());
   const [adminAuditLoading, setAdminAuditLoading] = useState(false);
   const [adminAuditConfigured, setAdminAuditConfigured] = useState(false);
-  const [siteAnalyticsDays, setSiteAnalyticsDays] = useState(14);
+  const [siteAnalyticsRange, setSiteAnalyticsRange] = useState<SiteAnalyticsRange>({ days: 7 });
+  const [adminBrandSettings, setAdminBrandSettings] = useState<AdminBrandSettings>(() => {
+    try { return { displayName: "MARH-LAB Admin", title: "MARH-LAB", subtitle: "CONTROL TOWER", logoUrl: "", ...JSON.parse(localStorage.getItem("marhlab.admin.brand.v1") || "{}") }; }
+    catch { return { displayName: "MARH-LAB Admin", title: "MARH-LAB", subtitle: "CONTROL TOWER", logoUrl: "" }; }
+  });
+  useEffect(() => { try { localStorage.setItem("marhlab.admin.brand.v1", JSON.stringify(adminBrandSettings)); } catch { showToast("Marka ayarları bu tarayıcıda saklanamadı."); } }, [adminBrandSettings]);
   const [siteAnalytics, setSiteAnalytics] = useState<Awaited<ReturnType<typeof fetchSiteAnalytics>> | null>(null);
   const [siteAnalyticsLoading, setSiteAnalyticsLoading] = useState(false);
   const [adminFirmSummaries, setAdminFirmSummaries] = useState<Awaited<ReturnType<typeof fetchAdminFirmSummaries>>>([]);
   const recordAdminAudit = async (entry: Omit<AdminAudit, "id" | "created_at">) => {
-    const enriched = { ...entry, idempotency_key: crypto.randomUUID(), ip_address: null, user_agent: typeof navigator === "undefined" ? null : navigator.userAgent, device_type: auditDeviceType(), source: "client-local; IP backend/edge yok" };
+    const safeEntry = JSON.parse(JSON.stringify(entry, (key, value) => /password|pass|secret|token/i.test(key) ? undefined : value));
+    const enriched = { ...safeEntry, idempotency_key: crypto.randomUUID(), ip_address: null, user_agent: typeof navigator === "undefined" ? null : navigator.userAgent, device_type: auditDeviceType(), source: "client-local; IP backend/edge yok" };
     const localEntry = { ...enriched, id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, created_at: new Date().toISOString() };
     setAdminAudits((current) => { const next = [localEntry, ...current].slice(0, 500); writeStoredValue(ADMIN_AUDIT_KEY, next); return next; });
     const stored = await writeAdminAuditLog(enriched);
@@ -1800,9 +1809,9 @@ export default function App() {
     catch (error) { setAdminAuditConfigured(false); publishSyncStatus("error", readableError(error, "Audit kayıtları Edge Function üzerinden okunamadı.")); }
     finally { setAdminAuditLoading(false); }
   };
-  const refreshAdminAnalytics = async (days = siteAnalyticsDays) => {
+  const refreshAdminAnalytics = async (range = siteAnalyticsRange) => {
     setSiteAnalyticsLoading(true);
-    try { setSiteAnalytics(await fetchSiteAnalytics(days)); }
+    try { setSiteAnalytics(await fetchSiteAnalytics(range)); }
     catch { /* Analitik erişim sorunu tenant senkronizasyon durumunu değiştirmemelidir. */ }
     finally { setSiteAnalyticsLoading(false); }
   };
@@ -1811,9 +1820,10 @@ export default function App() {
     catch { /* Firma özetleri tenant senkronizasyon durumundan bağımsızdır. */ }
   };
   useEffect(() => { if (viewMode === "admin") void refreshAdminAudits(); }, [viewMode]);
-  useEffect(() => { if (viewMode === "admin") { void refreshAdminAnalytics(siteAnalyticsDays); void refreshAdminFirmSummaries(); } }, [viewMode, siteAnalyticsDays]);
+  useEffect(() => { if (viewMode === "admin") { void refreshAdminAnalytics(siteAnalyticsRange); void refreshAdminFirmSummaries(); } }, [viewMode, siteAnalyticsRange]);
   useEffect(() => { setAdminFirms(prev => prev.map(f => f.username === firmSettings.username ? { ...f, companyName: firmSettings.companyName, ownerName: firmSettings.ownerName, phone: firmSettings.phone, city: siteCity } : f)); }, [firmSettings.companyName, firmSettings.ownerName, firmSettings.phone, firmSettings.username]);
   const [activeTenantUsername, setActiveTenantUsername] = useState(DEFAULT_FIRM_SETTINGS.username);
+  const [adminSupportFirm, setAdminSupportFirm] = useState<AdminFirm | null>(null);
   const [siteCity, setSiteCity] = useState("Konya Merkez");
   useEffect(() => {
     if (viewMode !== "member") return;
@@ -2189,10 +2199,11 @@ export default function App() {
       setShowLoginModal(false);
       if (supabase) await createAdminAuditSession(u, p);
       void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
+      setAdminSupportFirm(null);
       setViewMode("admin");
       return;
     }
-    let firm = adminFirms.find((f) => typeof f.username === "string" && f.username.toLowerCase() === u.toLowerCase() && (f.password || (u === "kondes_metal" ? "Kd!2026#92" : "")) === p);
+    let firm = adminFirms.find((f) => typeof f.username === "string" && f.isActive !== false && f.username.toLowerCase() === u.toLowerCase() && (f.password || (u === "kondes_metal" ? "Kd!2026#92" : "")) === p);
     if (!firm && supabase && u && p) {
       try {
         const cloudFirm = await fetchTenant(u.toLowerCase());
@@ -2207,6 +2218,7 @@ export default function App() {
     }
     if (firm) {
       const normalized = u.toLowerCase();
+      setAdminSupportFirm(null);
       setActiveTenantUsername(normalized);
       setCloudTenantId("");
       setTenantCloudReady(false);
@@ -2725,7 +2737,7 @@ export default function App() {
         </div>
       )}
 
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Giriş bilgilerim hatırlansın mı?</label><div className="flex justify-end gap-2"><button type="button" onClick={() => setLogoutDialogOpen(false)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername, password: firmSettings.password || loginPass })); else localStorage.removeItem("marhlab.remember.login"); setLogoutDialogOpen(false); setViewMode("landing"); setMemberTab("home"); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Giriş bilgilerim hatırlansın mı?</label><div className="flex justify-end gap-2"><button type="button" onClick={() => setLogoutDialogOpen(false)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername, password: firmSettings.password || loginPass })); else localStorage.removeItem("marhlab.remember.login"); setLogoutDialogOpen(false); setAdminSupportFirm(null); setViewMode("landing"); setMemberTab("home"); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
       {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); setOnboardingOpen(false); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); setOnboardingOpen(false); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
@@ -2736,14 +2748,12 @@ export default function App() {
           <header className="max-w-7xl w-full mx-auto px-4 pt-4">
             <nav className="bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20">
-                  ML
+                <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20 overflow-hidden">
+                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : "ML"}
                 </div>
                 <div>
-                  <div className="font-extrabold text-sm tracking-wide text-white">MARH-LAB</div>
-                  <div className="text-[11px] text-slate-400">
-                    Cam Balkon İşletmeleri İçin Teklif &amp; 3D CAD Yazılımı
-                  </div>
+                  <div className="font-extrabold text-sm tracking-wide text-white">{adminBrandSettings.title}</div>
+                  <div className="text-[11px] text-slate-400">{adminBrandSettings.subtitle || "Cam Balkon İşletmeleri İçin Teklif & 3D CAD Yazılımı"}</div>
                 </div>
               </div>
 
@@ -3151,6 +3161,7 @@ export default function App() {
       {viewMode === "member" && (
         <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || "purple-orange"}`}>
           <div>
+            {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); setViewMode("admin"); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
               <div className="member-header-card bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
                 <div className="member-brand flex items-center gap-3 min-w-0">
@@ -4695,14 +4706,30 @@ export default function App() {
           onRefreshAudits={() => void refreshAdminAudits()}
           onAudit={(entry) => void recordAdminAudit(entry)}
           onTenantMutation={publishTenantMutation}
-          onOpenMember={(firm) => { setLoginUser(firm.username); setLoginPass(firm.password || ""); setActiveTenantUsername(firm.username); setMemberTab("home"); setViewMode("member"); }}
-          onExit={() => { void recordAdminAudit({ actor: "marhlab-admin", action: "logout", module: "authentication", details: "Yönetici oturumu kapatıldı." }); setViewMode("landing"); }}
+          onOpenMember={(firm) => {
+            const normalized = firm.username.toLowerCase();
+            setAdminSupportFirm(firm); setLoginUser(firm.username); setLoginPass(""); setActiveTenantUsername(normalized);
+            setCloudTenantId(""); setTenantCloudReady(false); setFinanceCloudEnabled(false);
+            const prefix = `marhlab.tenant.${normalized}.`;
+            const savedSettings = readStoredObject(prefix + "settings");
+            setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", city: firm.city || "", ...savedSettings }));
+            setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer)); setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
+            setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry)); setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
+            setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
+            setMemberTab("home"); setViewMode("member");
+            void recordAdminAudit({ actor: "marhlab-admin", action: "login", module: "support_session", tenant_id: /^[0-9a-f-]{36}$/i.test(firm.id) ? firm.id : null, record_id: firm.id, details: `Yönetici teknik destek oturumu açtı: ${firm.companyName}.` });
+          }}
+          onExit={() => { void recordAdminAudit({ actor: "marhlab-admin", action: "logout", module: "authentication", details: "Yönetici oturumu kapatıldı." }); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); setViewMode("landing"); }}
           showToast={showToast}
           siteAnalytics={siteAnalytics}
           siteAnalyticsLoading={siteAnalyticsLoading}
-          siteAnalyticsDays={siteAnalyticsDays}
-          setSiteAnalyticsDays={setSiteAnalyticsDays}
+          siteAnalyticsRange={siteAnalyticsRange}
+          setSiteAnalyticsRange={setSiteAnalyticsRange}
           onRefreshAnalytics={() => void refreshAdminAnalytics()}
+          onClearAudits={async (scope) => { const result = await clearAdminAudits(scope); await refreshAdminAudits(); return Number(result?.deleted || 0); }}
+          onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); setViewMode("landing"); showToast("Tüm admin oturumları sonlandırıldı."); }}
+          brandSettings={adminBrandSettings}
+          onBrandChange={setAdminBrandSettings}
           firmSummaries={adminFirmSummaries}
           syncState={syncState}
           syncMessage={syncMessage}
@@ -4717,12 +4744,12 @@ export default function App() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-xs">
-                  ML
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-xs overflow-hidden">
+                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : "ML"}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">MARH-LAB Bulut Girişi</h3>
-                  <p className="text-[11px] text-slate-400">Firma hesabınızla giriş yapın</p>
+                  <h3 className="text-base font-bold text-white">{adminBrandSettings.title} Bulut Girişi</h3>
+                  <p className="text-[11px] text-slate-400">{adminBrandSettings.subtitle || "Firma hesabınızla giriş yapın"}</p>
                 </div>
               </div>
               <button

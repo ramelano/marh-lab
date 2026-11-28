@@ -56,3 +56,18 @@ create index if not exists site_visits_city_date_idx on public.site_visits (loca
 alter table public.site_visits enable row level security;
 revoke all on table public.site_visits from anon, authenticated;
 grant select, insert on table public.site_visits to service_role;
+
+-- Permit the authenticated Edge Function (service_role only) to delete audits.
+grant delete on table public.audit_logs to service_role;
+
+-- A monotonically increasing epoch provides server-side global admin-session revocation.
+create table if not exists public.admin_session_control (
+  id boolean primary key default true check (id = true),
+  epoch bigint not null default 1,
+  updated_at timestamptz not null default now()
+);
+insert into public.admin_session_control (id, epoch) values (true, 1)
+on conflict (id) do nothing;
+alter table public.admin_session_control enable row level security;
+revoke all on table public.admin_session_control from anon, authenticated;
+grant select, update on table public.admin_session_control to service_role;
