@@ -70,6 +70,48 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
+type MarhLabRoute = {
+  viewMode: "landing" | "member" | "admin";
+  memberTab: string;
+  adminSection: string;
+  overlay: "login" | "pdf" | "finance" | "cutting" | "onboarding" | "logout" | "member-menu" | null;
+  adminDrawer: boolean;
+};
+
+const APP_HISTORY_KEY = "__marhlab_app_route";
+const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "settings"]);
+const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile"]);
+
+function defaultMarhLabRoute(): MarhLabRoute {
+  return { viewMode: "landing", memberTab: "home", adminSection: "overview", overlay: null, adminDrawer: false };
+}
+
+function parseMarhLabRoute(locationLike: Pick<Location, "hash" | "search"> = window.location): MarhLabRoute {
+  const fallback = defaultMarhLabRoute();
+  const rawHash = locationLike.hash.replace(/^#/, "");
+  const hashUrl = rawHash.startsWith("/") ? new URL(rawHash, "https://marhlab.local") : null;
+  const path = hashUrl?.pathname || "/";
+  const params = hashUrl?.searchParams || new URLSearchParams(locationLike.search);
+  const segments = path.split("/").filter(Boolean);
+  const viewMode = segments[0] === "member" || segments[0] === "admin" ? segments[0] : "landing";
+  const route: MarhLabRoute = { ...fallback, viewMode };
+  if (viewMode === "member") route.memberTab = MEMBER_TABS.has(segments[1]) ? segments[1] : "home";
+  if (viewMode === "admin") route.adminSection = ADMIN_SECTIONS.has(segments[1]) ? segments[1] : "overview";
+  const overlay = params.get("overlay");
+  if (["login", "pdf", "finance", "cutting", "onboarding", "logout", "member-menu"].includes(overlay || "")) route.overlay = overlay as MarhLabRoute["overlay"];
+  route.adminDrawer = params.get("drawer") === "1";
+  return route;
+}
+
+function serializeMarhLabRoute(route: MarhLabRoute) {
+  const path = route.viewMode === "member" ? `/member/${route.memberTab}` : route.viewMode === "admin" ? `/admin/${route.adminSection}` : "/landing";
+  const params = new URLSearchParams();
+  if (route.overlay) params.set("overlay", route.overlay);
+  if (route.adminDrawer) params.set("drawer", "1");
+  const query = params.toString();
+  return `#${path}${query ? `?${query}` : ""}`;
+}
+
 // ============================================================================
 // 1. KURUMSAL SABİTLER, CAM BALKON SİSTEM VİTRİNİ & MÜHENDİSLİK KATALOĞU
 // ============================================================================
@@ -1631,9 +1673,48 @@ function normalizeTrashEntry(value: any) {
 export default function App() {
   const [viewMode, setViewMode] = useState("landing");
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [adminSection, setAdminSection] = useState("overview");
+  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [loginUser, setLoginUser] = useState("");
   const [loginPass, setLoginPass] = useState("");
   const [loginError, setLoginError] = useState("");
+  const routeRef = useRef<MarhLabRoute>(defaultMarhLabRoute());
+  const historyApplyingRef = useRef(false);
+  const routeKey = (route: MarhLabRoute) => `${route.viewMode}|${route.memberTab}|${route.adminSection}|${route.overlay || ""}|${route.adminDrawer ? "1" : "0"}`;
+  const applyRoute = (route: MarhLabRoute, payload?: any) => {
+    historyApplyingRef.current = true;
+    routeRef.current = route;
+    setViewMode(route.viewMode);
+    setMemberTab(route.memberTab);
+    setAdminSection(route.adminSection);
+    setAdminDrawerOpen(route.adminDrawer);
+    setShowLoginModal(route.overlay === "login");
+    setPdfQuote(route.overlay === "pdf" ? payload?.pdfQuote || null : null);
+    setFinanceCustomer(route.overlay === "finance" ? payload?.financeCustomer || null : null);
+    setCuttingQuote(route.overlay === "cutting" ? payload?.cuttingQuote || null : null);
+    setOnboardingOpen(route.overlay === "onboarding");
+    setLogoutDialogOpen(route.overlay === "logout");
+    setMobileMemberMenuOpen(route.overlay === "member-menu");
+    window.setTimeout(() => { historyApplyingRef.current = false; }, 0);
+  };
+  const navigateRoute = (patch: Partial<MarhLabRoute>, payload?: any) => {
+    const next = { ...routeRef.current, ...patch };
+    if (routeKey(next) === routeKey(routeRef.current)) return;
+    window.history.pushState({ [APP_HISTORY_KEY]: true, route: next, payload }, "", serializeMarhLabRoute(next));
+    applyRoute(next, payload);
+  };
+  useEffect(() => {
+    const initial = parseMarhLabRoute(window.location);
+    window.history.replaceState({ [APP_HISTORY_KEY]: true, route: initial }, "", serializeMarhLabRoute(initial));
+    applyRoute(initial);
+    const onPopState = (event: PopStateEvent) => {
+      const state = event.state as { [APP_HISTORY_KEY]?: boolean; route?: MarhLabRoute; payload?: any } | null;
+      const route = state?.[APP_HISTORY_KEY] && state.route ? state.route : parseMarhLabRoute(window.location);
+      applyRoute(route, state?.payload);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem("marhlab.remember.login") || "null"); if (saved?.username) setLoginUser(String(saved.username)); if (saved?.password) setLoginPass(String(saved.password)); } catch {} }, []);
   useEffect(() => {
     if (viewMode !== "landing" || typeof window === "undefined" || ["localhost", "127.0.0.1"].includes(window.location.hostname)) return;
@@ -2109,15 +2190,25 @@ export default function App() {
   const requestMemberNavigation = (nextTab) => {
     if (nextTab === memberTab) return;
     if (draftIsDirty) {
-      setConfirmDialog({ title: "Teklif formundan çıkılsın mı?", message: "Girilen teklif/CAD verileri kaybolabilir. Devam etmek istiyor musunuz?", confirmLabel: "Evet, devam et", onConfirm: () => { draftBaselineRef.current = null; setMemberTab(nextTab); } });
+      setConfirmDialog({ title: "Teklif formundan çıkılsın mı?", message: "Girilen teklif/CAD verileri kaybolabilir. Devam etmek istiyor musunuz?", confirmLabel: "Evet, devam et", onConfirm: () => { draftBaselineRef.current = null; navigateRoute({ viewMode: "member", memberTab: nextTab, overlay: null }); } });
       return;
     }
     draftBaselineRef.current = null;
-    setMemberTab(nextTab);
+    navigateRoute({ viewMode: "member", memberTab: nextTab, overlay: null });
   };
   const navigateFromMobileDock = (nextTab) => {
-    setMobileMemberMenuOpen(false);
+    if (nextTab === memberTab) { closeOverlay(); return; }
     requestMemberNavigation(nextTab);
+  };
+  const openLoginModal = () => navigateRoute({ overlay: "login" });
+  const closeOverlay = () => navigateRoute({ overlay: null });
+  const openFinanceCustomer = (customer) => {
+    setFinanceCustomer(customer);
+    navigateRoute({ viewMode: "member", overlay: "finance" }, { financeCustomer: customer });
+  };
+  const openCuttingQuote = (quote) => {
+    setCuttingQuote(quote);
+    navigateRoute({ viewMode: "member", overlay: "cutting" }, { cuttingQuote: quote });
   };
   const calcQuoteTotals = (items, discount = 0, vat = false) => {
     const totalArea = items.reduce((a, it) => a + (Number(it.widthCm) * Number(it.heightCm) * Number(it.quantity || 1)) / 10000, 0);
@@ -2208,10 +2299,9 @@ export default function App() {
       if (adminSession) {
         setLoginError("");
         setAdminCloudReady(false);
-        setShowLoginModal(false);
         void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
         setAdminSupportFirm(null);
-        setViewMode("admin");
+        navigateRoute({ viewMode: "admin", adminSection: "overview", adminDrawer: false, overlay: null });
         return;
       }
       setLoginError("Admin doğrulaması yapılamadı; bulut güvenlik bağlantısını kontrol edin.");
@@ -2245,11 +2335,12 @@ export default function App() {
       setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
       setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
       setFinanceCloudEnabled(false);
-      setLoginError(""); setShowLoginModal(false); setMemberTab("home"); setViewMode("member");
+      setLoginError("");
+      navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
       void recordAdminAudit({ actor: normalized, action: "login", module: "authentication", tenant_id: firm.id || null, record_id: firm.id, details: `${firm.companyName} firma oturumu açıldı.` });
       const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", password: p, ...storedSettings });
       setOnboardingForm({ companyName: onboarding.companyName || "", logoUrl: onboarding.logoUrl || "", ownerName: onboarding.ownerName || "", phone: onboarding.phone || "", email: onboarding.email || "", cityDistrict: onboarding.cityDistrict || firm.city || "", address: onboarding.address || "" });
-      if (!onboarding.onboardingCompleted) setOnboardingOpen(true);
+      if (!onboarding.onboardingCompleted) navigateRoute({ viewMode: "member", memberTab: "home", overlay: "onboarding" });
       return;
     }
     setLoginError("Kullanıcı adı veya şifre hatalı.");
@@ -2276,7 +2367,7 @@ export default function App() {
       setSelectedArchiveCustomer(null);
       showToast(`Yeni teklif formu hazırlandı (${nextCode}).`);
     }
-    setMemberTab("studio");
+    navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
   };
 
   const addCurrentFacadeToBasket = () => {
@@ -2389,10 +2480,14 @@ export default function App() {
     }
   };
 
+  const openPdfPreview = (quote) => {
+    setPdfQuote(quote);
+    navigateRoute({ viewMode: "member", overlay: "pdf" }, { pdfQuote: quote });
+  };
   const openCurrentInPdf = () => {
     const previewObj = buildQuoteObject("preview");
     setPdfIncludePage2(false);
-    setPdfQuote(previewObj);
+    openPdfPreview(previewObj);
   };
 
   const copyWhatsAppSummary = () => {
@@ -2476,7 +2571,7 @@ export default function App() {
       setCustomUnitPrice(first.unitPrice);
     }
     draftBaselineRef.current = null;
-    setMemberTab("studio");
+    navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
     showToast(`${q.orderCode} düzenleme için stüdyoya yüklendi.`);
   };
 
@@ -2518,7 +2613,7 @@ export default function App() {
       onConfirm: () => {
         setCustomers((prev) => prev.filter((item) => item.id !== customer.id));
         setTrash((prev) => [...prev, { type: "customer", deletedAt: new Date().toISOString(), data: customer }]);
-        setFinanceCustomer(null);
+        closeOverlay();
         showToast(`${customer.name} müşteri rehberinden silindi.`);
       },
     });
@@ -2751,8 +2846,8 @@ export default function App() {
         </div>
       )}
 
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Giriş bilgilerim hatırlansın mı?</label><div className="flex justify-end gap-2"><button type="button" onClick={() => setLogoutDialogOpen(false)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername, password: firmSettings.password || loginPass })); else localStorage.removeItem("marhlab.remember.login"); setLogoutDialogOpen(false); setAdminSupportFirm(null); setViewMode("landing"); setMemberTab("home"); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
-      {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); setOnboardingOpen(false); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); setOnboardingOpen(false); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Giriş bilgilerim hatırlansın mı?</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername, password: firmSettings.password || loginPass })); else localStorage.removeItem("marhlab.remember.login"); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
       {/* ==================================================================== */}
@@ -2789,7 +2884,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowLoginModal(true)}
+                  onClick={openLoginModal}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white transition"
                 >
                   <Lock className="w-3.5 h-3.5 text-amber-400" />
@@ -2863,7 +2958,7 @@ export default function App() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => setShowLoginModal(true)}
+                  onClick={openLoginModal}
                   className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-sm transition"
                 >
                   <Lock className="w-4 h-4 text-amber-400" />
@@ -3175,7 +3270,7 @@ export default function App() {
       {viewMode === "member" && (
         <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || "purple-orange"}`}>
           <div>
-            {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); setViewMode("admin"); }}>Kontrol Kulesine Dön</button></div>}
+            {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
               <div className="member-header-card bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
                 <div className="member-brand flex items-center gap-3 min-w-0">
@@ -3262,7 +3357,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); setLogoutDialogOpen(true); }}
+                    onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }}
                     title="Çıkış Yap"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
                   >
@@ -3273,14 +3368,14 @@ export default function App() {
                   <DatabaseBackup className="w-4 h-4" />
                   <span>{syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : "Senkronize Et"}</span>
                 </button>
-                <button type="button" className="member-mobile-menu-trigger" onClick={() => setMobileMemberMenuOpen(true)} aria-label="Modül menüsünü aç">
+                <button type="button" className="member-mobile-menu-trigger" onClick={() => navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label="Modül menüsünü aç">
                   <Menu className="w-5 h-5" />
                 </button>
               </div>
             </header>
 
             <div className={`member-mobile-dock ${mobileMemberMenuOpen ? "is-open" : ""}`}>
-              <button type="button" className="member-mobile-dock-handle" onClick={() => setMobileMemberMenuOpen((open) => !open)} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
+              <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
                 <Menu className="w-5 h-5" />
               </button>
               <div className="member-mobile-dock-panel" role="navigation" aria-label="Üye çalışma alanı modülleri">
@@ -3305,7 +3400,7 @@ export default function App() {
                 </button>
               </div>
             </div>
-            {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={() => setMobileMemberMenuOpen(false)} />}
+            {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={closeOverlay} />}
 
             {memberTab === "home" && (
               <section className="max-w-[1440px] mx-auto px-3 sm:px-6 py-7 space-y-5">
@@ -4098,7 +4193,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => {
                                   setPdfIncludePage2(false);
-                                  setPdfQuote(q);
+                                  openPdfPreview(q);
                                 }}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
                               >
@@ -4224,7 +4319,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => {
                                   setPdfIncludePage2(false);
-                                  setPdfQuote(q);
+                                  openPdfPreview(q);
                                 }}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
                               >
@@ -4250,7 +4345,7 @@ export default function App() {
                             <div className="flex flex-wrap items-center gap-2">
                               <NumericInput min="0" value={q.deposit || 0} onChange={(value) => setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, deposit: value } : x))} placeholder="Kapora ₺" className="w-24 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white" />
                               <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp</a>
-                              <button type="button" onClick={() => setCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button>
+                              <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button>
                             </div>
                             <select
                               value={q.productionStage || "Üretimde"}
@@ -4327,7 +4422,7 @@ export default function App() {
                           <Plus className="w-3.5 h-3.5" /> Bu Müşteriye Yeni Teklif Hazırla
                         </button>
                         <div className="grid grid-cols-2 gap-2">
-                          <button type="button" onClick={() => { setFinanceCustomer(c); setFinanceKind("income"); setFinanceDate(new Date().toISOString().slice(0, 10)); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500/10 border border-sky-500/25 px-2 py-2 text-[11px] font-bold text-sky-300">
+                          <button type="button" onClick={() => { openFinanceCustomer(c); setFinanceKind("income"); setFinanceDate(new Date().toISOString().slice(0, 10)); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500/10 border border-sky-500/25 px-2 py-2 text-[11px] font-bold text-sky-300">
                             <WalletCards className="w-3.5 h-3.5" /> Mali İşlemler
                           </button>
                           <button type="button" onClick={() => deleteCustomer(c)} className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500/10 border border-rose-500/25 px-2 py-2 text-[11px] font-bold text-rose-300">
@@ -4436,7 +4531,7 @@ export default function App() {
                     </h2>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => { setOnboardingForm({ companyName: firmSettings.companyName || "", logoUrl: firmSettings.logoUrl || "", ownerName: firmSettings.ownerName || "", phone: firmSettings.phone || "", email: firmSettings.email || "", cityDistrict: firmSettings.cityDistrict || siteCity || "", address: firmSettings.address || "" }); setOnboardingOpen(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 text-xs font-extrabold">Kurum Profilini Düzenle</button>
+                  <button type="button" onClick={() => { setOnboardingForm({ companyName: firmSettings.companyName || "", logoUrl: firmSettings.logoUrl || "", ownerName: firmSettings.ownerName || "", phone: firmSettings.phone || "", email: firmSettings.email || "", cityDistrict: firmSettings.cityDistrict || siteCity || "", address: firmSettings.address || "" }); navigateRoute({ viewMode: "member", overlay: "onboarding" }); }} className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 text-xs font-extrabold">Kurum Profilini Düzenle</button>
                   <button
                     type="button"
                     onClick={() => showToast("✅ Firma ayarları, logo ve filigran kaydedildi!")}
@@ -4710,6 +4805,10 @@ export default function App() {
       {/* ==================================================================== */}
       {viewMode === "admin" && (
         <AdminPanel
+          section={adminSection}
+          onSectionChange={(next) => navigateRoute({ viewMode: "admin", adminSection: next, overlay: null })}
+          firmDrawerOpen={adminDrawerOpen}
+          onFirmDrawerChange={(open) => navigateRoute({ viewMode: "admin", adminDrawer: open, overlay: null })}
           firms={adminFirms}
           setFirms={setAdminFirms}
           firmTombstones={adminFirmTombstones}
@@ -4719,7 +4818,7 @@ export default function App() {
           auditLoading={adminAuditLoading}
           auditError={adminAuditError}
           onRefreshAudits={() => void refreshAdminAudits()}
-          onRequestLogin={() => { setLoginError(""); setShowLoginModal(true); }}
+          onRequestLogin={() => { setLoginError(""); openLoginModal(); }}
           onAudit={(entry) => void recordAdminAudit(entry)}
           onTenantMutation={publishTenantMutation}
           onOpenMember={(firm) => {
@@ -4732,10 +4831,10 @@ export default function App() {
             setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer)); setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
             setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry)); setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
             setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
-            setMemberTab("home"); setViewMode("member");
+            navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
             void recordAdminAudit({ actor: "marhlab-admin", action: "login", module: "support_session", tenant_id: /^[0-9a-f-]{36}$/i.test(firm.id) ? firm.id : null, record_id: firm.id, details: `Yönetici teknik destek oturumu açtı: ${firm.companyName}.` });
           }}
-          onExit={() => { void recordAdminAudit({ actor: "marhlab-admin", action: "logout", module: "authentication", details: "Yönetici oturumu kapatıldı." }); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); setViewMode("landing"); }}
+          onExit={() => { void recordAdminAudit({ actor: "marhlab-admin", action: "logout", module: "authentication", details: "Yönetici oturumu kapatıldı." }); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); }}
           showToast={showToast}
           siteAnalytics={siteAnalytics}
           siteAnalyticsLoading={siteAnalyticsLoading}
@@ -4744,7 +4843,7 @@ export default function App() {
           setSiteAnalyticsRange={setSiteAnalyticsRange}
           onRefreshAnalytics={() => void refreshAdminAnalytics()}
           onClearAudits={async (scope) => { const result = await clearAdminAudits(scope); await refreshAdminAudits(); return Number(result?.deleted || 0); }}
-          onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); setViewMode("landing"); showToast("Tüm admin oturumları sonlandırıldı."); }}
+          onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); showToast("Tüm admin oturumları sonlandırıldı."); }}
           brandSettings={adminBrandSettings}
           onBrandChange={setAdminBrandSettings}
           firmSummaries={adminFirmSummaries}
@@ -4771,7 +4870,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowLoginModal(false)}
+                onClick={closeOverlay}
                 className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -4828,15 +4927,15 @@ export default function App() {
         </div>
       )}
 
-      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={() => setCuttingQuote(null)} className="text-slate-400"><X className="w-4 h-4" /></button></div><div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{Math.round(Number(it.widthCm) * 10 / Math.max(1,it.panels)) - 20} × {Number(it.heightCm) * 10 - 40} mm × {it.panels} adet</td><td className="p-2 text-amber-300">Üst/alt: {Number(it.widthCm)*10} mm • Dikme: {Number(it.heightCm)*10} mm</td></tr>)}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu (3 mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=[{name:"Kasa üst / alt",lengths:[w,w]},{name:"Kasa yan dikme",lengths:[h,h]},{name:"Kanat dikey kayıt",lengths:Array(n*2).fill(Math.max(0,h-80))},{name:"Baza",lengths:[w]}];return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCuts(pl.lengths);return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; profil sistemine göre kanal/bağlantı payları ve gerçek testere kerfi atölyede kontrol edilmelidir.</p></div><button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
+      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{Math.round(Number(it.widthCm) * 10 / Math.max(1,it.panels)) - 20} × {Number(it.heightCm) * 10 - 40} mm × {it.panels} adet</td><td className="p-2 text-amber-300">Üst/alt: {Number(it.widthCm)*10} mm • Dikme: {Number(it.heightCm)*10} mm</td></tr>)}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu (3 mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=[{name:"Kasa üst / alt",lengths:[w,w]},{name:"Kasa yan dikme",lengths:[h,h]},{name:"Kanat dikey kayıt",lengths:Array(n*2).fill(Math.max(0,h-80))},{name:"Baza",lengths:[w]}];return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCuts(pl.lengths);return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; profil sistemine göre kanal/bağlantı payları ve gerçek testere kerfi atölyede kontrol edilmelidir.</p></div><button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
       {/* ==================================================================== */}
       {financeCustomer && viewMode === "member" && (
-        <div className="no-print fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onClick={() => setFinanceCustomer(null)}>
+        <div className="no-print fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onClick={closeOverlay}>
           <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl p-4 sm:p-6 space-y-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">MÜŞTERİ CARİ HESABI</div><h2 className="text-lg font-extrabold text-white">{financeCustomer.name} — Mali İşlemler</h2><p className="text-xs text-slate-400 mt-1">Teklif ve her mali hareket Genel Muhasebe ile birlikte güncellenir.</p></div><button type="button" onClick={() => setFinanceCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800"><X className="w-4 h-4" /></button></div>
+            <div className="flex items-start justify-between gap-3"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">MÜŞTERİ CARİ HESABI</div><h2 className="text-lg font-extrabold text-white">{financeCustomer.name} — Mali İşlemler</h2><p className="text-xs text-slate-400 mt-1">Teklif ve her mali hareket Genel Muhasebe ile birlikte güncellenir.</p></div><button type="button" onClick={closeOverlay} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800"><X className="w-4 h-4" /></button></div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[["Toplam Onaylı İş", approvedCustomerWork(financeCustomer.name)], ["Bugüne Kadarki Net Ödeme", customerNetPayments(financeCustomer.name)], ["Kalan Alacak", customerReceivable(financeCustomer.name)]].map(([label, value], index) => <div key={label} className="rounded-xl bg-slate-950 border border-slate-800 p-3"><div className="text-[10px] font-bold uppercase text-slate-400">{label}</div><div className={`text-lg font-black mt-1 ${index === 2 ? "text-amber-300" : "text-emerald-300"}`}>₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
             </div>
@@ -4905,7 +5004,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setPdfQuote(null)}
+                onClick={closeOverlay}
                 className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 <X className="w-4 h-4" />

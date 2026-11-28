@@ -10,6 +10,12 @@ export type AdminAudit = { id?: string; created_at?: string; actor?: string; act
 export type AdminBrandSettings = { displayName: string; title: string; subtitle: string; logoUrl: string };
 
 type Props = {
+  section?: string;
+  onSectionChange?: (section: string) => void;
+  drawerOpen?: boolean;
+  onDrawerChange?: (open: boolean) => void;
+  firmDrawerOpen?: boolean;
+  onFirmDrawerChange?: (open: boolean) => void;
   firms: AdminFirm[];
   setFirms: React.Dispatch<React.SetStateAction<AdminFirm[]>>;
   firmTombstones: AdminFirmTombstone[];
@@ -99,9 +105,13 @@ function RingGauge({ percent, label, detail }: { percent: number; label: string;
   return <div className="ring-wrap"><div className="ring-chart"><svg viewBox="0 0 120 120" aria-label={`${label}: ${Math.round(normalized)}%`}><circle className="ring-track" cx="60" cy="60" r="44" /><circle className="ring-value" cx="60" cy="60" r="44" strokeDasharray={`${circumference * normalized / 100} ${circumference}`} /></svg><div className="ring-center"><strong>{Math.round(normalized)}%</strong><span>{label}</span></div></div><p>{detail}</p></div>;
 }
 
-export default function AdminPanel({ firms, setFirms, firmTombstones, setFirmTombstones, audits, auditConfigured, auditLoading, auditError, onRefreshAudits, onRequestLogin, onAudit, onTenantMutation, onOpenMember, onExit, showToast, siteAnalytics, siteAnalyticsLoading, siteAnalyticsError, siteAnalyticsRange, setSiteAnalyticsRange, onRefreshAnalytics, onClearAudits, onRevokeSessions, brandSettings, onBrandChange, firmSummaries, syncState, syncMessage }: Props) {
-  const [section, setSection] = useState("overview");
-  const [drawer, setDrawer] = useState(false);
+export default function AdminPanel({ section: controlledSection, onSectionChange, drawerOpen, onDrawerChange, firmDrawerOpen, onFirmDrawerChange, firms, setFirms, firmTombstones, setFirmTombstones, audits, auditConfigured, auditLoading, auditError, onRefreshAudits, onRequestLogin, onAudit, onTenantMutation, onOpenMember, onExit, showToast, siteAnalytics, siteAnalyticsLoading, siteAnalyticsError, siteAnalyticsRange, setSiteAnalyticsRange, onRefreshAnalytics, onClearAudits, onRevokeSessions, brandSettings, onBrandChange, firmSummaries, syncState, syncMessage }: Props) {
+  const [localSection, setLocalSection] = useState("overview");
+  const section = controlledSection || localSection;
+  const setSection = (next: string) => { setLocalSection(next); onSectionChange?.(next); };
+  const [localDrawer, setLocalDrawer] = useState(false);
+  const drawer = drawerOpen ?? localDrawer;
+  const setDrawer = (open: boolean) => { setLocalDrawer(open); onDrawerChange?.(open); };
   const [collapsed, setCollapsed] = useState(false);
   const [openGroup, setOpenGroup] = useState("members");
   const [query, setQuery] = useState("");
@@ -120,6 +130,8 @@ export default function AdminPanel({ firms, setFirms, firmTombstones, setFirmTom
   const [profileSaving, setProfileSaving] = useState(false);
   const [auditSessionAvailable, setAuditSessionAvailable] = useState(() => hasAdminAuditSession());
   const previousAuditSession = useRef(auditSessionAvailable);
+  useEffect(() => { if (firmDrawerOpen === false && selectedFirm) setSelectedFirm(null); }, [firmDrawerOpen, selectedFirm]);
+  useEffect(() => { onFirmDrawerChange?.(Boolean(selectedFirm)); }, [selectedFirm, onFirmDrawerChange]);
   useEffect(() => subscribeToAdminAuditSession(setAuditSessionAvailable), []);
   useEffect(() => {
     if (auditSessionAvailable && !previousAuditSession.current) {
