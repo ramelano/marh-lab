@@ -452,7 +452,7 @@ export const INITIAL_TENANTS: TenantMember[] = [
     city: "Konya",
     address: "Fevziçakmak Mah. 10443. Sk. No:18 Karatay / Konya",
     username: "kondes_metal",
-    password: "Kd!2026#92",
+    password: "",
     mustChangePassword: false,
     plan: "Enterprise (12 Aylık)",
     isActive: true,
