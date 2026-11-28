@@ -7,8 +7,7 @@ Crafted & Engineered by **ramelano** • MARH-LAB SaaS Architecture
 2. Tarayıcıda açılan adrese gidin (genellikle `http://localhost:5173`).
 
 ## Giriş Bilgileri
-- **Yönetici (Admin):** `marhlab-admin` / `MarhLab!2026`
-- **Tek Kayıtlı Müşteri (KON-DES METAL):** `kondes_metal` / `Kd!2026#92`
+- **Kayıtlı Müşteri:** `Giriş bilgileri sistem yöneticisinden temin edilir.`
 
 ## v5 Yenilikleri
 - **Çoklu Balkon & Müteahhit Proje Sepeti:** Tek teklifte birden fazla cephe ve adet/daire çarpanı, toplu iskonto ve tek KDV.
