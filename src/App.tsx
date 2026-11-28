@@ -18,6 +18,9 @@ import {
   uploadFirmLogo,
   fetchAdminAuditLogs,
   createAdminAuditSession,
+  fetchAdminFirmSummaries,
+  fetchSiteAnalytics,
+  trackSiteVisit,
   writeAdminAuditLog,
   publishTenantMutation,
   subscribeToTenantMutations,
@@ -1628,6 +1631,24 @@ export default function App() {
   const [loginPass, setLoginPass] = useState("");
   const [loginError, setLoginError] = useState("");
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem("marhlab.remember.login") || "null"); if (saved?.username) setLoginUser(String(saved.username)); if (saved?.password) setLoginPass(String(saved.password)); } catch {} }, []);
+  useEffect(() => {
+    if (viewMode !== "landing" || typeof window === "undefined" || ["localhost", "127.0.0.1"].includes(window.location.hostname)) return;
+    try {
+      const sentKey = "marhlab.site-visit.sent.v1";
+      const visitorKey = "marhlab.site-visit.session.v1";
+      if (window.sessionStorage.getItem(sentKey)) return;
+      const visitorId = window.sessionStorage.getItem(visitorKey) || crypto.randomUUID();
+      window.sessionStorage.setItem(visitorKey, visitorId);
+      window.sessionStorage.setItem(sentKey, "1");
+      const userAgent = navigator.userAgent || "";
+      const deviceType = /ipad|tablet|playbook|silk/i.test(userAgent) || (/android/i.test(userAgent) && !/mobile/i.test(userAgent))
+        ? "Tablet"
+        : /mobile|android|iphone|ipod/i.test(userAgent) ? "Mobil" : "Masaüstü";
+      void trackSiteVisit({ visitorId, path: window.location.pathname || "/", deviceType });
+    } catch {
+      // Private mode/sessionStorage kapalıysa analytics ziyaretçi takibini atlar.
+    }
+  }, [viewMode]);
 
   const [showcaseIndex, setShowcaseIndex] = useState(0);
   const [showcasePlaying, setShowcasePlaying] = useState(true);
@@ -1762,6 +1783,10 @@ export default function App() {
   const [adminAudits, setAdminAudits] = useState<AdminAudit[]>(() => readLocalAudit());
   const [adminAuditLoading, setAdminAuditLoading] = useState(false);
   const [adminAuditConfigured, setAdminAuditConfigured] = useState(false);
+  const [siteAnalyticsDays, setSiteAnalyticsDays] = useState(14);
+  const [siteAnalytics, setSiteAnalytics] = useState<Awaited<ReturnType<typeof fetchSiteAnalytics>> | null>(null);
+  const [siteAnalyticsLoading, setSiteAnalyticsLoading] = useState(false);
+  const [adminFirmSummaries, setAdminFirmSummaries] = useState<Awaited<ReturnType<typeof fetchAdminFirmSummaries>>>([]);
   const recordAdminAudit = async (entry: Omit<AdminAudit, "id" | "created_at">) => {
     const enriched = { ...entry, idempotency_key: crypto.randomUUID(), ip_address: null, user_agent: typeof navigator === "undefined" ? null : navigator.userAgent, device_type: auditDeviceType(), source: "client-local; IP backend/edge yok" };
     const localEntry = { ...enriched, id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, created_at: new Date().toISOString() };
@@ -1775,7 +1800,18 @@ export default function App() {
     catch (error) { setAdminAuditConfigured(false); publishSyncStatus("error", readableError(error, "Audit kayıtları Edge Function üzerinden okunamadı.")); }
     finally { setAdminAuditLoading(false); }
   };
+  const refreshAdminAnalytics = async (days = siteAnalyticsDays) => {
+    setSiteAnalyticsLoading(true);
+    try { setSiteAnalytics(await fetchSiteAnalytics(days)); }
+    catch { /* Analitik erişim sorunu tenant senkronizasyon durumunu değiştirmemelidir. */ }
+    finally { setSiteAnalyticsLoading(false); }
+  };
+  const refreshAdminFirmSummaries = async () => {
+    try { setAdminFirmSummaries(await fetchAdminFirmSummaries()); }
+    catch { /* Firma özetleri tenant senkronizasyon durumundan bağımsızdır. */ }
+  };
   useEffect(() => { if (viewMode === "admin") void refreshAdminAudits(); }, [viewMode]);
+  useEffect(() => { if (viewMode === "admin") { void refreshAdminAnalytics(siteAnalyticsDays); void refreshAdminFirmSummaries(); } }, [viewMode, siteAnalyticsDays]);
   useEffect(() => { setAdminFirms(prev => prev.map(f => f.username === firmSettings.username ? { ...f, companyName: firmSettings.companyName, ownerName: firmSettings.ownerName, phone: firmSettings.phone, city: siteCity } : f)); }, [firmSettings.companyName, firmSettings.ownerName, firmSettings.phone, firmSettings.username]);
   const [activeTenantUsername, setActiveTenantUsername] = useState(DEFAULT_FIRM_SETTINGS.username);
   const [siteCity, setSiteCity] = useState("Konya Merkez");
@@ -4662,6 +4698,14 @@ export default function App() {
           onOpenMember={(firm) => { setLoginUser(firm.username); setLoginPass(firm.password || ""); setActiveTenantUsername(firm.username); setMemberTab("home"); setViewMode("member"); }}
           onExit={() => { void recordAdminAudit({ actor: "marhlab-admin", action: "logout", module: "authentication", details: "Yönetici oturumu kapatıldı." }); setViewMode("landing"); }}
           showToast={showToast}
+          siteAnalytics={siteAnalytics}
+          siteAnalyticsLoading={siteAnalyticsLoading}
+          siteAnalyticsDays={siteAnalyticsDays}
+          setSiteAnalyticsDays={setSiteAnalyticsDays}
+          onRefreshAnalytics={() => void refreshAdminAnalytics()}
+          firmSummaries={adminFirmSummaries}
+          syncState={syncState}
+          syncMessage={syncMessage}
         />
       )}
 

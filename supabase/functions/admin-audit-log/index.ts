@@ -8,10 +8,12 @@ const allowedOrigins = new Set([
 const allowedActions = new Set(["create", "update", "delete", "remove", "login", "logout", "sync", "export"]);
 const encoder = new TextEncoder();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const countryPattern = /^[A-Z0-9-]{2,3}$/;
 const ipv4Pattern = /^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$/;
 const ipv6Pattern = /^[0-9a-f:]+$/i;
 
 type SafeError = { code: string; status: number; detail: string };
+type VisitRow = { visit_date: string; visitor_hash: string; page_path: string; device_type: string; location_country: string | null; location_city: string | null; created_at: string };
 
 function corsHeaders(req: Request) {
   const origin = req.headers.get("origin") || "";
@@ -45,9 +47,7 @@ function serviceClient() {
   const key = env("SUPABASE_SERVICE_ROLE_KEY") || env("SUPABASE_SECRET_KEY");
   if (!url || !key) throw fail("service_config_missing", 500, "Supabase service erişimi yapılandırılmamış.");
   try {
-    return createClient(url, key, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+    return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
   } catch {
     throw fail("service_client_invalid", 500, "Supabase service istemcisi başlatılamadı.");
   }
@@ -118,13 +118,159 @@ function redact(value: unknown): unknown {
 function dbFailure(error: unknown, operation: string): SafeError {
   const value = error as { code?: string; status?: number; details?: string; hint?: string } | null;
   const code = String(value?.code || "database_error");
-  if (code === "42P01" || code === "PGRST205") return fail("audit_table_missing", 500, "audit_logs tablosu bulunamadı; migration çalıştırılmalı.");
-  if (code === "42501") return fail("audit_permission_denied", 500, "audit_logs erişimi service-role için yetkilendirilemedi.");
-  if (code === "23505") return fail("audit_idempotency_conflict", 409, "idempotency_key çakışması; unique index ve upsert yapılandırmasını kontrol edin.");
-  if (code === "22P02") return fail("audit_invalid_value", 400, "Audit kaydındaki UUID, IP veya başka bir alan biçimi geçersiz.");
+  if (code === "42P01" || code === "PGRST205") {
+    if (operation === "site_analytics" || operation === "track_visit") return fail("site_visits_table_missing", 500, "site_visits tablosu bulunamadı; admin-audit.sql migration çalıştırılmalı.");
+    return fail("audit_table_missing", 500, "audit_logs tablosu bulunamadı; migration çalıştırılmalı.");
+  }
+  if (code === "42501") return fail("audit_permission_denied", 500, "Service-role erişim izni doğrulanamadı.");
+  if (code === "23505") return fail("audit_idempotency_conflict", 409, "Audit idempotency_key çakışması; unique index yapılandırmasını kontrol edin.");
+  if (code === "22P02") return fail("audit_invalid_value", 400, "Audit veya ziyaret kaydındaki UUID, tarih ya da başka bir alan biçimi geçersiz.");
   if (code === "23514") return fail("audit_action_invalid", 400, "Audit action değeri tablo CHECK kısıtıyla uyumlu değil.");
   console.error("admin-audit-log database failure", { operation, code, status: value?.status });
   return fail("audit_database_error", 500, "Audit veritabanı işlemi tamamlanamadı.");
+}
+
+function normalizedHeaderValue(value: string | null, maxLength: number) {
+  if (!value) return null;
+  let decoded = value.trim();
+  try { decoded = decodeURIComponent(decoded); } catch { /* geçersiz kaçış karakteri ham içerikle saklanmaz */ }
+  decoded = decoded.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return decoded ? decoded.slice(0, maxLength) : null;
+}
+
+function requestLocation(req: Request) {
+  // Yalnız proxy tarafından sağlanan yaklaşık konum başlıkları okunur.
+  // x-forwarded-for / cf-connecting-ip başlıkları özellikle okunmaz veya saklanmaz.
+  const rawCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
+  const country = countryPattern.test(rawCountry) && rawCountry !== "XX" ? rawCountry : null;
+  const city = normalizedHeaderValue(req.headers.get("cf-ipcity") || req.headers.get("x-vercel-ip-city"), 120);
+  const region = normalizedHeaderValue(req.headers.get("cf-region") || req.headers.get("x-vercel-ip-country-region"), 120);
+  return { country, city: city || region };
+}
+
+async function dailyVisitorHash(visitorId: string, day: string) {
+  const secret = env("MARHLAB_AUDIT_SECRET");
+  if (!secret) throw fail("audit_secret_missing", 500, "Ziyaret hash anahtarı yapılandırılmamış.");
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`marhlab-site-visit:${day}:${visitorId}`)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function utcDate(date: Date) { return date.toISOString().slice(0, 10); }
+function dateRange(days: number) {
+  const today = new Date();
+  const output: string[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset));
+    output.push(utcDate(date));
+  }
+  return output;
+}
+
+function increment(map: Map<string, number>, key: string) {
+  map.set(key, (map.get(key) || 0) + 1);
+}
+
+function browserSummary(userAgent: string | null) {
+  if (!userAgent) return null;
+  if (/Edg\//i.test(userAgent)) return "Edge";
+  if (/Firefox\//i.test(userAgent)) return "Firefox";
+  if (/Chrome\//i.test(userAgent) && !/Chromium/i.test(userAgent)) return "Chrome";
+  if (/Safari\//i.test(userAgent) && !/Chrome\//i.test(userAgent)) return "Safari";
+  return "Diğer tarayıcı";
+}
+
+async function countTenantRows(service: ReturnType<typeof serviceClient>, table: "customers" | "quotes", tenantId: string) {
+  let result = await service.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("is_deleted", false);
+  if (result.error && /is_deleted|column/i.test(`${result.error.message || ""} ${result.error.code || ""}`)) {
+    result = await service.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", tenantId);
+  }
+  if (result.error) throw dbFailure(result.error, "tenant_summaries");
+  return Number(result.count || 0);
+}
+
+async function buildTenantSummaries(service: ReturnType<typeof serviceClient>) {
+  const tenantResult = await service.from("tenants").select("id,username,company_name,plan,expires_at,is_active,created_at").order("created_at", { ascending: false }).limit(500);
+  if (tenantResult.error) throw dbFailure(tenantResult.error, "tenant_summaries");
+  const tenants = tenantResult.data || [];
+  const auditResult = await service.from("audit_logs").select("tenant_id,record_id,action,device_type,user_agent,created_at").in("action", ["login", "sync", "update", "create", "remove"]).order("created_at", { ascending: false }).limit(10000);
+  if (auditResult.error) throw dbFailure(auditResult.error, "tenant_summaries");
+  const logs = auditResult.data || [];
+  const groups: Array<typeof tenants> = [];
+  for (let index = 0; index < tenants.length; index += 12) groups.push(tenants.slice(index, index + 12));
+  const summaries: Record<string, unknown>[] = [];
+  for (const group of groups) {
+    const rows = await Promise.all(group.map(async (tenant: any) => {
+      const id = String(tenant.id);
+      const associated = logs.filter((entry: any) => String(entry.tenant_id || entry.record_id || "") === id);
+      const latest = (predicate: (entry: any) => boolean) => associated.find(predicate)?.created_at || null;
+      const lastActivity = latest((entry: any) => ["update", "create", "remove"].includes(entry.action));
+      const latestLogin = associated.find((entry: any) => entry.action === "login");
+      const [customerCount, quoteCount] = await Promise.all([
+        countTenantRows(service, "customers", id),
+        countTenantRows(service, "quotes", id),
+      ]);
+      return {
+        id,
+        username: String(tenant.username || ""),
+        companyName: String(tenant.company_name || tenant.username || "Firma"),
+        plan: tenant.plan ? String(tenant.plan) : null,
+        isActive: tenant.is_active !== false,
+        expiresAt: tenant.expires_at ? String(tenant.expires_at) : null,
+        createdAt: tenant.created_at ? String(tenant.created_at) : null,
+        lastUpdatedAt: lastActivity || (tenant.created_at ? String(tenant.created_at) : null),
+        lastLoginAt: latest((entry: any) => entry.action === "login"),
+        lastSyncAt: latest((entry: any) => entry.action === "sync"),
+        deviceSummary: latestLogin?.device_type ? String(latestLogin.device_type).slice(0, 80) : null,
+        browserSummary: browserSummary(latestLogin?.user_agent || null),
+        customerCount,
+        quoteCount,
+      };
+    }));
+    summaries.push(...rows);
+  }
+  return summaries;
+}
+
+async function buildSiteAnalytics(service: ReturnType<typeof serviceClient>, requestedDays: unknown) {
+  const days = Number(requestedDays) === 7 ? 7 : 14;
+  const dates = dateRange(days);
+  const startDate = dates[0];
+  const endDate = dates[dates.length - 1];
+  const [visitResult, auditResult] = await Promise.all([
+    service.from("site_visits").select("visit_date,visitor_hash,page_path,device_type,location_country,location_city,created_at").gte("visit_date", startDate).lte("visit_date", endDate).order("created_at", { ascending: false }).limit(20000),
+    service.from("audit_logs").select("created_at,action").gte("created_at", `${startDate}T00:00:00.000Z`).lte("created_at", `${endDate}T23:59:59.999Z`).in("action", ["login", "logout", "create", "update", "delete", "remove", "sync", "export"]).limit(20000),
+  ]);
+  if (visitResult.error) throw dbFailure(visitResult.error, "site_analytics");
+  if (auditResult.error) throw dbFailure(auditResult.error, "site_analytics");
+  const visits = (visitResult.data || []) as VisitRow[];
+  const operationsByDay = new Map<string, number>();
+  for (const entry of auditResult.data || []) increment(operationsByDay, utcDate(new Date(entry.created_at)));
+  const daily = dates.map((date) => {
+    const dayVisits = visits.filter((item) => item.visit_date === date);
+    return { date, views: dayVisits.length, uniqueVisitors: new Set(dayVisits.map((item) => item.visitor_hash)).size, operations: operationsByDay.get(date) || 0 };
+  });
+  const countBy = (keyOf: (entry: VisitRow) => string | null) => {
+    const map = new Map<string, number>();
+    visits.forEach((entry) => { const key = keyOf(entry); if (key) increment(map, key); });
+    return [...map.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 10);
+  };
+  const cities = new Map<string, { name: string; country: string | null; count: number }>();
+  visits.forEach((entry) => {
+    if (!entry.location_city) return;
+    const key = `${entry.location_city}\u0000${entry.location_country || ""}`;
+    const item = cities.get(key) || { name: entry.location_city, country: entry.location_country || null, count: 0 };
+    item.count += 1; cities.set(key, item);
+  });
+  return {
+    rangeDays: days,
+    totalViews: visits.length,
+    uniqueVisitorDays: daily.reduce((total, day) => total + day.uniqueVisitors, 0),
+    daily,
+    devices: countBy((entry) => entry.device_type),
+    countries: countBy((entry) => entry.location_country),
+    cities: [...cities.values()].sort((a, b) => b.count - a.count).slice(0, 10),
+  };
 }
 
 Deno.serve(async (req) => {
@@ -151,6 +297,28 @@ Deno.serve(async (req) => {
       return json(req, { ok: true, token: await createSession(configuredUsername), expires_in: 8 * 60 * 60 });
     }
 
+    if (operation === "track_visit") {
+      const visitorId = validUuid(body.visitorId);
+      const deviceType = ["Mobil", "Masaüstü", "Tablet"].includes(String(body.deviceType)) ? String(body.deviceType) : null;
+      const rawPath = typeof body.path === "string" ? body.path : "";
+      if (!visitorId || !deviceType || !rawPath.startsWith("/") || /[?#\u0000-\u001f]/.test(rawPath)) return json(req, { ok: false, error: "invalid_visit_payload" }, 400);
+      const pagePath = rawPath.slice(0, 180);
+      const visitDate = utcDate(new Date());
+      const visitorHash = await dailyVisitorHash(visitorId, visitDate);
+      const { country, city } = requestLocation(req);
+      const service = serviceClient();
+      const { error } = await service.from("site_visits").upsert({
+        visit_date: visitDate,
+        visitor_hash: visitorHash,
+        page_path: pagePath,
+        device_type: deviceType,
+        location_country: country,
+        location_city: city,
+      }, { onConflict: "visit_date,visitor_hash,page_path", ignoreDuplicates: true });
+      if (error) throw dbFailure(error, "track_visit");
+      return json(req, { ok: true });
+    }
+
     if (!(await validSession(req))) return json(req, { ok: false, error: "admin_session_required", detail: "Geçerli admin audit oturumu gerekli." }, 401);
 
     const service = serviceClient();
@@ -160,6 +328,16 @@ Deno.serve(async (req) => {
       const { data, error } = await service.from("audit_logs").select("id,idempotency_key,actor,tenant_id,action,module,record_id,ip_address,user_agent,device_type,source,details,before_data,after_data,created_at").order("created_at", { ascending: false }).limit(limit);
       if (error) throw dbFailure(error, "list");
       return json(req, { ok: true, audits: data || [] });
+    }
+
+    if (operation === "site_analytics") {
+      const analytics = await buildSiteAnalytics(service, body.days);
+      return json(req, { ok: true, analytics });
+    }
+
+    if (operation === "tenant_summaries") {
+      const tenants = await buildTenantSummaries(service);
+      return json(req, { ok: true, tenants });
     }
 
     if (operation === "write") {
@@ -192,7 +370,7 @@ Deno.serve(async (req) => {
       return json(req, { ok: true, audit: data });
     }
 
-    return json(req, { ok: false, error: "invalid_operation", detail: "operation list veya write olmalıdır." }, 400);
+    return json(req, { ok: false, error: "invalid_operation", detail: "Desteklenmeyen operation." }, 400);
   } catch (error) {
     const safe = (error && typeof error === "object" && "code" in error && "status" in error && "detail" in error)
       ? error as SafeError

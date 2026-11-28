@@ -31,4 +31,28 @@ create index if not exists audit_logs_tenant_idx on public.audit_logs (tenant_id
 -- audit tablosuna doğrudan erişemez; okuma/yazma Edge Function service-role üzerinden yapılır.
 alter table public.audit_logs enable row level security;
 revoke all on table public.audit_logs from anon, authenticated;
-grant select, insert, update on table public.audit_logs to service_role;
+grant select, insert, update on public.audit_logs to service_role;
+
+-- KVKK odaklı, düşük ayrıntılı ana ekran trafiği. Ham IP ve user-agent saklanmaz.
+-- visitor_hash, Edge Function tarafından günlük gizli anahtar ile HMAC-SHA256 üretilir;
+-- böylece oturumlar günler arasında ilişkilendirilemez. Aynı anonim oturum + gün + yol
+-- tekrar gönderilirse unique kısıtı yinelenen sayımı önler.
+create table if not exists public.site_visits (
+  id uuid primary key default gen_random_uuid(),
+  visit_date date not null,
+  visitor_hash text not null check (visitor_hash ~ '^[0-9a-f]{64}$'),
+  page_path text not null check (char_length(page_path) between 1 and 180),
+  device_type text not null check (device_type in ('Mobil','Masaüstü','Tablet')),
+  location_country text null check (location_country is null or location_country ~ '^[A-Z0-9-]{2,3}$'),
+  location_city text null check (location_city is null or char_length(location_city) <= 120),
+  created_at timestamptz not null default now(),
+  constraint site_visits_daily_session_path_uidx unique (visit_date, visitor_hash, page_path)
+);
+create index if not exists site_visits_date_idx on public.site_visits (visit_date desc);
+create index if not exists site_visits_country_date_idx on public.site_visits (location_country, visit_date desc);
+create index if not exists site_visits_city_date_idx on public.site_visits (location_city, visit_date desc);
+
+-- Site ziyaretleri anon key ile doğrudan okunamaz/yazılamaz; yalnız Edge Function service role kullanır.
+alter table public.site_visits enable row level security;
+revoke all on table public.site_visits from anon, authenticated;
+grant select, insert on table public.site_visits to service_role;

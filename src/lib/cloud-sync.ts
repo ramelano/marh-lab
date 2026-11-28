@@ -6,6 +6,31 @@ const STATUS_EVENT = "marhlab:supabase-status";
 type QueueJob = { id: string; table: string; rows: Record<string, unknown>[]; conflict: string; operation?: "upsert" | "delete" | "audit"; filterId?: string; updatedAt?: string };
 export type CustomerRecord = { id: string; name: string; phone?: string; addresses?: string[]; address?: string; city?: string; district?: string; notes?: string };
 export type QuoteRecord = Record<string, any>;
+export type SiteAnalytics = {
+  rangeDays: number;
+  totalViews: number;
+  uniqueVisitorDays: number;
+  daily: Array<{ date: string; views: number; uniqueVisitors: number; operations: number }>;
+  devices: Array<{ name: string; count: number }>;
+  countries: Array<{ name: string; count: number }>;
+  cities: Array<{ name: string; country: string | null; count: number }>;
+};
+export type AdminFirmSummary = {
+  id: string;
+  username: string;
+  companyName: string;
+  plan: string | null;
+  isActive: boolean;
+  expiresAt: string | null;
+  createdAt: string | null;
+  lastUpdatedAt: string | null;
+  lastLoginAt: string | null;
+  lastSyncAt: string | null;
+  deviceSummary: string | null;
+  browserSummary: string | null;
+  customerCount: number;
+  quoteCount: number;
+};
 
 export function publishSyncStatus(status: "local" | "syncing" | "synced" | "queued" | "error", message?: string) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: { status, message } }));
@@ -212,6 +237,30 @@ export async function fetchAdminAuditLogs(limit = 500) {
   if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
   const data = await invokeAudit({ operation: "list", limit }, token);
   return Array.isArray(data?.audits) ? data.audits : [];
+}
+
+export async function trackSiteVisit(visit: { visitorId: string; path: string; deviceType: "Mobil" | "Masaüstü" | "Tablet" }) {
+  if (!supabase) return false;
+  try {
+    await invokeAudit({ operation: "track_visit", ...visit });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchSiteAnalytics(days: number): Promise<SiteAnalytics> {
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+  if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
+  const data = await invokeAudit({ operation: "site_analytics", days }, token);
+  return data?.analytics as SiteAnalytics;
+}
+
+export async function fetchAdminFirmSummaries(): Promise<AdminFirmSummary[]> {
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("marhlab.audit.session") : null;
+  if (!supabase || !token) throw new Error("Admin audit oturumu bulunamadı.");
+  const data = await invokeAudit({ operation: "tenant_summaries" }, token);
+  return Array.isArray(data?.tenants) ? data.tenants as AdminFirmSummary[] : [];
 }
 
 export async function createAdminAuditSession(username: string, password: string) {
