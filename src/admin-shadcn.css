@@ -142,3 +142,42 @@
 .admin-shell.ui-density-compact .kpi-card,
 .admin-shell.ui-density-compact .admin-topbar { padding: 12px !important; }
 @media (max-width: 700px) { .admin-shell.ui-mode-glass .admin-sidebar, .admin-shell.ui-mode-glass .admin-topbar, .admin-shell.ui-mode-glass .admin-card { backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); } }
+
+/* Admin drawer visibility lock: keep legacy drawer=1/drawer-2 content above every shell layer. */
+.admin-shell > .firm-summary-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 1000 !important;
+  display: grid !important;
+  place-items: stretch end !important;
+  padding: 0 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  background: rgba(1, 5, 7, .76) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+.admin-shell > .firm-summary-backdrop .firm-summary-modal {
+  position: relative !important;
+  z-index: 1001 !important;
+  width: min(720px, 100%) !important;
+  height: 100% !important;
+  max-height: 100dvh !important;
+  margin: 0 !important;
+  overflow-y: auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: translateX(0) !important;
+  border-radius: 28px 0 0 28px !important;
+  background: rgba(9, 18, 16, .98) !important;
+  border: 1px solid rgba(110, 231, 183, .3) !important;
+  box-shadow: -24px 0 80px rgba(0, 0, 0, .5), inset 1px 0 rgba(255, 255, 255, .08) !important;
+  backdrop-filter: blur(26px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(135%) !important;
+  pointer-events: auto !important;
+}
+.admin-shell .admin-settings-link { margin-bottom: 8px; }
+@media (max-width: 700px) {
+  .admin-shell > .firm-summary-backdrop .firm-summary-modal { width: 100% !important; border-radius: 20px 0 0 20px !important; }
+}
