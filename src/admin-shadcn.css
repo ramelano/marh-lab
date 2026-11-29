@@ -107,3 +107,38 @@
 .admin-shell .admin-modal-backdrop { background: hsl(var(--foreground) / .45) !important; backdrop-filter: blur(4px); }
 .admin-shell .admin-confirm { box-shadow: 0 24px 70px hsl(var(--foreground) / .18) !important; }
 @media (max-width: 900px) { .admin-shell { padding: 12px; gap: 12px; } .admin-shell .admin-sidebar { top: 12px; height: calc(100dvh - 24px); } .admin-shell .admin-main { padding: 0 0 32px; } }
+
+/* Live visual interface preferences from Admin > Ayarlar. */
+.admin-shell { --radius: var(--admin-radius, .75rem); }
+.admin-shell.ui-mode-dark {
+  --background: 222 47% 8%; --foreground: 210 40% 98%; --card: 222 40% 12%; --card-foreground: 210 40% 98%;
+  --popover: 222 40% 12%; --popover-foreground: 210 40% 98%; --secondary: 217 33% 18%; --secondary-foreground: 210 40% 98%;
+  --muted: 217 33% 18%; --muted-foreground: 215 20% 72%; --accent: 217 33% 22%; --accent-foreground: 210 40% 98%;
+  --border: 217 28% 28%; --input: 217 28% 28%; --ring: 199 89% 48%;
+}
+.admin-shell.ui-mode-glass {
+  --background: 222 47% 8%; --foreground: 210 40% 98%; --card: 222 40% 14%; --card-foreground: 210 40% 98%;
+  --popover: 222 40% 14%; --popover-foreground: 210 40% 98%; --secondary: 217 33% 20%; --secondary-foreground: 210 40% 98%;
+  --muted: 217 33% 20%; --muted-foreground: 215 20% 76%; --accent: 217 33% 25%; --accent-foreground: 210 40% 98%;
+  --border: 199 89% 48% / .28; --input: 217 28% 32%; --ring: 199 89% 48%;
+}
+.admin-shell.ui-mode-dark,
+.admin-shell.ui-mode-glass { background: radial-gradient(circle at 12% 0%, rgba(37,99,235,.2), transparent 32%), radial-gradient(circle at 92% 8%, rgba(124,58,237,.16), transparent 28%), hsl(var(--background)) !important; }
+.admin-shell.ui-mode-glass .admin-sidebar,
+.admin-shell.ui-mode-glass .admin-topbar,
+.admin-shell.ui-mode-glass .admin-card,
+.admin-shell.ui-mode-glass .kpi-card,
+.admin-shell.ui-mode-glass .admin-form,
+.admin-shell.ui-mode-glass .admin-table-wrap,
+.admin-shell.ui-mode-glass .profile-settings-card,
+.admin-shell.ui-mode-glass .profile-settings-intro { background: hsl(var(--card) / .72) !important; backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%); }
+.admin-shell.ui-contrast-high .admin-heading h1,
+.admin-shell.ui-contrast-high .admin-card h2,
+.admin-shell.ui-contrast-high .admin-card h3,
+.admin-shell.ui-contrast-high .admin-kpis strong,
+.admin-shell.ui-contrast-high .profile-settings-card h2,
+.admin-shell.ui-contrast-high .admin-table td { color: hsl(var(--foreground)) !important; }
+.admin-shell.ui-density-compact .admin-card,
+.admin-shell.ui-density-compact .kpi-card,
+.admin-shell.ui-density-compact .admin-topbar { padding: 12px !important; }
+@media (max-width: 700px) { .admin-shell.ui-mode-glass .admin-sidebar, .admin-shell.ui-mode-glass .admin-topbar, .admin-shell.ui-mode-glass .admin-card { backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); } }

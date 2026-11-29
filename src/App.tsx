@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
-import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings } from "./AdminPanel";
+import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings, type AdminUiSettings } from "./AdminPanel";
 import "./admin.css";
 import "./admin-shadcn.css";
 import {
@@ -99,7 +99,7 @@ function parseMarhLabRoute(locationLike: Pick<Location, "hash" | "search"> = win
   if (viewMode === "admin") route.adminSection = ADMIN_SECTIONS.has(segments[1]) ? segments[1] : "overview";
   const overlay = params.get("overlay");
   if (["login", "pdf", "finance", "cutting", "onboarding", "logout", "member-menu"].includes(overlay || "")) route.overlay = overlay as MarhLabRoute["overlay"];
-  route.adminDrawer = params.get("drawer") === "1";
+  route.adminDrawer = params.get("drawer") === "1" || (viewMode === "admin" && segments[2]?.startsWith("drawer"));
   return route;
 }
 
@@ -1875,6 +1875,11 @@ export default function App() {
     catch { return { displayName: "MARH-LAB Admin", title: "MARH-LAB", subtitle: "CONTROL TOWER", logoUrl: "" }; }
   });
   useEffect(() => { try { localStorage.setItem("marhlab.admin.brand.v1", JSON.stringify(adminBrandSettings)); } catch { showToast("Marka ayarları bu tarayıcıda saklanamadı."); } }, [adminBrandSettings]);
+  const [adminUiSettings, setAdminUiSettings] = useState<AdminUiSettings>(() => {
+    try { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard", ...JSON.parse(localStorage.getItem("marhlab.admin.ui.v1") || "{}") }; }
+    catch { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard" }; }
+  });
+  useEffect(() => { try { localStorage.setItem("marhlab.admin.ui.v1", JSON.stringify(adminUiSettings)); } catch { showToast("Görsel arayüz ayarları bu tarayıcıda saklanamadı."); } }, [adminUiSettings]);
   const [siteAnalytics, setSiteAnalytics] = useState<Awaited<ReturnType<typeof fetchSiteAnalytics>> | null>(null);
   const [siteAnalyticsLoading, setSiteAnalyticsLoading] = useState(false);
   const [siteAnalyticsError, setSiteAnalyticsError] = useState("");
@@ -2729,7 +2734,7 @@ export default function App() {
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col">
+    <div className={`app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px" } as React.CSSProperties}>
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div><div className="font-bold">Uygulama veri uyarısı</div><p className="mt-1 whitespace-pre-wrap break-words text-sm">{runtimeNotice}</p><p className="mt-2 text-xs text-amber-200/80">Güvenli varsayılan verilerle devam edildi. Sorun sürerse hata metnini destek ekibinizle paylaşın.</p></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
       {/* KESİN TEK SAYFA DİKEY A4 YAZDIRMA (@media print) STİL KİLİDİ */}
       <style>{`
@@ -4846,6 +4851,8 @@ export default function App() {
           onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); showToast("Tüm admin oturumları sonlandırıldı."); }}
           brandSettings={adminBrandSettings}
           onBrandChange={setAdminBrandSettings}
+          uiSettings={adminUiSettings}
+          onUiChange={setAdminUiSettings}
           firmSummaries={adminFirmSummaries}
           syncState={syncState}
           syncMessage={syncMessage}
