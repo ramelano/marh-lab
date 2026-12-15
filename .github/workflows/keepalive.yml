@@ -1,0 +1,36 @@
+name: Supabase keep-alive
+
+on:
+  schedule:
+    # Every 3 days at 06:17 UTC (09:17 Istanbul). Keeps query activity inside the 7-day window.
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "::error::VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY secrets are missing"
+            exit 1
+          fi
+          code=$(curl -sS -o /tmp/body.txt -w "%{http_code}" --max-time 30 \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL%/}/rest/v1/tenants?select=id&limit=1")
+          echo "HTTP ${code}"
+          if [ "${code}" != "200" ]; then
+            echo "::error::Keep-alive query failed (HTTP ${code}). Project may be paused or key invalid."
+            head -c 300 /tmp/body.txt; echo
+            exit 1
+          fi
