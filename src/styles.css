@@ -1939,7 +1939,9 @@ body {
     pointer-events: none;
   }
 
+  /* The header menu button is the single entry point; the floating edge tab overlapped content. */
   .member-mobile-dock-handle {
+    display: none !important;
     pointer-events: auto;
     position: absolute;
     top: 42%;

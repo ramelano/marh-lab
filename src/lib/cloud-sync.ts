@@ -1,12 +1,14 @@
 import { supabase } from "./supabase";
+import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isDue, isStaleAuditJob, pendingTombstones, recordFailure } from "./sync-utils";
 
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
+const FAILED_QUEUE_KEY = "marhlab.supabase.failed.v1";
+const QUEUE_STATUS_EVENT = "marhlab:queue-status";
 const STATUS_EVENT = "marhlab:supabase-status";
 const ADMIN_AUDIT_SESSION_KEY = "marhlab.audit.session";
 const ADMIN_AUDIT_SESSION_EVENT = "marhlab:admin-audit-session";
 const ADMIN_AUDIT_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
-type QueueJob = { id: string; table: string; rows: Record<string, unknown>[]; conflict: string; operation?: "upsert" | "delete" | "audit"; filterId?: string; updatedAt?: string };
 export type CustomerRecord = { id: string; name: string; phone?: string; addresses?: string[]; address?: string; city?: string; district?: string; notes?: string };
 export type QuoteRecord = Record<string, any>;
 export type SiteAnalytics = {
@@ -54,11 +56,35 @@ function stableUuid(value: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-function readQueue(): QueueJob[] {
-  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; }
+function readJobs(key: string): QueueJob[] {
+  try { const value = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
-function writeQueue(queue: QueueJob[]) {
-  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(queue)); } catch { /* kota doluysa uygulama yine yerel çalışır */ }
+function readQueue(): QueueJob[] { return readJobs(QUEUE_KEY); }
+function readFailedQueue(): QueueJob[] { return readJobs(FAILED_QUEUE_KEY); }
+function writeJobs(key: string, jobs: QueueJob[]) {
+  try { localStorage.setItem(key, JSON.stringify(jobs)); } catch { /* kota doluysa uygulama yine yerel çalışır */ }
+}
+function writeQueue(queue: QueueJob[]) { writeJobs(QUEUE_KEY, queue); emitQueueStatus(); }
+function writeFailedQueue(queue: QueueJob[]) { writeJobs(FAILED_QUEUE_KEY, queue); emitQueueStatus(); }
+
+export type CloudQueueStatus = { pending: number; failing: number; failed: number; lastError: string | null };
+/** Counts user data jobs only; admin audit events are delivered best-effort and not shown. */
+export function getCloudQueueStatus(): CloudQueueStatus {
+  const pending = readQueue().filter((job) => job.operation !== "audit");
+  const failed = readFailedQueue();
+  const failing = pending.filter((job) => (job.attempts || 0) > 0);
+  const last = [...failed, ...failing].map((job) => job.lastError).filter(Boolean).pop() || null;
+  return { pending: pending.length, failing: failing.length, failed: failed.length, lastError: last };
+}
+function emitQueueStatus() {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(QUEUE_STATUS_EVENT, { detail: getCloudQueueStatus() }));
+}
+export function subscribeToCloudQueueStatus(handler: (status: CloudQueueStatus) => void) {
+  if (typeof window === "undefined") return () => {};
+  const listener = (event: Event) => handler((event as CustomEvent<CloudQueueStatus>).detail);
+  window.addEventListener(QUEUE_STATUS_EVENT, listener);
+  handler(getCloudQueueStatus());
+  return () => window.removeEventListener(QUEUE_STATUS_EVENT, listener);
 }
 function readableCloudError(error: unknown, fallback: string) {
   const value = error as any;
@@ -182,17 +208,7 @@ async function invokeAudit(body: Record<string, unknown>, options: { sessionRequ
   }
 }
 function enqueue(job: QueueJob) {
-  let queue = readQueue();
-  if (job.operation === "delete" && job.filterId) {
-    queue = queue.filter((item) => !(item.table === job.table && item.operation !== "delete" && item.rows.some((row) => String(row.id || "") === String(job.filterId))));
-  }
-  const key = job.operation === "delete" ? `${job.table}:delete:${job.filterId}` : `${job.table}:upsert:${job.conflict}:${job.rows.map((row) => String(row[job.conflict] || row.id || "")).join(",")}`;
-  const index = queue.findIndex((item) => {
-    const itemKey = item.operation === "delete" ? `${item.table}:delete:${item.filterId}` : `${item.table}:upsert:${item.conflict}:${item.rows.map((row) => String(row[item.conflict] || row.id || "")).join(",")}`;
-    return itemKey === key;
-  });
-  if (index >= 0) queue[index] = job; else queue.push(job);
-  writeQueue(queue);
+  writeQueue(enqueueJob(readQueue(), job));
 }
 
 async function perform(job: QueueJob) {
@@ -206,31 +222,33 @@ async function perform(job: QueueJob) {
     if (error) throw error;
     return;
   }
-  const { error } = await supabase.from(job.table).upsert(job.rows, { onConflict: job.conflict });
+  const { error } = await supabase.from(job.table).upsert(job.rows, { onConflict: job.conflict, ...(job.ignoreDuplicates ? { ignoreDuplicates: true } : {}) });
   if (error) throw error;
 }
 
-export async function queueUpsert(table: string, rows: Record<string, unknown>[], conflict: string, announce = true): Promise<boolean> {
+export type QueueUpsertOptions = { ignoreDuplicates?: boolean };
+export async function queueUpsert(table: string, rows: Record<string, unknown>[], conflict: string, announce = true, options: QueueUpsertOptions = {}): Promise<boolean> {
   if (!rows.length) return true;
+  const job: QueueJob = { id: crypto.randomUUID(), table, rows, conflict, updatedAt: new Date().toISOString(), ...(options.ignoreDuplicates ? { ignoreDuplicates: true } : {}) };
   if (!supabase || !navigator.onLine) {
-    enqueue({ id: crypto.randomUUID(), table, rows, conflict, updatedAt: new Date().toISOString() });
+    enqueue(job);
     if (announce) publishSyncStatus("queued", "Bağlantı yok; değişiklikler bu cihazda sıraya alındı.");
     return false;
   }
   try {
     if (announce) publishSyncStatus("syncing");
-    await perform({ id: crypto.randomUUID(), table, rows, conflict });
+    await perform(job);
     if (announce) publishSyncStatus("synced");
     return true;
   } catch (error) {
-    enqueue({ id: crypto.randomUUID(), table, rows, conflict, updatedAt: new Date().toISOString() });
+    enqueue(recordFailure(job, error).job);
     if (announce) publishSyncStatus("queued", readableCloudError(error, "Bulut bağlantısı geçici olarak kurulamadı."));
     return false;
   }
 }
 
 export async function queueDelete(table: string, id: string, announce = true): Promise<boolean> {
-  const job: QueueJob = { id: crypto.randomUUID(), table, rows: [], conflict: "id", operation: "delete", filterId: id };
+  const job: QueueJob = { id: crypto.randomUUID(), table, rows: [], conflict: "id", operation: "delete", filterId: id, updatedAt: new Date().toISOString() };
   if (!supabase || !navigator.onLine) {
     enqueue(job);
     if (announce) publishSyncStatus("queued", "Silme işlemi bağlantı gelince buluta uygulanacak.");
@@ -238,34 +256,82 @@ export async function queueDelete(table: string, id: string, announce = true): P
   }
   try { await perform(job); if (announce) publishSyncStatus("synced"); return true; }
   catch (error) {
-    enqueue(job);
+    enqueue(recordFailure(job, error).job);
     if (announce) publishSyncStatus("queued", readableCloudError(error, "Silme işlemi kuyruğa alındı."));
     return false;
   }
 }
 
-export async function flushCloudQueue(): Promise<boolean> {
+let flushInFlight: Promise<boolean> | null = null;
+
+/**
+ * Sends due jobs in order. Failures get exponential backoff; data jobs that fail
+ * permanently MAX_PERMANENT_ATTEMPTS times move to a separate failed list (never
+ * silently deleted) so the user can retry them. Jobs added while a flush is running
+ * are preserved.
+ */
+export async function flushCloudQueue(options: { force?: boolean } = {}): Promise<boolean> {
   if (!supabase || !navigator.onLine) {
-    publishSyncStatus("queued", "Bağlantı yok; değişiklikler bağlantı gelince yeniden denenecek.");
+    if (readQueue().some((job) => job.operation !== "audit")) publishSyncStatus("queued", "Bağlantı yok; değişiklikler bağlantı gelince yeniden denenecek.");
     return false;
   }
-  const queue = readQueue();
-  if (!queue.length) return true;
-  publishSyncStatus("syncing");
-  const remaining: QueueJob[] = [];
-  for (const job of queue) {
-    try { await perform(job); } catch { remaining.push(job); }
-  }
-  writeQueue(remaining);
-  publishSyncStatus(remaining.length ? "queued" : "synced", remaining.length ? `${remaining.length} işlem daha sonra yeniden denenecek.` : "Bekleyen değişiklikler buluta aktarıldı.");
-  return remaining.length === 0;
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = (async () => {
+    const snapshot = readQueue();
+    if (!snapshot.length) { emitQueueStatus(); return true; }
+    const hasDataJobs = snapshot.some((job) => job.operation !== "audit");
+    if (hasDataJobs) publishSyncStatus("syncing");
+    const done = new Set<string>();
+    const updated = new Map<string, QueueJob>();
+    const failedNow: QueueJob[] = [];
+    const now = Date.now();
+    for (const job of snapshot) {
+      if (isStaleAuditJob(job, now)) { console.warn("MARH-LAB: teslim edilemeyen eski audit olayı kuyruktan çıkarıldı", { id: job.id }); done.add(job.id); continue; }
+      if (!options.force && !isDue(job, now)) continue;
+      try { await perform(job); done.add(job.id); }
+      catch (error) {
+        const result = recordFailure(job, error);
+        if (result.moveToFailed) {
+          console.error("MARH-LAB: bulut işlemi kalıcı olarak başarısız; kaydedilemeyenler listesine taşındı", { table: job.table, operation: job.operation || "upsert", attempts: result.job.attempts, error: result.job.lastError });
+          failedNow.push(result.job);
+          done.add(job.id);
+        } else updated.set(job.id, result.job);
+      }
+    }
+    // Re-read so jobs enqueued during this flush are not lost.
+    const remaining = readQueue().filter((job) => !done.has(job.id)).map((job) => updated.get(job.id) || job);
+    writeQueue(remaining);
+    if (failedNow.length) writeFailedQueue([...readFailedQueue(), ...failedNow]);
+    const status = getCloudQueueStatus();
+    if (status.failed) publishSyncStatus("error", `${status.failed} değişiklik buluta kaydedilemedi; bu cihazda saklanıyor.`);
+    else if (status.pending) publishSyncStatus("queued", `${status.pending} işlem daha sonra yeniden denenecek.`);
+    else if (hasDataJobs) publishSyncStatus("synced", "Bekleyen değişiklikler buluta aktarıldı.");
+    return status.pending === 0 && status.failed === 0;
+  })();
+  try { return await flushInFlight; } finally { flushInFlight = null; }
 }
 
+/** Moves failed jobs back to the queue with a fresh retry budget and flushes. */
+export async function retryFailedCloudJobs() {
+  const failed = readFailedQueue();
+  if (failed.length) {
+    let queue = readQueue();
+    for (const job of failed) queue = enqueueJob(queue, { ...job, attempts: 0, nextAttemptAt: undefined, failedAt: undefined });
+    writeJobs(FAILED_QUEUE_KEY, []);
+    writeQueue(queue);
+  }
+  return flushCloudQueue({ force: true });
+}
+
+const QUEUE_RETRY_INTERVAL_MS = 60_000;
 export function subscribeToCloudQueue() {
   if (typeof window === "undefined") return () => {};
   const retry = () => { void flushCloudQueue(); };
   window.addEventListener("online", retry);
-  return () => { window.removeEventListener("online", retry); };
+  const timer = window.setInterval(() => {
+    if (navigator.onLine && readQueue().length) retry();
+  }, QUEUE_RETRY_INTERVAL_MS);
+  return () => { window.removeEventListener("online", retry); window.clearInterval(timer); };
 }
 
 const TENANT_MUTATION_KEY = "marhlab.tenant.mutation.v1";
@@ -501,7 +567,37 @@ export function quoteFromCloud(row: any) {
   };
 }
 
-export async function syncTenantSnapshot(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], financeEntries: any[] = [], financeCloudEnabled = false, deletedFinanceIds: string[] = []) {
+function syncKey(tenantId: string, name: string) { return `marhlab.sync.${tenantId}.${name}`; }
+function readSyncSet(tenantId: string, name: string) {
+  try { const value = JSON.parse(localStorage.getItem(syncKey(tenantId, name)) || "[]"); return new Set<string>(Array.isArray(value) ? value.map(String) : []); } catch { return new Set<string>(); }
+}
+function writeSyncSet(tenantId: string, name: string, value: Set<string>) {
+  try { localStorage.setItem(syncKey(tenantId, name), JSON.stringify([...value])); } catch { /* kota */ }
+}
+function readSyncMap(tenantId: string, name: string): Record<string, string> {
+  try { const value = JSON.parse(localStorage.getItem(syncKey(tenantId, name)) || "{}"); return value && typeof value === "object" && !Array.isArray(value) ? value : {}; } catch { return {}; }
+}
+function writeSyncMap(tenantId: string, name: string, value: Record<string, string>) {
+  try { localStorage.setItem(syncKey(tenantId, name), JSON.stringify(value)); } catch { /* kota */ }
+}
+
+/** Called after a cloud snapshot load: these tombstones already exist remotely. */
+export function markTombstonesSent(tenantId: string, ids: string[]) {
+  if (!tenantId || !ids.length) return;
+  const sent = readSyncSet(tenantId, "tombstones-sent");
+  ids.forEach((id) => sent.add(String(id)));
+  writeSyncSet(tenantId, "tombstones-sent", sent);
+}
+
+/** Called after a cloud snapshot load: remember what the cloud rows look like, so unchanged rows are not re-uploaded. */
+export function rememberSyncedFinanceRows(tenantId: string, rows: any[]) {
+  if (!tenantId) return;
+  const map: Record<string, string> = {};
+  (rows || []).forEach((row) => { if (row && row.id) map[String(row.id)] = financeFingerprint(row); });
+  writeSyncMap(tenantId, "finance-fp", map);
+}
+
+export async function syncTenantSnapshot(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], financeEntries: any[] = [], financeCloudEnabled = false, deletedFinanceIds: string[] = [], deletedFinanceAt: Record<string, string> = {}) {
   if (!supabase) { publishSyncStatus("local"); return; }
   await queueUpsert("tenant_settings", [settingsToCloud(tenantId, settings)], "tenant_id", false);
   const { data: existingCustomers } = await supabase.from("customers").select("id,name,is_deleted").eq("tenant_id", tenantId);
@@ -540,18 +636,23 @@ export async function syncTenantSnapshot(tenantId: string, settings: any, custom
     else await queueUpsert("quotes", [payload], "id", false);
   }
   if (financeCloudEnabled && deletedFinanceIds.length) {
-    await queueUpsert("financial_transaction_tombstones", deletedFinanceIds.map((id) => ({
-      id,
-      tenant_id: tenantId,
-      deleted_at: new Date().toISOString(),
-    })), "id", false);
-    for (const id of deletedFinanceIds) await queueDelete("financial_transactions", id, false);
+    // Each tombstone is sent once (insert-or-ignore keeps the original deleted_at in the cloud).
+    const sent = readSyncSet(tenantId, "tombstones-sent");
+    const tombstones = pendingTombstones(deletedFinanceIds, sent, deletedFinanceAt, tenantId);
+    if (tombstones.length) {
+      await queueUpsert("financial_transaction_tombstones", tombstones, "id", false, { ignoreDuplicates: true });
+      for (const row of tombstones) await queueDelete("financial_transactions", row.id, false);
+      // Either applied or persisted in the offline queue; never resend from here.
+      tombstones.forEach((row) => sent.add(row.id));
+      writeSyncSet(tenantId, "tombstones-sent", sent);
+    }
   }
   if (financeCloudEnabled && financeEntries.length) {
+    const deleted = new Set(deletedFinanceIds.map(String));
     const { data: syncedCustomers } = await supabase.from("customers").select("id,name").eq("tenant_id", tenantId);
     const syncedCustomerIds = new Map((syncedCustomers || []).map((row: any) => [String(row.name).toLocaleLowerCase("tr"), row.id]));
     cloudCustomers.forEach((row: any) => { if (!syncedCustomerIds.has(String(row.name).toLocaleLowerCase("tr"))) syncedCustomerIds.set(String(row.name).toLocaleLowerCase("tr"), row.id); });
-    await queueUpsert("financial_transactions", financeEntries.map((entry) => ({
+    const rows = financeEntries.filter((entry) => !deleted.has(String(entry.id))).map((entry) => ({
       id: entry.id,
       tenant_id: tenantId,
       customer_id: syncedCustomerIds.get(String(entry.customerName || "").toLocaleLowerCase("tr")) || null,
@@ -563,8 +664,18 @@ export async function syncTenantSnapshot(tenantId: string, settings: any, custom
       due_date: entry.dueDate || null,
       is_closed: Boolean(entry.isClosed),
       description: entry.description || "",
-      updated_at: new Date().toISOString(),
-    })), "id", false);
+      // Keep the row's own modification time instead of stamping every row on every sync.
+      updated_at: entry.updatedAt || new Date().toISOString(),
+    }));
+    const fingerprints = readSyncMap(tenantId, "finance-fp");
+    const changed = changedFinanceRows(rows, fingerprints);
+    if (changed.length) {
+      const applied = await queueUpsert("financial_transactions", changed, "id", false);
+      if (applied) {
+        changed.forEach((row) => { fingerprints[String(row.id)] = financeFingerprint(row); });
+        writeSyncMap(tenantId, "finance-fp", fingerprints);
+      }
+    }
   }
   await flushCloudQueue();
 }

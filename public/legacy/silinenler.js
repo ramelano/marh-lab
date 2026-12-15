@@ -1,1 +1,0 @@
-window.KONDES_SILINENLER = [];
