@@ -4,14 +4,13 @@
 
 MARH-LAB platformunu birden fazla firmaya sunulacak ürün olarak konumlandır. MARH-LAB ürün sağlayıcısı ve yönetim markasıdır; KONDES METAL bu arayüzdeki müşteri firma/tenant hesabıdır. Firma çalışma alanındaki teklif, müşteri ve rapor sayfalarını bu ayrımla etiketle.
 
-Kullanıcı isteği kapsamındaki ekler: açık arka plan üzerindeki kart, metin, tablo ve form bileşenleri için görünür kontrastı yükselt; her teklifin satırından ayrı A4 PDF önizlemesi aç; belgeyi inceleme aşamasından yazdır/PDF kaydet eylemine geçiş ver; MARH-LAB yönetici girişi ve ürün/tenant özet sayfası ekle. İlk demo yönetici kullanıcı adı `marhlab-admin`, geçici şifre `MarhLab!2026`. Giriş yerel prototip içindir; sunucu tarafı kimlik doğrulama veya güvenli multi-tenant erişim bu kapsamda sağlanmaz.
+Kullanıcı isteği kapsamındaki ekler: açık arka plan üzerindeki kart, metin, tablo ve form bileşenleri için görünür kontrastı yükselt; her teklifin satırından ayrı A4 PDF önizlemesi aç; belgeyi inceleme aşamasından yazdır/PDF kaydet eylemine geçiş ver; MARH-LAB yönetici girişi ve ürün/tenant özet sayfası ekle. Yönetici kimlik bilgileri depoda tutulmaz; env/dashboard üzerinden ayarlanır. Giriş yerel prototip içindir; sunucu tarafı kimlik doğrulama veya güvenli multi-tenant erişim bu kapsamda sağlanmaz.
 
 ## Yapı ve uygulama yaklaşımı
 
 - `src/App.tsx`: firma çalışma alanı, platform yönetim girişi/paneli, teklif tablosu, A4 belge önizlemesi ve eylemler.
 - `src/styles.css`: Tailwind v4 + HeroUI importu, erişilebilir marka teması, kontrastlı açık tema, responsive ve print-only kuralları.
 - `index.html`: MARH-LAB ürün metadataları ve favicon.
-- `public/legacy/`: kullanıcı arşivindeki eski uygulama ve destek dosyaları.
 
 ## Tasarım kararı
 

@@ -3,6 +3,9 @@ import { supabase, isSupabaseConfigured } from "./lib/supabase";
 import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings, type AdminUiSettings } from "./AdminPanel";
 import "./admin.css";
 import "./admin-shadcn.css";
+import { buildBackup, parseBackup, mergeFinanceRestore } from "./lib/backup";
+import { friendlyErrorMessage } from "./lib/friendly-error";
+import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -14,6 +17,11 @@ import {
   quoteFromCloud,
   settingsFromCloud,
   subscribeToCloudQueue,
+  subscribeToCloudQueueStatus,
+  retryFailedCloudJobs,
+  markTombstonesSent,
+  rememberSyncedFinanceRows,
+  type CloudQueueStatus,
   syncTenantSnapshot,
   tenantFromCloud,
   uploadFirmLogo,
@@ -100,6 +108,8 @@ function parseMarhLabRoute(locationLike: Pick<Location, "hash" | "search"> = win
   const overlay = params.get("overlay");
   if (["login", "pdf", "finance", "cutting", "onboarding", "logout", "member-menu"].includes(overlay || "")) route.overlay = overlay as MarhLabRoute["overlay"];
   route.adminDrawer = params.get("drawer") === "1" || (viewMode === "admin" && segments[2]?.startsWith("drawer"));
+  // Adres boşsa doğrudan giriş ekranı açılır; tanıtım sayfası #/landing ile erişilebilir.
+  if ((!rawHash || rawHash === "/") && !locationLike.search) route.overlay = "login";
   return route;
 }
 
@@ -120,8 +130,9 @@ const DEFAULT_FIRM_SETTINGS = {
   username: "kondes_metal",
   companyName: "KON-DES METAL",
   tagline: "Profesyonel Katlanır, Giyotin, Sürme ve Isıcamlı Cam Balkon Sistemleri",
-  ownerName: "Mustafa Duysak",
-  phone: "0530 695 92 68",
+  // Yetkili adı ve telefon firma kaydından / ayarlardan gelir; kaynakta kişisel veri tutulmaz.
+  ownerName: "",
+  phone: "",
   email: "info@kondesmetal.com",
   address: "Fevziçakmak Mah. 10443. Sk. No:18 Karatay / Konya",
   orderPrefix: "PRJ",
@@ -134,7 +145,6 @@ const DEFAULT_FIRM_SETTINGS = {
   watermarkOpacity: 0.07,
   cityTariffs: [{ city: "Konya Merkez", unitPrice: 13300, travel: 0 }, { city: "Antalya", unitPrice: 14000, travel: 14000 }, { city: "Muğla", unitPrice: 16800, travel: 16800 }],
   dailyAllowance: 1500,
-  password: "",
   showClassicSignatures: false,
   memberTheme: "dark",
   memberAccentTheme: "purple-orange",
@@ -336,29 +346,8 @@ const ANGLE_OPTIONS = [
 
 const VALIDITY_PILLS = [3, 5, 7, 10, 15, 30];
 
-const INITIAL_CUSTOMERS = [
-  {
-    id: "c-1",
-    name: "Fevzi Kasap",
-    phone: "0530 527 35 80",
-    addresses: ["Merkez / Burdur"],
-  },
-  {
-    id: "c-2",
-    name: "Ahmet Yılmaz",
-    phone: "0532 418 72 10",
-    addresses: ["Yazır Mah. Turgut Özal Cad. No:42 Selçuklu / Konya"],
-  },
-  {
-    id: "c-3",
-    name: "Selçuklu İnşaat & Mimarlık",
-    phone: "0533 790 14 22",
-    addresses: [
-      "Sancak Mah. Veysel Karani Cad. Plaza No:19 / Konya",
-      "Bosna Hersek Mah. Yeni İstanbul Cad. B Blok / Konya",
-    ],
-  },
-];
+// Örnek müşteri verisi kaynakta tutulmaz; ilk açılışta liste boştur.
+const INITIAL_CUSTOMERS: any[] = [];
 
 const INITIAL_QUOTES = [
   {
@@ -366,9 +355,9 @@ const INITIAL_QUOTES = [
     orderCode: "PRJ-796",
     date: "23 Kas 2026",
     projectTitle: "Motorlu Giyotin",
-    customerName: "Fevzi Kasap",
-    customerPhone: "0530 527 35 80",
-    customerAddress: "Merkez / Burdur",
+    customerName: "Örnek Müşteri",
+    customerPhone: "",
+    customerAddress: "",
     status: "pending",
     productionStage: "Üretimde",
     vatIncluded: false,
@@ -1485,6 +1474,17 @@ function markTenantStorageSynchronized(username: string, details: Record<string,
   });
 }
 
+function financeDeletionKey(username: string) { return `marhlab.tenant.${username}.deleted-finance-at`; }
+function readFinanceDeletionTimes(username: string): Record<string, string> {
+  try { const value = JSON.parse(window.localStorage.getItem(financeDeletionKey(username)) || "{}"); return value && typeof value === "object" && !Array.isArray(value) ? value : {}; } catch { return {}; }
+}
+function recordFinanceDeletion(username: string, id: string, at = new Date().toISOString()) {
+  try {
+    const times = readFinanceDeletionTimes(username);
+    if (!times[id]) { times[id] = at; window.localStorage.setItem(financeDeletionKey(username), JSON.stringify(times)); }
+  } catch { /* storage kapalı olabilir */ }
+}
+
 function reportAppDataIssue(source: string, error: unknown) {
   const detail = {
     source,
@@ -1543,9 +1543,11 @@ function normalizeSettings(value: any, base = DEFAULT_FIRM_SETTINGS) {
     reportAppDataIssue("Firma ayarları", new Error("Ayarlar nesne biçiminde değil; geçerli varsayılanlar kullanıldı."));
   }
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const stringFields = ["username", "companyName", "tagline", "ownerName", "phone", "email", "address", "orderPrefix", "logoUrl", "watermarkText", "password", "termsTemplate"] as const;
+  const stringFields = ["username", "companyName", "tagline", "ownerName", "phone", "email", "address", "orderPrefix", "logoUrl", "watermarkText", "termsTemplate"] as const;
   const numberFields = ["nextOrderNumber", "aluminumKgPrice", "glassPricePerM2", "defaultProfitMargin", "vatRate", "watermarkOpacity", "dailyAllowance"] as const;
   const normalized = { ...base, ...source };
+  // Şifre ayarlarda tutulmaz (eski kayıtlardan da temizlenir).
+  delete (normalized as any).password;
   for (const key of stringFields) {
     if (typeof source[key] === "string") normalized[key] = source[key];
     else if (source[key] !== undefined) {
@@ -1715,7 +1717,23 @@ export default function App() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
-  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem("marhlab.remember.login") || "null"); if (saved?.username) setLoginUser(String(saved.username)); if (saved?.password) setLoginPass(String(saved.password)); } catch {} }, []);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("marhlab.remember.login") || "null");
+      if (saved?.username) setLoginUser(String(saved.username));
+      // Eski sürümler şifreyi de saklıyordu: yalnız kullanıcı adını bırak.
+      if (saved && "password" in saved) {
+        if (saved.username) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: String(saved.username) }));
+        else localStorage.removeItem("marhlab.remember.login");
+      }
+      for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+        const key = localStorage.key(index) || "";
+        if (!/^marhlab\.tenant\..+\.settings$/.test(key)) continue;
+        const value = JSON.parse(localStorage.getItem(key) || "null");
+        if (value && typeof value === "object" && "password" in value) { delete value.password; localStorage.setItem(key, JSON.stringify(value)); }
+      }
+    } catch { /* storage kapalı olabilir */ }
+  }, []);
   useEffect(() => {
     if (viewMode !== "landing" || typeof window === "undefined" || ["localhost", "127.0.0.1"].includes(window.location.hostname)) return;
     try {
@@ -1745,6 +1763,9 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [cloudRefreshToken, setCloudRefreshToken] = useState(0);
   const [runtimeNotice, setRuntimeNotice] = useState(() => runtimeDataIssues[0] || "");
+  const [queueStatus, setQueueStatus] = useState<CloudQueueStatus>({ pending: 0, failing: 0, failed: 0, lastError: null });
+  const [queueRetrying, setQueueRetrying] = useState(false);
+  useEffect(() => subscribeToCloudQueueStatus(setQueueStatus), []);
 
   useEffect(() => {
     const onAppError = (event: CustomEvent<{ source?: string; message?: string }>) => {
@@ -1861,7 +1882,7 @@ export default function App() {
   const [adminAnnouncement, setAdminAnnouncement] = useState("");
   const [showNewFirmForm, setShowNewFirmForm] = useState(false);
   const [newFirm, setNewFirm] = useState({ companyName: "", ownerName: "", username: "", password: "", phone: "", city: "", plan: "7 Günlük Demo" });
-  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "", companyName: "KON-DES METAL", ownerName: "Mustafa Duysak", phone: "0530 695 92 68", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
+  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "", companyName: "KON-DES METAL", ownerName: "", phone: "", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
   useEffect(() => { writeStoredValue("marhlab.admin.firms.v1", adminFirms); }, [adminFirms]);
   const [adminFirmTombstones, setAdminFirmTombstones] = useState<AdminFirmTombstone[]>(() => readStoredArray("marhlab.admin.firm-tombstones.v1", [], (value) => ({ firm: normalizeAdminFirm(value?.firm), deletedAt: String(value?.deletedAt || new Date().toISOString()) })));
   useEffect(() => { writeStoredValue("marhlab.admin.firm-tombstones.v1", adminFirmTombstones); }, [adminFirmTombstones]);
@@ -2077,6 +2098,8 @@ export default function App() {
           });
           cloudFinanceEntries.forEach((entry) => mergedFinance.set(entry.id, entry));
           setDeletedFinanceIds([...deletedFinanceIdSet]);
+          markTombstonesSent(tenant.id, remoteDeletedFinanceIds);
+          rememberSyncedFinanceRows(tenant.id, Array.isArray(snapshot.financeEntries) ? snapshot.financeEntries : []);
           const reconciledFinance = [...mergedFinance.values()].filter((entry) => !deletedFinanceIdSet.has(entry.id));
           setFinanceEntries(reconciledFinance);
           writeStoredValue(prefix + "finance", reconciledFinance);
@@ -2105,7 +2128,7 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => {
-      void syncTenantSnapshot(cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds);
+      void syncTenantSnapshot(cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds, readFinanceDeletionTimes(firmSettings.username));
     }, 800);
     return () => window.clearTimeout(timer);
   }, [viewMode, tenantCloudReady, cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds]);
@@ -2215,14 +2238,7 @@ export default function App() {
     setCuttingQuote(quote);
     navigateRoute({ viewMode: "member", overlay: "cutting" }, { cuttingQuote: quote });
   };
-  const calcQuoteTotals = (items, discount = 0, vat = false) => {
-    const totalArea = items.reduce((a, it) => a + (Number(it.widthCm) * Number(it.heightCm) * Number(it.quantity || 1)) / 10000, 0);
-    const subtotal = items.reduce((a, it) => a + Math.round(((Number(it.widthCm) * Number(it.heightCm) * Number(it.quantity || 1)) / 10000) * Number(it.unitPrice || 0)), 0);
-    const discountAmount = Math.round(subtotal * Number(discount || 0) / 100);
-    const taxable = Math.max(0, subtotal - discountAmount);
-    const vatAmount = vat ? Math.round(taxable * Number(firmSettings.vatRate || 20) / 100) : 0;
-    return { totalArea, subtotal, discountAmount, vatAmount, grandTotal: taxable + vatAmount };
-  };
+  const calcQuoteTotals = (items, discount = 0, vat = false) => calcQuoteTotalsPure(items, discount, vat, firmSettings.vatRate);
 
   const quoteTotal = (q) => calcQuoteTotals(Array.isArray(q?.items) ? q.items : [], q?.discountPercent, q?.vatIncluded).grandTotal;
 
@@ -2333,7 +2349,7 @@ export default function App() {
       setTenantCloudReady(false);
       const prefix = `marhlab.tenant.${normalized}.`;
       const storedSettings = readStoredObject(prefix + "settings");
-      setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", password: p, ...storedSettings }));
+      setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings }));
       setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer));
       setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
       setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
@@ -2343,7 +2359,7 @@ export default function App() {
       setLoginError("");
       navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
       void recordAdminAudit({ actor: normalized, action: "login", module: "authentication", tenant_id: firm.id || null, record_id: firm.id, details: `${firm.companyName} firma oturumu açıldı.` });
-      const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", password: p, ...storedSettings });
+      const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings });
       setOnboardingForm({ companyName: onboarding.companyName || "", logoUrl: onboarding.logoUrl || "", ownerName: onboarding.ownerName || "", phone: onboarding.phone || "", email: onboarding.email || "", cityDistrict: onboarding.cityDistrict || firm.city || "", address: onboarding.address || "" });
       if (!onboarding.onboardingCompleted) navigateRoute({ viewMode: "member", memberTab: "home", overlay: "onboarding" });
       return;
@@ -2514,8 +2530,10 @@ export default function App() {
 
   const whatsappHref = (q) => `https://wa.me/${(q.customerPhone || "").replace(/\D/g, "").replace(/^0/, "90")}?text=${encodeURIComponent(`${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`)}`;
   const exportBackup = () => {
-    const blob = new Blob([JSON.stringify({ firmSettings, customers, quotes, trash }, null, 2)], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${firmSettings.username}-marhlab-yedek.json`; a.click(); URL.revokeObjectURL(a.href);
+    const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username) });
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${firmSettings.username}-marhlab-yedek-${stamp}.json`; a.click(); URL.revokeObjectURL(a.href);
   };
   const importBackup = (e) => {
     const file = e.target.files?.[0];
@@ -2523,25 +2541,26 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result));
-        if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Yedek dosyasının üst düzeyi nesne olmalıdır.");
-        if (data.firmSettings) setFirmSettings(normalizeSettings(data.firmSettings));
-        if (data.customers !== undefined) {
-          if (Array.isArray(data.customers)) setCustomers(data.customers.map(normalizeCustomer));
-          else reportAppDataIssue("Yedek içe aktarma", new Error("Müşteri listesi dizi değil; mevcut liste korundu."));
+        const data = parseBackup(JSON.parse(String(reader.result)));
+        data.warnings.forEach((warning) => reportAppDataIssue("Yedek içe aktarma", new Error(warning)));
+        if (data.firmSettings) setFirmSettings((prev) => normalizeSettings({ ...data.firmSettings, username: prev.username }));
+        if (data.customers) setCustomers(data.customers.map(normalizeCustomer));
+        if (data.quotes) setQuotes(data.quotes.map(normalizeQuote));
+        if (data.trash) setTrash(data.trash.map(normalizeTrashEntry));
+        let skipped = 0;
+        if (data.financeEntries || data.deletedFinanceIds) {
+          const merged = mergeFinanceRestore(deletedFinanceIds, data);
+          skipped = merged.skipped;
+          if (data.deletedFinanceAt) Object.entries(data.deletedFinanceAt).forEach(([id, at]) => recordFinanceDeletion(firmSettings.username, id, at));
+          setDeletedFinanceIds(merged.deletedFinanceIds);
+          if (merged.financeEntries) setFinanceEntries(merged.financeEntries.map(normalizeFinanceEntry));
         }
-        if (data.quotes !== undefined) {
-          if (Array.isArray(data.quotes)) setQuotes(data.quotes.map(normalizeQuote));
-          else reportAppDataIssue("Yedek içe aktarma", new Error("Teklif listesi dizi değil; mevcut liste korundu."));
-        }
-        if (data.trash !== undefined) {
-          if (Array.isArray(data.trash)) setTrash(data.trash.map(normalizeTrashEntry));
-          else reportAppDataIssue("Yedek içe aktarma", new Error("Çöp kutusu listesi dizi değil; mevcut liste korundu."));
-        }
-        showToast("Yedek başarıyla içe aktarıldı.");
+        showToast(data.version >= 2
+          ? `Yedek içe aktarıldı (muhasebe dahil${skipped ? `; silinmiş ${skipped} hareket atlandı` : ""}).`
+          : "Eski biçimli yedek içe aktarıldı; muhasebe kayıtları değiştirilmedi.");
       } catch (error) {
         reportAppDataIssue("Yedek içe aktarma", error);
-        showToast("Geçersiz yedek dosyası; hata ayrıntısı ekranda gösterildi.");
+        showToast("Geçersiz yedek dosyası; ayrıntı ekranda gösterildi.");
       }
     };
     reader.onerror = () => reportAppDataIssue("Yedek dosyası", reader.error || new Error("Dosya okunamadı."));
@@ -2670,6 +2689,7 @@ export default function App() {
         } else {
           setFinanceEntries((prev) => prev.filter((item) => item.id !== entry.id));
           setDeletedFinanceIds((prev) => prev.includes(entry.id) ? prev : [...prev, entry.id]);
+          recordFinanceDeletion(firmSettings.username, String(entry.id));
         }
         showToast("Mali hareket silindi; kasa ve alacak yeniden hesaplandı.");
       },
@@ -2735,7 +2755,8 @@ export default function App() {
 
   return (
     <div className={`app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px" } as React.CSSProperties}>
-      {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div><div className="font-bold">Uygulama veri uyarısı</div><p className="mt-1 whitespace-pre-wrap break-words text-sm">{runtimeNotice}</p><p className="mt-2 text-xs text-amber-200/80">Güvenli varsayılan verilerle devam edildi. Sorun sürerse hata metnini destek ekibinizle paylaşın.</p></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
+      {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
+      {(viewMode === "member" || viewMode === "admin") && (queueStatus.failed > 0 || queueStatus.failing > 0) && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-rose-500/50 bg-rose-950/80 p-4 text-rose-100 shadow-xl" role="alert"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="font-bold">{queueStatus.failed + queueStatus.failing} değişiklik kaydedilemedi</div><p className="mt-1 text-xs text-rose-200/90">Kayıtlarınız bu cihazda güvende. Bağlantı gelince otomatik yeniden denenir; isterseniz şimdi tekrar deneyin.</p>{queueStatus.lastError && <details className="mt-1 text-xs text-rose-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 break-words font-mono">{queueStatus.lastError}</p></details>}</div><button type="button" disabled={queueRetrying} onClick={async () => { setQueueRetrying(true); try { const ok = await retryFailedCloudJobs(); showToast(ok ? "Bekleyen değişiklikler buluta kaydedildi." : "Bazı değişiklikler hâlâ kaydedilemedi; daha sonra yeniden denenecek."); } finally { setQueueRetrying(false); } }} className="rounded-lg bg-rose-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{queueRetrying ? "Deneniyor…" : "Tekrar dene"}</button></div></div>}
       {/* KESİN TEK SAYFA DİKEY A4 YAZDIRMA (@media print) STİL KİLİDİ */}
       <style>{`
         @media print {
@@ -2809,7 +2830,7 @@ export default function App() {
 
       {/* BİLDİRİM TOAST */}
       {toastMsg && (
-        <div className="no-print fixed bottom-5 right-5 z-50 bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -2851,7 +2872,7 @@ export default function App() {
         </div>
       )}
 
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Giriş bilgilerim hatırlansın mı?</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername, password: firmSettings.password || loginPass })); else localStorage.removeItem("marhlab.remember.login"); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
       {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
@@ -3262,7 +3283,7 @@ export default function App() {
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
               <span>MARH-LAB Yazılım Teknolojileri • Cam Balkon &amp; Doğrama Bulut Çözümleri</span>
               <span className="font-semibold text-slate-300">
-                Crafted &amp; Engineered by <span className="text-amber-400">ramelano</span> • MARH-LAB SaaS Architecture
+                MARH-LAB ile hazırlanmıştır
               </span>
             </div>
           </footer>
@@ -4394,6 +4415,14 @@ export default function App() {
                   </div>
                 </div>
 
+                {visibleCustomers.length === 0 && (
+                  <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 p-8 text-center">
+                    <Users className="mx-auto h-8 w-8 text-slate-500" aria-hidden="true" />
+                    <p className="mt-3 text-sm font-bold text-slate-200">{customers.length === 0 ? "Henüz müşteri yok" : "Aramanıza uygun müşteri bulunamadı"}</p>
+                    <p className="mt-1 text-xs text-slate-400">{customers.length === 0 ? "İlk teklifi oluşturduğunuzda müşteri bilgileri burada listelenir." : "Farklı bir ad, telefon veya ilçe deneyin."}</p>
+                    {customers.length === 0 && <button type="button" onClick={() => resetForNewQuote()} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950"><Plus className="h-4 w-4" aria-hidden="true" /> Yeni Teklif Oluştur</button>}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {visibleCustomers.map((c) => (
                     <div
@@ -4452,7 +4481,7 @@ export default function App() {
                 </div>
                 {!financeCloudEnabled && isSupabaseConfigured && (
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-                    Bulut muhasebe tablosu henüz hazır değil; bu cihazdaki hareketler kaybolmadan yerel kaydediliyor. Çoklu cihaz eşitlemesi için ZIP içindeki <code>supabase/member-finance.sql</code> dosyasını Supabase SQL Editor&apos;da çalıştırın.
+                    Muhasebe kayıtları şu an yalnızca bu cihazda saklanıyor; bulut eşitlemesi hazır olunca otomatik aktarılacak.<details className="mt-1 text-amber-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary>Bulut muhasebe tablosuna erişilemedi (bağlantı yok ya da <code>supabase/member-finance.sql</code> kurulumu yapılmadı).</details>
                   </div>
                 )}
                 {overdueEntries.length > 0 && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100"><div className="font-extrabold">Gecikmiş Ödeme</div><div className="mt-1 text-xs text-rose-200">{overdueEntries.length} açık vadeli kayıt • Toplam ₺{overdueEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0).toLocaleString("tr-TR")} • Tahsil/kapat işlemi bekliyor</div></div>}
@@ -4491,7 +4520,7 @@ export default function App() {
                   </div></div>
                   <div className="ledger-table-wrap overflow-x-auto"><table className="w-full min-w-[980px] text-xs"><thead><tr className="border-b border-slate-700 text-left text-slate-400"><th className="p-2">Tarih</th><th className="p-2">Tür</th><th className="p-2">Müşteri</th><th className="p-2">Ödeme Yöntemi</th><th className="p-2">Vade</th><th className="p-2">Teklif</th><th className="p-2">Açıklama</th><th className="p-2 text-right">Tutar</th><th className="p-2" /></tr></thead><tbody>
                     {filteredLedger.map((entry) => <tr key={entry.id} className="border-b border-slate-800"><td className="p-2 text-slate-300">{entry.date || "—"}</td><td className="p-2 text-slate-200">{{ income: "Tahsilat", expense: "Gider / Ödeme", refund: "İade", adjustment_in: "Düzeltme (giren)", adjustment_out: "Düzeltme (çıkan)" }[entry.kind] || entry.kind}</td><td className="p-2 text-slate-300">{entry.customerName || "Genel"}</td><td className="p-2 text-slate-400">{entry.paymentMethod || "Nakit"}</td><td className={`p-2 ${entry.dueDate && entry.dueDate < todayDate && !entry.isClosed ? "font-bold text-rose-300" : "text-slate-400"}`}>{entry.dueDate || "—"}{entry.isClosed && <span className="ml-1 text-emerald-300">• Kapalı</span>}</td><td className="p-2 text-slate-400">{entry.quoteCode || "—"}</td><td className="p-2 text-slate-400">{entry.description}</td><td className={`p-2 text-right font-bold ${signedFinanceAmount(entry) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{signedFinanceAmount(entry) >= 0 ? "+" : "−"}₺{Number(entry.amount).toLocaleString("tr-TR")}</td><td className="p-2 text-right whitespace-nowrap">{entry.dueDate && !entry.isClosed && <button type="button" title="Tahsil edildi / kapatıldı olarak işaretle" onClick={() => closeFinanceEntry(entry)} className="mr-1 rounded-lg px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">Kapat</button>}<button type="button" title="Hareketi sil" onClick={() => deleteFinanceEntry(entry)} className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button></td></tr>)}
-                    {!filteredLedger.length && <tr><td colSpan={9} className="p-6 text-center text-slate-500">Filtrelere uygun mali hareket bulunamadı.</td></tr>}
+                    {!filteredLedger.length && <tr><td colSpan={9} className="p-6 text-center text-slate-500">{allFinanceEntries.length ? "Filtrelere uygun mali hareket bulunamadı." : "Henüz mali hareket yok. İlk tahsilat veya gideri yukarıdaki formdan ekleyin."}</td></tr>}
                   </tbody></table></div>
                   <div className="ledger-mobile-list">
                     {filteredLedger.map((entry) => {
@@ -4508,7 +4537,7 @@ export default function App() {
                         <div className="ledger-mobile-card-actions">{entry.dueDate && !entry.isClosed && <button type="button" onClick={() => closeFinanceEntry(entry)}>Kapat</button>}<button type="button" onClick={() => deleteFinanceEntry(entry)} className="is-delete">Sil</button></div>
                       </article>;
                     })}
-                    {!filteredLedger.length && <div className="ledger-mobile-empty">Filtrelere uygun mali hareket bulunamadı.</div>}
+                    {!filteredLedger.length && <div className="ledger-mobile-empty">{allFinanceEntries.length ? "Filtrelere uygun mali hareket bulunamadı." : "Henüz mali hareket yok. İlk tahsilat veya gideri yukarıdaki formdan ekleyin."}</div>}
                   </div>
                 </div>
               </div>
@@ -4693,8 +4722,7 @@ export default function App() {
                           className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
                         />
                       </div>
-                      <div><label className="block text-[11px] text-slate-400 mb-1">Giriş Şifresi</label><input type="password" value={firmSettings.password || ""} onChange={(e) => setFirmSettings(prev => ({...prev, password: e.target.value}))} className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white" /></div>
-                    </div>
+                                          </div>
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">
                         Firma Açık Adresi
@@ -4796,9 +4824,9 @@ export default function App() {
 
           <footer className="border-t border-slate-900 bg-slate-950/90 py-3.5 px-4 mt-8">
             <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>{firmSettings.companyName} • Lisans Aktif (Enterprise Bulut)</span>
+              <span>{firmSettings.companyName} • Teklif, Müşteri &amp; Muhasebe</span>
               <span className="font-semibold text-slate-300">
-                Crafted &amp; Engineered by <span className="text-amber-400">ramelano</span> • MARH-LAB SaaS Architecture
+                MARH-LAB ile hazırlanmıştır
               </span>
             </div>
           </footer>
@@ -4878,6 +4906,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={closeOverlay}
+                aria-label="Giriş penceresini kapat"
                 className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -4886,8 +4915,11 @@ export default function App() {
 
             <form onSubmit={handleLoginSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs text-slate-300 mb-1">Kullanıcı Adı</label>
+                <label htmlFor="login-username" className="block text-xs text-slate-300 mb-1">Kullanıcı Adı</label>
                 <input
+                  id="login-username"
+                  name="username"
+                  autoComplete="username"
                   type="text"
                   autoCapitalize="none"
                   autoCorrect="off"
@@ -4898,8 +4930,11 @@ export default function App() {
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-300 mb-1">Şifre</label>
+                <label htmlFor="login-password" className="block text-xs text-slate-300 mb-1">Şifre</label>
                 <input
+                  id="login-password"
+                  name="password"
+                  autoComplete="current-password"
                   type="password"
                   autoCapitalize="none"
                   autoCorrect="off"
@@ -4909,7 +4944,7 @@ export default function App() {
                   className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none"
                 />
               </div>
-              {loginError && <p className="text-xs text-rose-400 font-medium">{loginError}</p>}
+              {loginError && <p role="alert" className="text-xs text-rose-400 font-medium">{loginError}</p>}
 
               <button
                 type="submit"
@@ -4920,7 +4955,7 @@ export default function App() {
             </form>
 
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-              <span>Henüz üyeliğiniz yok mu?</span>
+              <button type="button" onClick={closeOverlay} className="text-slate-400 hover:text-white hover:underline">Tanıtım sayfası</button>
               <a
                 href="https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20cam%20balkon%20yazılımı%20için%20kayıt%20olmak%20istiyorum."
                 target="_blank"

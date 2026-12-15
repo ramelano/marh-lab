@@ -3,7 +3,7 @@
 ## Gereksinimler
 
 - Ubuntu/Debian sunucu
-- Node.js 20 veya üzeri
+- Node.js 22 veya üzeri
 - Alan adı ve tercihen Nginx
 
 ## 1. Dosyaları sunucuya yükleme
@@ -76,6 +76,6 @@ sudo certbot --nginx -d alan-adiniz.com
 ## Notlar
 
 - Uygulama bu sürümde verileri tarayıcı `localStorage` alanında tenant anahtarıyla saklar; gerçek sunucu tarafı çoklu tenant güvenliği içermez.
-- Demo girişleri: `kondes_metal / Kd!2026#92` ve `marhlab-admin / MarhLab!2026`.
+- Giriş bilgileri depoda tutulmaz. Firma hesapları yönetici panelinden / Supabase dashboard'dan, yönetici şifresi Edge Function ortam değişkeni (`MARHLAB_ADMIN_PASSWORD`) ile ayarlanır.
 - `node_modules` ZIP’e dahil değildir; sunucuda `npm install` çalıştırılmalıdır.
 - `dist/` klasörü ZIP’e dahil edilmemiştir; sunucuda `npm run build` ile yeniden oluşturulur.
