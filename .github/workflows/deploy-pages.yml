@@ -39,6 +39,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # hybrid (default) = Supabase Auth + old login during the transition; strict = Supabase Auth only.
+          VITE_AUTH_MODE: ${{ vars.VITE_AUTH_MODE || 'hybrid' }}
+          VITE_TENANT_EMAIL_DOMAIN: ${{ vars.VITE_TENANT_EMAIL_DOMAIN || 'tenants.marhlab.local' }}
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
