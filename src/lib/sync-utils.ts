@@ -10,6 +10,11 @@ export type QueueJob = {
   filterId?: string;
   updatedAt?: string;
   ignoreDuplicates?: boolean;
+  /**
+   * Optional side-channel write (e.g. finance tombstones). Never shown in the
+   * "kaydedilemedi" banner; dropped with a warning on a permanent error.
+   */
+  bestEffort?: boolean;
   /** Number of failed attempts so far. */
   attempts?: number;
   /** Epoch ms; the job is skipped by flush until this time. */
@@ -78,8 +83,9 @@ export function recordFailure(job: QueueJob, error: unknown, now = Date.now()) {
   const permanent = isPermanentError(error);
   const message = String((error as any)?.message ?? (error as any)?.code ?? error ?? "").slice(0, 300);
   const updated: QueueJob = { ...job, attempts, nextAttemptAt: now + backoffMs(attempts), lastError: message };
-  const moveToFailed = job.operation !== "audit" && permanent && attempts >= MAX_PERMANENT_ATTEMPTS;
-  return { job: moveToFailed ? { ...updated, failedAt: new Date(now).toISOString() } : updated, moveToFailed };
+  const drop = isBestEffortJob(job) && permanent;
+  const moveToFailed = !drop && !isBestEffortJob(job) && job.operation !== "audit" && permanent && attempts >= MAX_PERMANENT_ATTEMPTS;
+  return { job: moveToFailed ? { ...updated, failedAt: new Date(now).toISOString() } : updated, moveToFailed, drop };
 }
 
 export function isDue(job: QueueJob, now = Date.now()) {
@@ -117,4 +123,14 @@ export function changedFinanceRows<T extends Record<string, any>>(rows: T[], syn
 export function pendingTombstones(deletedIds: string[], sent: Set<string>, deletedAt: Record<string, string>, tenantId: string, nowIso = new Date().toISOString()) {
   const unique = [...new Set(deletedIds.map(String))];
   return unique.filter((id) => !sent.has(id)).map((id) => ({ id, tenant_id: tenantId, deleted_at: deletedAt[id] || nowIso }));
+}
+
+/** Jobs the user sees in the queue banner: real data writes, not audit or best-effort jobs. */
+export function isUserVisibleJob(job: QueueJob) {
+  return job.operation !== "audit" && !isBestEffortJob(job);
+}
+
+/** Tombstone jobs queued before the bestEffort flag existed are treated the same way. */
+export function isBestEffortJob(job: QueueJob) {
+  return Boolean(job.bestEffort) || job.table === "financial_transaction_tombstones";
 }

@@ -76,3 +76,19 @@ describe("queue retry policy", () => {
     expect(isStaleAuditJob(audit, Date.parse("2026-12-03T00:00:00.000Z"))).toBe(false);
   });
 });
+
+describe("best-effort jobs", () => {
+  it("are dropped on a permanent error and hidden from the banner", async () => {
+    const { recordFailure, isUserVisibleJob } = await import("../sync-utils");
+    const job = { id: "t", table: "financial_transaction_tombstones", rows: [{ id: "x" }], conflict: "id", bestEffort: true };
+    const r = recordFailure(job, { code: "42501", message: "new row violates row-level security policy" });
+    expect(r.drop).toBe(true);
+    expect(r.moveToFailed).toBe(false);
+    expect(isUserVisibleJob(job)).toBe(false);
+    const net = recordFailure(job, new TypeError("Failed to fetch"));
+    expect(net.drop).toBe(false);
+    expect(isUserVisibleJob({ id: "c", table: "customers", rows: [], conflict: "id" })).toBe(true);
+    expect(isUserVisibleJob({ id: "old", table: "financial_transaction_tombstones", rows: [], conflict: "id" })).toBe(false);
+  });
+});
+
