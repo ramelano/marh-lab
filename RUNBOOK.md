@@ -97,6 +97,7 @@ Her adımdan sonra "Kontrol" maddesini doğrula. Sorun varsa sonraki adıma geç
   - `TENANT_EMAIL_DOMAIN=tenants.marhlab.local` (opsiyonel; varsayılan zaten bu).
 - Komut: `supabase functions deploy admin-audit-log --no-verify-jwt --project-ref yymxcgiiqekawnghnand`
 - Kontrol: Admin paneline giriş çalışıyor ve denetim kayıtları listeleniyor.
+- service_role'e firma tabloları için SELECT/INSERT/UPDATE/DELETE verilmiş olmalı (supabase/migrations/20261216090050_service_role_table_grants.sql); yoksa admin panelinde firma listesi ve şifre belirleme 42501 ile başarısız olur.
 - Öneri: Kullanılmayan `smart-responder` fonksiyonunu sil (Dashboard → Edge Functions).
 
 **Adım 3: Dashboard Auth ayarları**
