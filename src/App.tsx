@@ -10,6 +10,9 @@ import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, 
 import { overlayQueuedRecords } from "./lib/sync-plan";
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmInitials, normalizeHexColor, resolveFirmAccent, salesWhatsAppUrl } from "./lib/brand";
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
+import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
+import Landing from "./components/Landing";
+import "./landing.css";
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -1690,6 +1693,22 @@ function normalizeTrashEntry(value: any) {
 // 4. ANA UYGULAMA BİLEŞENİ (App)
 // ============================================================================
 
+// Bildirimin hata/uyarı mı, başarı mı olduğunu metinden ayırt eder (başarıda onay animasyonu gösterilir).
+const PROBLEM_TOAST = /hata|başarısız|olmalı|bırakılamaz|geçersiz|kaydedilemedi|saklanamadı|işlenemedi|erişilemedi|ayarlı değil|kullanılmış|hâlâ|bulunamadı/i;
+const isProblemToast = (msg: string) => PROBLEM_TOAST.test(msg);
+
+// Dostça boş durum: ne olduğunu söyler ve bir sonraki adımı tek dokunuşla sunar.
+function EmptyState({ icon: Icon, title, text, actionLabel, onAction, compact = false }: { icon: React.ComponentType<{ className?: string }>; title: string; text: string; actionLabel?: string; onAction?: () => void; compact?: boolean }) {
+  return (
+    <div className={"lg-empty" + (compact ? " is-compact" : "")}>
+      <span className="lg-empty-ic" aria-hidden="true"><Icon className="w-6 h-6" /></span>
+      <p className="lg-empty-title">{title}</p>
+      <p className="lg-empty-text">{text}</p>
+      {actionLabel && onAction && <button type="button" onClick={onAction} className="lg-empty-cta"><Plus className="w-4 h-4" aria-hidden="true" /> {actionLabel}</button>}
+    </div>
+  );
+}
+
 export default function App() {
   const [viewMode, setViewMode] = useState("landing");
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -2328,6 +2347,8 @@ export default function App() {
   const totalOutgoings = cashFinanceEntries.filter((entry) => ["expense", "refund", "adjustment_out"].includes(entry.kind)).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
   const overallReceivables = [...new Set<string>(approvedQuotes.map((quote) => String(quote.customerName)))].reduce<number>((sum, name) => sum + customerReceivable(name), 0);
   const netCash = totalReceived - totalOutgoings;
+  // "Bugün / Bu ay" bakış kartı: yalnız cihazdaki teklif ve mali hareketlerden hesaplanır.
+  const homeGlance = useMemo(() => summarizeHome(quotes.map((q) => ({ ...q, total: quoteTotal(q) })), allFinanceEntries), [quotes, allFinanceEntries]);
 
   const todayDate = new Date().toISOString().slice(0, 10);
   const datedOpenEntries = allFinanceEntries.filter((entry) => entry.dueDate && !entry.isClosed).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
@@ -2998,8 +3019,8 @@ export default function App() {
       {/* BİLDİRİM TOAST */}
       {toastMsg && (
         <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 lg-glass lg-toast lg-refract bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
-          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>{toastMsg}</span>
+          {isProblemToast(toastMsg) ? <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" /> : <span className="lg-toast-check" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M7 12.5l3.2 3.2L17 9" /></svg></span>}
+          <span>{toastMsg.replace(/^✅\s*/, "")}</span>
         </div>
       )}
 
@@ -3045,122 +3066,7 @@ export default function App() {
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
       {/* ==================================================================== */}
       {viewMode === "landing" && (
-        <div className="no-print flex-1 flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-amber-950/20 via-[#070b14] to-[#050810]">
-          {/* Üst Yüzen Navigasyon (Giriş Yap, Demo İste ve Bilgi Al; yeni kayıtlar yönetici üzerinden açılır) */}
-          <header className="max-w-7xl w-full mx-auto px-4 pt-4">
-            <nav className="lg-glass lg-nav lg-refract bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
-              <div className="flex items-center gap-3">
-                <div className="lg-mark w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20 overflow-hidden">
-                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}
-                </div>
-                <div>
-                  <div className="font-extrabold text-sm tracking-wide text-white">{PRODUCT_BRAND.name}</div>
-                  <div className="text-[11px] text-slate-400">{PRODUCT_BRAND.tagline}</div>
-                </div>
-              </div>
-
-              <div className="hidden lg:flex items-center gap-6 text-xs font-medium text-slate-300">
-                <a href="#sistem-vitrini" className="hover:text-amber-400 transition">
-                  Sistem Vitrini
-                </a>
-                <a href="#kolayliklar" className="hover:text-amber-400 transition">
-                  Sağladığımız Kolaylıklar
-                </a>
-                <a href="#nasil-calisir" className="hover:text-amber-400 transition">
-                  Nasıl Çalışır?
-                </a>
-                <a href="#paketler" className="hover:text-amber-400 transition">
-                  Üyelik Paketleri
-                </a>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openLoginModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white transition"
-                >
-                  <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  Giriş Yap
-                </button>
-                <a
-                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için demo talep etmek istiyorum.`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-amber-500/20"
-                >
-                  Demo İste
-                </a>
-                <a
-                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon programı hakkında detaylı bilgi almak istiyorum.`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-sky-500/20"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  Bilgi Al
-                </a>
-              </div>
-            </nav>
-          </header>
-
-          {/* Split Hero: Pazarlama Mesajı + Canlı Cam Balkon Sistem Vitrini */}
-          <section
-            id="sistem-vitrini"
-            className="max-w-7xl w-full mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center"
-          >
-            {/* Sol Sütun */}
-            <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-bold tracking-wider uppercase">
-                <Sparkles className="w-3.5 h-3.5" />
-                CAM BALKON ATÖLYE &amp; BAYİ YÖNETİM YAZILIMI
-              </div>
-
-              <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.15]">
-                {activeShowcase.heroTitle.split(" ").slice(0, -2).join(" ")}{" "}
-                <span className="text-amber-400">
-                  {activeShowcase.heroTitle.split(" ").slice(-2).join(" ")}
-                </span>
-              </h1>
-
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
-                {activeShowcase.heroDescription}
-              </p>
-
-              <div className="flex flex-wrap gap-2.5">
-                {(activeShowcase?.badges || []).map((badge, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/30 text-amber-200 text-xs font-semibold"
-                  >
-                    <Check className="w-3.5 h-3.5 text-amber-400" />
-                    {badge}
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <a
-                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için ücretsiz demo talep etmek istiyorum.`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 transition"
-                >
-                  Ücretsiz Demo İste
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-                <button
-                  type="button"
-                  onClick={openLoginModal}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-sm transition"
-                >
-                  <Lock className="w-4 h-4 text-amber-400" />
-                  Üye Girişi Yap
-                </button>
-              </div>
-            </div>
-
-            {/* Sağ Sütun: CANLI CAM BALKON SİSTEM VİTRİNİ */}
+        <Landing onLogin={openLoginModal} logoUrl={adminBrandSettings.logoUrl} showcase={(
             <div className="lg:col-span-6">
               <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
@@ -3195,8 +3101,7 @@ export default function App() {
                             : "bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700"
                         }`}
                       >
-                        <div className="text-[11px] font-bold truncate">{sys.tabTitle}</div>
-                        <div className="text-[9.5px] text-slate-400 truncate">{sys.seriesName}</div>
+                        <div className="text-[11px] font-bold truncate">{sys.tabTitle.replace(/\S+™\s*/g, "")}</div>
                       </button>
                     );
                   })}
@@ -3218,7 +3123,7 @@ export default function App() {
                 <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-400">
-                      Aktif Seri: <strong className="text-white">{activeShowcase.seriesName}</strong>
+                      Aktif Sistem: <strong className="text-white">{activeShowcase.tabTitle.replace(/\S+™\s*/g, "")}</strong>
                     </span>
                     <div className="flex items-center gap-3">
                       <span className="font-bold text-amber-400">
@@ -3255,204 +3160,7 @@ export default function App() {
                 </div>
               </div>
             </div>
-          </section>
-
-          {/* BÖLÜM 2: CAM BALKON FİRMALARINA SAĞLADIĞIMIZ 6 BÜYÜK KOLAYLIK */}
-          <section id="kolayliklar" className="max-w-7xl w-full mx-auto px-4 py-10 space-y-6">
-            <div className="text-center max-w-2xl mx-auto space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                NEDEN MARH-LAB YAZILIM?
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-                Cam Balkon Ustaları ve Bayileri İçin Tasarlanan Kolaylıklar
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400">
-                Kağıt-kalem hesaplarına, yanlış metrajlara ve dağınık teklif dosyalarına son verin.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                {
-                  icon: <Zap className="w-5 h-5 text-amber-400" />,
-                  title: "30 Saniyede Hızlı Teklif & PDF",
-                  desc: "Şantiyede ölçü alırken cep telefonundan veya bilgisayardan ölçüleri girin; anında firmanıza özel logolu PDF teklifinizi oluşturun.",
-                },
-                {
-                  icon: <Compass className="w-5 h-5 text-sky-400" />,
-                  title: "Otomatik ISO 128 & TS EN 12519 CAD Çizimi",
-                  desc: "Katlanır kanat yönleri, giyotin sabit/hareketli cam bölmeleri ve sürme ray kademeleri girdiğiniz ölçülere göre otomatik çizilir.",
-                },
-                {
-                  icon: <Calculator className="w-5 h-5 text-emerald-400" />,
-                  title: "Sıfır Hata Maliyet & Kâr Marjı Hesabı",
-                  desc: "Alüminyum kg fiyatı, 8mm/10mm/ısıcam farkları, profil rengi ve iskonto oranlarını otomatik hesaplayarak zarar etmenizi önler.",
-                },
-                {
-                  icon: <Layers className="w-5 h-5 text-amber-400" />,
-                  title: "Çoklu Balkon & Müteahhit Sepeti",
-                  desc: "Tek teklif formuna salon balkonu, mutfak balkonu veya 30 dairelik toplu proje kalemlerini tek sepette ekleyip sunun.",
-                },
-                {
-                  icon: <Smartphone className="w-5 h-5 text-sky-400" />,
-                  title: "Tek Tıkla WhatsApp Müşteri Onayı",
-                  desc: "Hazırladığınız teklifi WhatsApp üzerinden müşteriye gönderin; onaylanan işleri üretim ve montaj aşamalarıyla takip edin.",
-                },
-                {
-                  icon: <ShieldCheck className="w-5 h-5 text-emerald-400" />,
-                  title: "Bulut Müşteri & Şantiye Arşivi",
-                  desc: "Tüm müşterileriniz ve şantiye adresleriniz A'dan Z'ye güvenle saklanır; aynı müşteriye saniyeler içinde yeni şantiye teklifi açarsınız.",
-                },
-              ].map((card, i) => (
-                <div
-                  key={i}
-                  className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-5 space-y-2.5 transition"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center">
-                    {card.icon}
-                  </div>
-                  <h3 className="text-base font-bold text-white">{card.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{card.desc}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* BÖLÜM 3: NASIL ÇALIŞIR? */}
-          <section id="nasil-calisir" className="max-w-7xl w-full mx-auto px-4 py-8">
-            <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-3 gap-6">
-              {[
-                {
-                  step: "01",
-                  title: "Ölçü & Cam Balkon Serisini Girin",
-                  desc: "Katlanır, Giyotin, Sürme veya Xena Isıcamlı seriyi seçip genişlik, yükseklik ve cam adedini yazın.",
-                },
-                {
-                  step: "02",
-                  title: "Otomatik CAD Çizim & Fiyat Hesaplansın",
-                  desc: "Sistem m² alanını, kâr marjınızı ve ISO 128 teknik çizimini anında oluşturur.",
-                },
-                {
-                  step: "03",
-                  title: "Tek Sayfa A4 PDF & WhatsApp İle Gönderin",
-                  desc: "Firmanızın logosu ve filigranıyla hazırlanan renkli teklif formunu tek tıkla müşteriye iletin.",
-                },
-              ].map((s, idx) => (
-                <div key={idx} className="space-y-2">
-                  <span className="inline-block text-xs font-black px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                    ADIM {s.step}
-                  </span>
-                  <h3 className="text-base font-bold text-white">{s.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{s.desc}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* BÖLÜM 4: ÜYELİK PAKETLERİ */}
-          <section id="paketler" className="max-w-7xl w-full mx-auto px-4 py-10 space-y-6">
-            <div className="text-center max-w-2xl mx-auto space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                ŞEFFAF SAAS ÜYELİK MODELİ
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-                İşletmenizin Ölçeğine Uygun Bulut Paketi Seçin
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {[
-                {
-                  name: "Atölye Başlangıç",
-                  badge: "Bireysel Ustalar İçin",
-                  features: [
-                    "Sınırsız Teklif & Dikey A4 PDF Çıktısı",
-                    "Katlanır, Giyotin, Sürme & Isıcamlı Hesap",
-                    "Otomatik ISO 128 Teknik Çizim",
-                    "WhatsApp Teklif Özeti Paylaşımı",
-                  ],
-                  highlight: false,
-                },
-                {
-                  name: "Profesyonel Bayi",
-                  badge: "En Çok Tercih Edilen",
-                  features: [
-                    "Özel Firma Logosu & Arka Plan Filigranı",
-                    "Çoklu Cephe / Müteahhit Sepet Modülü",
-                    "Provizyon, Onay & Üretim Aşaması Takibi",
-                    "A-Z Müşteri & Çoklu Şantiye Rehberi",
-                  ],
-                  highlight: true,
-                },
-                {
-                  name: "Kurumsal Fabrika",
-                  badge: "Çoklu Şube & Ekip",
-                  features: [
-                    "Çoklu Satış Temsilcisi Yetkilendirme",
-                    "Özel Seri & Alüminyum Kg Maliyet Tanımlama",
-                    "7/24 Öncelikli Teknik Destek & Kurulum",
-                    "Bulut Yedekleme & Özel Antet Tasarımı",
-                  ],
-                  highlight: false,
-                },
-              ].map((pkg, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-3xl p-6 flex flex-col justify-between space-y-5 border ${
-                    pkg.highlight
-                      ? "bg-slate-900 border-amber-400 shadow-2xl shadow-amber-500/10"
-                      : "bg-slate-900/70 border-slate-800"
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <span
-                      className={`inline-block px-3 py-1 rounded-full text-[10px] font-bold uppercase ${
-                        pkg.highlight
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-slate-800 text-slate-300"
-                      }`}
-                    >
-                      {pkg.badge}
-                    </span>
-                    <h3 className="text-xl font-extrabold text-white">{pkg.name}</h3>
-                    <ul className="space-y-2 pt-2">
-                      {(Array.isArray(pkg?.features) ? pkg.features : []).map((feat, fIdx) => (
-                        <li key={fIdx} className="flex items-center gap-2 text-xs text-slate-300">
-                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="flex gap-2 pt-2">
-                    <a
-                      href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} ${pkg.name} paketi için demo ve bilgi almak istiyorum.`)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={`flex-1 text-center py-2.5 rounded-xl text-xs font-extrabold transition ${
-                        pkg.highlight
-                          ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
-                          : "bg-slate-800 hover:bg-slate-700 text-white"
-                      }`}
-                    >
-                      Demo İste / Bilgi Al
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <footer className="border-t border-slate-900 bg-slate-950/80 py-4 px-4">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>MARH-LAB Yazılım Teknolojileri • Cam Balkon &amp; Doğrama Bulut Çözümleri</span>
-              <span className="font-semibold text-slate-300">
-                MARH-LAB ile hazırlanmıştır
-              </span>
-            </div>
-          </footer>
-        </div>
+        )} />
       )}
 
       {/* ==================================================================== */}
@@ -3557,7 +3265,8 @@ export default function App() {
                 </div>
                 <button type="button" className="member-mobile-sync-trigger" onClick={syncLocalDataToCloud} disabled={syncBusy} title={syncMessage || "Bulutla senkronize et"} aria-label={syncBusy ? "Senkronizasyon sürüyor" : "Senkronize Et"}>
                   <DatabaseBackup className="w-4 h-4" />
-                  <span>{syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : "Senkronize Et"}</span>
+                  <span className="lg-sync-label">{syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : "Eşitle"}</span>
+                  <span className={"lg-sync-dot is-" + (syncBusy ? "syncing" : syncState)} aria-hidden="true" />
                 </button>
                 <button type="button" className="member-mobile-menu-trigger" onClick={() => navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label="Modül menüsünü aç">
                   <Menu className="w-5 h-5" />
@@ -3569,20 +3278,32 @@ export default function App() {
             <nav className="lg-tabbar lg-glass lg-refract no-print" aria-label="Alt sekme çubuğu">
               {[
                 { tab: "home", label: "Modüller", icon: Layers },
-                { tab: "studio", label: "Teklif", icon: Compass },
+                { tab: "pending", label: "Teklifler", icon: FileText, count: pendingQuotes.length },
+                { tab: "new", label: "Yeni Teklif", icon: Plus },
                 { tab: "archive", label: "Müşteriler", icon: Users },
                 { tab: "accounting", label: "Muhasebe", icon: WalletCards },
-                { tab: "settings", label: "Ayarlar", icon: Settings },
-              ].map(({ tab, label, icon: TabIcon }) => {
-                const active = tab === "studio" ? isQuoteSection : memberTab === tab;
+              ].map(({ tab, label, icon: TabIcon, count }) => {
+                if (tab === "new") return (
+                  <button key={tab} type="button" className="lg-tab-fab" aria-label="Yeni teklif oluştur" onClick={() => resetForNewQuote()}>
+                    <span className="lg-tab-fab-orb"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
+                  </button>
+                );
+                const active = tab === "pending" ? isQuoteSection : memberTab === tab;
                 return (
-                  <button key={tab} type="button" className={`lg-tab ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
-                    <TabIcon className="w-5 h-5" aria-hidden="true" />
+                  <button key={tab} type="button" className={"lg-tab" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
+                    <span className="lg-tab-ic"><TabIcon className="w-5 h-5" aria-hidden="true" />{typeof count === "number" && count > 0 && <b className="lg-tab-badge">{count}</b>}</span>
                     <span>{label}</span>
                   </button>
                 );
               })}
             </nav>
+
+            {/* Masaüstü/tablet: ana ekranlarda yüzen "Yeni Teklif" cam düğmesi */}
+            {["home", "archive", "accounting", "pending", "approved"].includes(memberTab) && (
+              <button type="button" className="lg-fab no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
+                <Plus className="w-5 h-5" aria-hidden="true" /> <span>Yeni Teklif</span>
+              </button>
+            )}
 
             <div className={`member-mobile-dock ${mobileMemberMenuOpen ? "is-open" : ""}`}>
               <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
@@ -3627,6 +3348,44 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                <section className="lg-glance rounded-2xl bg-slate-900/90" aria-label="Bugün ve bu ay özeti">
+                  <div className="lg-glance-head">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-400">Bugün / Bu ay</div>
+                      <h2 className="text-lg font-black text-white">Bir bakışta</h2>
+                    </div>
+                    <span className="lg-glance-date">{new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}</span>
+                  </div>
+                  {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
+                    <div className="lg-glance-stats" aria-busy="true" aria-label="Veriler yükleniyor">
+                      {[0, 1, 2, 3].map((i) => <div key={i} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
+                    </div>
+                  ) : (
+                    <div className="lg-glance-stats">
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bekleyen teklif</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Bu ay tahsilat</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Açık alacak</span><b>{formatMoney(overallReceivables)}</b><em>{approvedQuotes.length} aktif iş</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bu ay teklif</span><b>{homeGlance.monthQuoteCount}</b><em>Bugün {homeGlance.todayQuoteCount}</em></button>
+                    </div>
+                  )}
+                  <div className="lg-activity">
+                    <h3>Son hareketler</h3>
+                    {homeGlance.recent.length === 0 ? (
+                      <EmptyState icon={Clock} title="Henüz hareket yok" text="İlk teklifinizi hazırladığınızda teklifler ve tahsilatlar burada sırayla görünür." actionLabel="İlk Teklifi Oluştur" onAction={() => resetForNewQuote()} compact />
+                    ) : (
+                      <ul>
+                        {homeGlance.recent.map((item) => (
+                          <li key={item.id} className={"lg-activity-item is-" + item.kind}>
+                            <span className="lg-activity-ic" aria-hidden="true">{item.kind === "income" ? <WalletCards className="w-4 h-4" /> : item.kind === "expense" ? <ArrowLeft className="w-4 h-4 rotate-[-45deg]" /> : item.kind === "quote-approved" ? <CheckCircle2 className="w-4 h-4" /> : <FileText className="w-4 h-4" />}</span>
+                            <span className="lg-activity-main"><strong>{item.title}</strong><small>{item.detail} • {relativeDayLabel(item.date)}</small></span>
+                            <span className="lg-activity-amt">{item.kind === "expense" ? "−" : item.kind === "income" ? "+" : ""}{formatMoney(item.amount)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {[
@@ -4360,9 +4119,7 @@ export default function App() {
                 </div>
 
                 {pendingQuotes.length === 0 ? (
-                  <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-400">
-                    Provizyonda bekleyen teklif bulunmuyor.
-                  </div>
+                  <EmptyState icon={Clock} title="Bekleyen teklif yok" text="Hazırlayıp henüz onaylanmamış teklifleriniz burada durur. Sahadaysanız ilk teklifi şimdi oluşturun." actionLabel="Yeni Teklif Oluştur" onAction={() => resetForNewQuote()} />
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {pendingQuotes.map((q) => {
@@ -4479,9 +4236,7 @@ export default function App() {
                 </div>
 
                 {approvedQuotes.length === 0 ? (
-                  <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-400">
-                    Henüz onaylanmış teklif kaydı yok.
-                  </div>
+                  <EmptyState icon={CheckCircle2} title="Henüz onaylanan iş yok" text="Müşteriniz onay verdiğinde işi buradan üretim, montaj ve tahsilata kadar takip edersiniz." actionLabel="Bekleyen Tekliflere Git" onAction={() => requestMemberNavigation("pending")} />
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {approvedQuotes.filter((q) => (approvedStage === "Tümü" || (q.productionStage || "Üretimde") === approvedStage) && `${q.orderCode} ${q.customerName}`.toLocaleLowerCase("tr").includes(approvedSearch.toLocaleLowerCase("tr"))).map((q) => {
