@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENT_PRESETS, accessibleFill, DARK_SURFACE, LIGHT_SURFACE, brandCssVars, contrastRatio, ensureContrast, mixHex, firmInitials, normalizeHexColor, readableTextOn, resolveFirmAccent, salesWhatsAppUrl } from "../brand";
+import { DARK_UNDER, LIGHT_UNDER, glassTint, ACCENT_PRESETS, accessibleFill, DARK_SURFACE, LIGHT_SURFACE, brandCssVars, contrastRatio, ensureContrast, mixHex, firmInitials, normalizeHexColor, readableTextOn, resolveFirmAccent, salesWhatsAppUrl } from "../brand";
 
 describe("brand helpers", () => {
   it("normalizes hex colors", () => {
@@ -46,6 +46,16 @@ describe("brand helpers", () => {
     }
     expect(mixHex("#000000", "#ffffff", 0.5)).toBe("#808080");
     expect(ensureContrast("#ffffff", "#ffffff")).not.toBe("#ffffff");
+  });
+
+  it("keeps tinted-glass button text at AA on dark and light glass", () => {
+    for (const color of ["#0a84ff", "#f59e0b", "#8b5cf6", "#10b981", "#f97316", "#123456", "#f5e50b", "#ffffff"]) {
+      for (const under of [DARK_UNDER, LIGHT_UNDER]) {
+        const tint = glassTint(color, under);
+        expect(contrastRatio(tint.blended, tint.on)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(brandCssVars("#0a84ff")["--brand-glass-dark"]).toMatch(/^\d+ \d+ \d+$/);
   });
 
   it("builds firm initials", () => {

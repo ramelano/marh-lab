@@ -103,6 +103,33 @@ export function accessibleFill(color: string, target = 4.5) {
   return away;
 }
 
+export const GLASS_TINT_ALPHA = 0.8;
+export const DARK_UNDER = "#0b1022";
+export const LIGHT_UNDER = "#e8eef8";
+
+/**
+ * Tinted-glass primary buttons: the accent is drawn at GLASS_TINT_ALPHA over the glass.
+ * Returns the fill (nudged when needed) whose blended result still gives 4.5:1 text.
+ */
+export function glassTint(color: string, under: string, alpha = GLASS_TINT_ALPHA) {
+  const base = normalizeHexColor(color) || PRODUCT_BRAND.accent;
+  const blendOf = (fill: string) => mixHex(under, fill, alpha);
+  for (let step = 0; step <= 40; step++) {
+    for (const toward of ["#000000", "#ffffff"]) {
+      const fill = mixHex(base, toward, step / 40);
+      const blended = blendOf(fill);
+      const on = readableTextOn(blended);
+      if (contrastRatio(blended, on) >= 4.5) return { fill, on, blended };
+    }
+  }
+  return { fill: "#000000", on: ON_DARK_TEXT, blended: blendOf("#000000") };
+}
+
+function rgbTriple(hex: string) {
+  const c = normalizeHexColor(hex) || "#000000";
+  return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(" ");
+}
+
 /** Reference backgrounds the glass surfaces resolve to (used for accent text contrast). */
 export const DARK_SURFACE = "#161c2b";
 export const LIGHT_SURFACE = "#f4f6fa";
@@ -110,11 +137,18 @@ export const LIGHT_SURFACE = "#f4f6fa";
 /** CSS custom properties for the liquid glass theme layer. */
 export function brandCssVars(accent: string) {
   const color = accessibleFill(normalizeHexColor(accent) || PRODUCT_BRAND.accent);
+  const darkTint = glassTint(color, DARK_UNDER);
+  const lightTint = glassTint(color, LIGHT_UNDER);
   return {
     "--brand": color,
     "--brand-on": readableTextOn(color),
     "--brand-text-dark": ensureContrast(color, DARK_SURFACE),
     "--brand-text-light": ensureContrast(color, LIGHT_SURFACE),
+    "--brand-rgb": rgbTriple(color),
+    "--brand-glass-dark": rgbTriple(darkTint.fill),
+    "--brand-glass-on-dark": darkTint.on,
+    "--brand-glass-light": rgbTriple(lightTint.fill),
+    "--brand-glass-on-light": lightTint.on,
   } as Record<string, string>;
 }
 

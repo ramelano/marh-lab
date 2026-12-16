@@ -2997,7 +2997,7 @@ export default function App() {
 
       {/* BİLDİRİM TOAST */}
       {toastMsg && (
-        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 lg-glass lg-toast bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 lg-glass lg-toast lg-refract bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -3006,7 +3006,7 @@ export default function App() {
       {/* ÖZEL ONAY MODALI */}
       {confirmDialog && (
         <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="lg-glass lg-sheet bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+          <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
                 <AlertTriangle className="w-5 h-5" />
@@ -3046,9 +3046,9 @@ export default function App() {
       {/* ==================================================================== */}
       {viewMode === "landing" && (
         <div className="no-print flex-1 flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-amber-950/20 via-[#070b14] to-[#050810]">
-          {/* Üst Yüzen Navigasyon (Sadece Giriş Yap, Kayıt Ol ve Bilgi Al) */}
+          {/* Üst Yüzen Navigasyon (Giriş Yap, Demo İste ve Bilgi Al; yeni kayıtlar yönetici üzerinden açılır) */}
           <header className="max-w-7xl w-full mx-auto px-4 pt-4">
-            <nav className="lg-glass lg-nav bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+            <nav className="lg-glass lg-nav lg-refract bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
               <div className="flex items-center gap-3">
                 <div className="lg-mark w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20 overflow-hidden">
                   {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}
@@ -3084,18 +3084,18 @@ export default function App() {
                   Giriş Yap
                 </button>
                 <a
-                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
+                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için demo talep etmek istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-amber-500/20"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-amber-500/20"
                 >
-                  Kayıt Ol
+                  Demo İste
                 </a>
                 <a
                   href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon programı hakkında detaylı bilgi almak istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-sky-500/20"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-sky-500/20"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   Bilgi Al
@@ -3141,12 +3141,12 @@ export default function App() {
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <a
-                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
+                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için ücretsiz demo talep etmek istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 transition"
                 >
-                  Hemen Kayıt Ol &amp; Kullanmaya Başla
+                  Ücretsiz Demo İste
                   <ArrowRight className="w-4 h-4" />
                 </a>
                 <button
@@ -3427,7 +3427,7 @@ export default function App() {
 
                   <div className="flex gap-2 pt-2">
                     <a
-                      href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} ${pkg.name} paketi için kayıt ve bilgi almak istiyorum.`)}
+                      href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} ${pkg.name} paketi için demo ve bilgi almak istiyorum.`)}
                       target="_blank"
                       rel="noreferrer"
                       className={`flex-1 text-center py-2.5 rounded-xl text-xs font-extrabold transition ${
@@ -3436,7 +3436,7 @@ export default function App() {
                           : "bg-slate-800 hover:bg-slate-700 text-white"
                       }`}
                     >
-                      Kayıt Ol / Bilgi Al
+                      Demo İste / Bilgi Al
                     </a>
                   </div>
                 </div>
@@ -3463,7 +3463,7 @@ export default function App() {
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
-              <div className="member-header-card lg-glass lg-nav bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+              <div className="member-header-card lg-glass lg-nav lg-refract bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
                 <div className="member-brand flex items-center gap-3 min-w-0">
                   <div className="lg-mark w-11 h-11 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center overflow-hidden shadow-md shrink-0">
                     {firmSettings.logoUrl ? (
@@ -3564,6 +3564,25 @@ export default function App() {
                 </button>
               </div>
             </header>
+
+            {/* iOS tarzı yüzen alt sekme çubuğu (yalnız telefon genişliğinde görünür) */}
+            <nav className="lg-tabbar lg-glass lg-refract no-print" aria-label="Alt sekme çubuğu">
+              {[
+                { tab: "home", label: "Modüller", icon: Layers },
+                { tab: "studio", label: "Teklif", icon: Compass },
+                { tab: "archive", label: "Müşteriler", icon: Users },
+                { tab: "accounting", label: "Muhasebe", icon: WalletCards },
+                { tab: "settings", label: "Ayarlar", icon: Settings },
+              ].map(({ tab, label, icon: TabIcon }) => {
+                const active = tab === "studio" ? isQuoteSection : memberTab === tab;
+                return (
+                  <button key={tab} type="button" className={`lg-tab ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
+                    <TabIcon className="w-5 h-5" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
             <div className={`member-mobile-dock ${mobileMemberMenuOpen ? "is-open" : ""}`}>
               <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
@@ -5058,7 +5077,7 @@ export default function App() {
       {/* ==================================================================== */}
       {showLoginModal && (
         <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="lg-glass lg-sheet bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+          <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="lg-mark w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-xs overflow-hidden">
@@ -5123,12 +5142,12 @@ export default function App() {
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
               <button type="button" onClick={closeOverlay} className="text-slate-400 hover:text-white hover:underline">Tanıtım sayfası</button>
               <a
-                href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
+                href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için demo talep etmek istiyorum.`)}
                 target="_blank"
                 rel="noreferrer"
                 className="text-amber-400 hover:underline font-bold"
               >
-                Hemen Kayıt Olun →
+                Demo İste →
               </a>
             </div>
           </div>
