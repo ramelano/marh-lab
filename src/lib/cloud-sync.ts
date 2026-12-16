@@ -1,12 +1,13 @@
 import { supabase } from "./supabase";
 import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
 import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
-import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, recordFailure } from "./sync-utils";
+import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isAuthRejection, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, queuedRowsFor, recordFailure } from "./sync-utils";
 
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
 const FAILED_QUEUE_KEY = "marhlab.supabase.failed.v1";
 const QUEUE_STATUS_EVENT = "marhlab:queue-status";
 const STATUS_EVENT = "marhlab:supabase-status";
+const AUTH_REQUIRED_EVENT = "marhlab:auth-required";
 const ADMIN_AUDIT_SESSION_KEY = "marhlab.audit.session";
 const ADMIN_AUDIT_SESSION_EVENT = "marhlab:admin-audit-session";
 const ADMIN_AUDIT_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -68,6 +69,27 @@ function writeJobs(key: string, jobs: QueueJob[]) {
 }
 function writeQueue(queue: QueueJob[]) { writeJobs(QUEUE_KEY, queue); emitQueueStatus(); }
 function writeFailedQueue(queue: QueueJob[]) { writeJobs(FAILED_QUEUE_KEY, queue); emitQueueStatus(); }
+
+/** Rows of a table still waiting in the pending or failed queue for this tenant. */
+export function readQueuedRows(table: string, tenantId: string) {
+  return queuedRowsFor([...readFailedQueue(), ...readQueue()], table, tenantId);
+}
+
+/**
+ * A firm data request was refused as unauthenticated (401/403/42501/JWT). The app
+ * listens for this and, when there is no valid Supabase session, shows the login
+ * screen. Local data and the queue are kept.
+ */
+export function reportCloudAuthFailure(error: unknown, job?: Pick<QueueJob, "operation">) {
+  if (job?.operation === "audit" || !isAuthRejection(error)) return false;
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
+  return true;
+}
+export function subscribeToAuthRequired(handler: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(AUTH_REQUIRED_EVENT, handler);
+  return () => window.removeEventListener(AUTH_REQUIRED_EVENT, handler);
+}
 
 export type CloudQueueStatus = { pending: number; failing: number; failed: number; lastError: string | null };
 /** Counts user data jobs only; admin audit events are delivered best-effort and not shown. */
@@ -243,6 +265,7 @@ export async function queueUpsert(table: string, rows: Record<string, unknown>[]
     if (announce) publishSyncStatus("synced");
     return true;
   } catch (error) {
+    if (!options.bestEffort) reportCloudAuthFailure(error, job);
     const result = recordFailure(job, error);
     if (result.drop) console.warn("MARH-LAB: isteğe bağlı bulut kaydı atlandı", { table, error: result.job.lastError });
     else enqueue(result.job);
@@ -260,6 +283,7 @@ export async function queueDelete(table: string, id: string, announce = true): P
   }
   try { await perform(job); if (announce) publishSyncStatus("synced"); return true; }
   catch (error) {
+    reportCloudAuthFailure(error, job);
     enqueue(recordFailure(job, error).job);
     if (announce) publishSyncStatus("queued", readableCloudError(error, "Silme işlemi kuyruğa alındı."));
     return false;
@@ -294,6 +318,7 @@ export async function flushCloudQueue(options: { force?: boolean } = {}): Promis
       if (!options.force && !isDue(job, now)) continue;
       try { await perform(job); done.add(job.id); }
       catch (error) {
+        if (!job.bestEffort) reportCloudAuthFailure(error, job);
         const result = recordFailure(job, error);
         if (result.drop) {
           console.warn("MARH-LAB: isteğe bağlı bulut kaydı kalıcı hata nedeniyle kuyruktan çıkarıldı", { table: job.table, error: result.job.lastError });

@@ -6,7 +6,9 @@ import "./admin-shadcn.css";
 import { buildBackup, parseBackup, mergeFinanceRestore } from "./lib/backup";
 import { friendlyErrorMessage } from "./lib/friendly-error";
 import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
-import { AUTH_MODE, clearAppSession, currentAuthUsername, readAppSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
+import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
+import { overlayQueuedRecords } from "./lib/sync-plan";
+import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -41,6 +43,9 @@ import {
   fetchTenantSnapshotAsAdmin,
   rememberSyncedTenantRows,
   hasAdminAuditSession,
+  readQueuedRows,
+  reportCloudAuthFailure,
+  subscribeToAuthRequired,
 } from "./lib/cloud-sync";
 import {
   Plus,
@@ -2088,8 +2093,10 @@ export default function App() {
         deletedQuotes.forEach((entry) => trashByCode.set(entry.data.orderCode, entry));
         const loadedSettings = normalizeSettings(settingsFromCloud(snapshot.settings, firmSettings), firmSettings);
         setFirmSettings(loadedSettings);
-        const reconciledCustomers = [...customersByName.values()];
-        const reconciledQuotes = [...quotesByCode.values()];
+        // Changes still waiting in the offline queue are not in the cloud yet: keep the
+        // local version of those rows instead of letting the cloud copy replace them.
+        const reconciledCustomers = readOnlySupport ? [...customersByName.values()] : overlayQueuedRecords([...customersByName.values()], readStoredArray(prefix + "customers", [], normalizeCustomer), readQueuedRows("customers", tenant.id), { recordKey: (item: any) => item.name, rowKey: "name", fromRow: (row) => normalizeCustomer(customerFromCloud(row)) });
+        const reconciledQuotes = readOnlySupport ? [...quotesByCode.values()] : overlayQueuedRecords([...quotesByCode.values()], readStoredArray(prefix + "quotes", [], normalizeQuote), readQueuedRows("quotes", tenant.id), { recordKey: (item: any) => item.orderCode, rowKey: "order_code", fromRow: (row) => normalizeQuote(quoteFromCloud(row)), prependNew: true });
         const reconciledTrash = [...trashByCode.values()];
         setCustomers(reconciledCustomers);
         setQuotes(reconciledQuotes);
@@ -2142,6 +2149,7 @@ export default function App() {
         setSyncBusy(false);
         publishSyncStatus("synced", "Bu firmanın ayar, müşteri ve teklifleri bulutla eşitlendi.");
       } catch (error) {
+        if (!cancelled && !supportReadOnlyRef.current) reportCloudAuthFailure(error);
         if (!cancelled) { reportAppDataIssue("Bulut firma verileri", error); setTenantCloudReady(true); setSyncBusy(false); publishSyncStatus("error", readableError(error, "Bulut verileri yüklenemedi; yerel kayıtlar kullanılmaya devam ediyor.")); }
       }
     })();
@@ -2360,12 +2368,70 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Member page without a usable Supabase Auth session: back to the login screen.
+  // Local records and the offline queue stay on the device and are sent after login.
+  const requireRelogin = () => {
+    const session = readAppSession();
+    clearAppSession();
+    if (session?.username) setLoginUser(session.username);
+    setLoginPass("");
+    setLoginError(SESSION_RENEW_MESSAGE);
+    navigateRoute({ viewMode: "landing", adminDrawer: false, overlay: "login" });
+  };
+
   // Route gate: member pages need a signed-in firm, admin pages an admin session.
   useEffect(() => {
-    if (routeAllowed(viewMode, { tenantSession: readAppSession(), adminSession: hasAdminAuditSession(), supportSession: Boolean(adminSupportFirm) })) return;
-    navigateRoute({ viewMode: "landing", adminDrawer: false, overlay: "login" });
+    if (!routeAllowed(viewMode, { tenantSession: readAppSession(), adminSession: hasAdminAuditSession(), supportSession: Boolean(adminSupportFirm) })) {
+      navigateRoute({ viewMode: "landing", adminDrawer: false, overlay: "login" });
+      return;
+    }
+    // Strict mode: the marker alone is not enough; the Supabase session must exist and
+    // belong to the same firm. Offline ("unknown") never logs anyone out.
+    if (viewMode !== "member" || AUTH_MODE !== "strict" || adminSupportFirm || !supabase) return;
+    let cancelled = false;
+    void readAuthSession().then((auth) => {
+      if (cancelled || authSessionMatches(readAppSession(), auth)) return;
+      if (auth.status === "present") void signOutTenant();
+      requireRelogin();
+    });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, adminSupportFirm]);
+
+  // A firm read/write was refused as unauthenticated (401/403/42501): if the device has
+  // no valid Supabase session for this firm, ask for the password again (any mode).
+  useEffect(() => {
+    if (viewMode !== "member" || adminSupportFirm || !supabase) return;
+    let checking = false;
+    const stop = subscribeToAuthRequired(() => {
+      if (checking) return;
+      checking = true;
+      void readAuthSession().then(async (auth) => {
+        if (auth.status === "unknown" || authSessionMatches(readAppSession(), auth)) return;
+        if (auth.status === "present") await signOutTenant();
+        requireRelogin();
+      }).finally(() => { checking = false; });
+    });
+    return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, adminSupportFirm]);
+
+  // New build live (version.json): reload right away when nobody is working in the
+  // member pages, otherwise when the tab is next opened again (or via the banner).
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const pendingBuildRef = useRef("");
+  const [newBuildReady, setNewBuildReady] = useState(false);
+  useEffect(() => {
+    const stop = startVersionWatch((build) => {
+      if (document.visibilityState === "hidden" || viewModeRef.current !== "member") { reloadForBuild(build); return; }
+      pendingBuildRef.current = build;
+      setNewBuildReady(true);
+    });
+    const onVisible = () => { if (document.visibilityState === "visible" && pendingBuildRef.current) reloadForBuild(pendingBuildRef.current); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stop(); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -2439,6 +2505,8 @@ export default function App() {
       setFinanceCloudEnabled(false);
       setLoginError("");
       navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
+      // Changes that were refused while this device had no Supabase session: send them now.
+      if (via === "auth") void retryFailedCloudJobs().catch(() => undefined);
       void recordAdminAudit({ actor: normalized, action: "login", module: "authentication", tenant_id: firm.id || null, record_id: firm.id, details: `${firm.companyName} firma oturumu açıldı.` });
       const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings });
       setOnboardingForm({ companyName: onboarding.companyName || "", logoUrl: onboarding.logoUrl || "", ownerName: onboarding.ownerName || "", phone: onboarding.phone || "", email: onboarding.email || "", cityDistrict: onboarding.cityDistrict || firm.city || "", address: onboarding.address || "" });
@@ -2837,6 +2905,7 @@ export default function App() {
   return (
     <div className={`app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px" } as React.CSSProperties}>
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
+      {newBuildReady && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-sky-500/50 bg-sky-950/80 p-3 text-sky-100 shadow-xl" role="status"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs">Uygulamanın yeni sürümü yayında. Kayıtlarınız korunur; sekmeye geri döndüğünüzde sayfa otomatik yenilenir.</p><button type="button" onClick={() => reloadForBuild(pendingBuildRef.current)} className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Şimdi yenile</button></div></div>}
       {(viewMode === "member" || viewMode === "admin") && (queueStatus.failed > 0 || queueStatus.failing > 0) && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-rose-500/50 bg-rose-950/80 p-4 text-rose-100 shadow-xl" role="alert"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="font-bold">{queueStatus.failed + queueStatus.failing} değişiklik kaydedilemedi</div><p className="mt-1 text-xs text-rose-200/90">Kayıtlarınız bu cihazda güvende. Bağlantı gelince otomatik yeniden denenir; isterseniz şimdi tekrar deneyin.</p>{queueStatus.lastError && <details className="mt-1 text-xs text-rose-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 break-words font-mono">{queueStatus.lastError}</p></details>}</div><button type="button" disabled={queueRetrying} onClick={async () => { setQueueRetrying(true); try { const ok = await retryFailedCloudJobs(); showToast(ok ? "Bekleyen değişiklikler buluta kaydedildi." : "Bazı değişiklikler hâlâ kaydedilemedi; daha sonra yeniden denenecek."); } finally { setQueueRetrying(false); } }} className="rounded-lg bg-rose-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{queueRetrying ? "Deneniyor…" : "Tekrar dene"}</button></div></div>}
       {/* KESİN TEK SAYFA DİKEY A4 YAZDIRMA (@media print) STİL KİLİDİ */}
       <style>{`

@@ -69,3 +69,37 @@ export function indexCloudRows(rows: Array<Record<string, unknown>> | null | und
 export function stampUpdatedAt<T extends Record<string, unknown>>(rows: T[], nowIso: string, enabled = true) {
   return enabled ? rows.map((row) => ({ ...row, updated_at: nowIso })) : rows;
 }
+
+/**
+ * After a successful cloud load the cloud list replaces the local one. Changes that
+ * are still in the offline queue (not yet accepted by the cloud) must survive that:
+ * for every queued row the local record wins over the cloud copy, and a queued
+ * soft-delete hides the record. Matching is by cloud id, then by natural key.
+ */
+export function overlayQueuedRecords<T extends { id?: unknown }>(
+  remote: T[],
+  local: T[],
+  queued: Array<Record<string, unknown>>,
+  options: { recordKey: (record: T) => unknown; rowKey: string; fromRow: (row: Record<string, unknown>) => T; prependNew?: boolean },
+): T[] {
+  if (!queued.length) return remote;
+  let result = [...remote];
+  const added: T[] = [];
+  for (const row of queued) {
+    const id = String(row.id || "");
+    const key = lower(row[options.rowKey]);
+    const matches = (record: T) => (id && String(record.id || "") === id) || (key && lower(options.recordKey(record)) === key);
+    const localRecord = local.find((record) => id && String(record.id || "") === id) || local.find((record) => key && lower(options.recordKey(record)) === key);
+    const index = result.findIndex(matches);
+    result = result.filter((record, position) => position === index || !matches(record));
+    const position = result.findIndex(matches);
+    if (row.is_deleted === true) {
+      if (position >= 0) result.splice(position, 1);
+      continue;
+    }
+    const replacement = localRecord || options.fromRow(row);
+    if (position >= 0) result[position] = replacement;
+    else added.push(replacement);
+  }
+  return options.prependNew ? [...added, ...result] : [...result, ...added];
+}

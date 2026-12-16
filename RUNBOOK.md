@@ -131,6 +131,11 @@ Her adımdan sonra "Kontrol" maddesini doğrula. Sorun varsa sonraki adıma geç
 **Adım 7: strict moda geç (1–3 gün sonra)**
 - GitHub → Settings → Secrets and variables → Actions → Variables altında `VITE_AUTH_MODE=strict` tanımla ve deploy'u
   yeniden çalıştır. Bu adım eski giriş yolunu tamamen kapatır.
+- 16 Ara 2026 güncellemesi: strict modda rota koruması gerçek bir Supabase oturumu ister (oturum yoksa ya da başka
+  firmaya aitse cihaz giriş ekranına döner, yerel kayıtlar ve kuyruk korunur). Bulut isteği 401/403/42501 ile
+  reddedilir ve geçerli oturum yoksa "Oturumunuz yenilenmeli, lütfen tekrar giriş yapın." gösterilir. Her deploy
+  `version.json` yazar; açık sekmeler yeni sürümü birkaç dakika içinde fark edip yenilenir. Bu yüzden strict, Phase 2'den
+  **önce** açılabilir; KON-DES'e elle çıkış yaptırmak gerekmez.
 
 **Adım 8: Phase 3 (1 hafta sonra)**
 - `20261216090200_phase3_retire_plaintext_password.sql` dosyasını çalıştır. Önce dosyadaki yedek notunu oku.
