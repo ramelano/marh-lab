@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
 import "./shadcn-theme.css";
+import "./liquid-glass.css";
 
 type ErrorBoundaryState = {
   error: Error | null;

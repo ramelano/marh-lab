@@ -8,6 +8,7 @@ import { friendlyErrorMessage } from "./lib/friendly-error";
 import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
 import { overlayQueuedRecords } from "./lib/sync-plan";
+import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmInitials, normalizeHexColor, resolveFirmAccent, salesWhatsAppUrl } from "./lib/brand";
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import {
   customerFromCloud,
@@ -136,28 +137,34 @@ function serializeMarhLabRoute(route: MarhLabRoute) {
 // 1. KURUMSAL SABİTLER, CAM BALKON SİSTEM VİTRİNİ & MÜHENDİSLİK KATALOĞU
 // ============================================================================
 
+// White-label defaults: no firm-specific name, contact or watermark is baked in. A signed-in
+// firm's own values come from its tenant row, tenant_settings and local settings.
+// NOTE: "username" is only the legacy localStorage key prefix used before multi-tenant login;
+// it is kept unchanged so devices of the original firm keep their exact restore path.
 const DEFAULT_FIRM_SETTINGS = {
   username: "kondes_metal",
-  companyName: "KON-DES METAL",
+  companyName: "",
   tagline: "Profesyonel Katlanır, Giyotin, Sürme ve Isıcamlı Cam Balkon Sistemleri",
   // Yetkili adı ve telefon firma kaydından / ayarlardan gelir; kaynakta kişisel veri tutulmaz.
   ownerName: "",
   phone: "",
-  email: "info@kondesmetal.com",
-  address: "Fevziçakmak Mah. 10443. Sk. No:18 Karatay / Konya",
+  email: "",
+  address: "",
   orderPrefix: "PRJ",
   nextOrderNumber: 797,
   aluminumKgPrice: 450,
   defaultProfitMargin: 84.24,
   vatRate: 20,
   logoUrl: "",
-  watermarkText: "KON-DES METAL",
+  watermarkText: "",
   watermarkOpacity: 0.07,
-  cityTariffs: [{ city: "Konya Merkez", unitPrice: 13300, travel: 0 }, { city: "Antalya", unitPrice: 14000, travel: 14000 }, { city: "Muğla", unitPrice: 16800, travel: 16800 }],
+  cityTariffs: [{ city: "Merkez", unitPrice: 13300, travel: 0 }],
   dailyAllowance: 1500,
   showClassicSignatures: false,
   memberTheme: "dark",
   memberAccentTheme: "purple-orange",
+  // Custom firm accent (#rrggbb). UI-side only for now: stored with the local settings, not in tenant_settings.
+  brandColor: "",
   glassPricePerM2: 850,
   onboardingCompleted: false,
   cityDistrict: "",
@@ -403,7 +410,7 @@ const INITIAL_QUOTES = [
     projectTitle: "Katlanır Cam Balkon",
     customerName: "Ahmet Yılmaz",
     customerPhone: "0532 418 72 10",
-    customerAddress: "Yazır Mah. Turgut Özal Cad. No:42 Selçuklu / Konya",
+    customerAddress: "Örnek Mah. Demo Cad. No:1",
     status: "approved",
     productionStage: "Montajda",
     vatIncluded: false,
@@ -1553,7 +1560,7 @@ function normalizeSettings(value: any, base = DEFAULT_FIRM_SETTINGS) {
     reportAppDataIssue("Firma ayarları", new Error("Ayarlar nesne biçiminde değil; geçerli varsayılanlar kullanıldı."));
   }
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const stringFields = ["username", "companyName", "tagline", "ownerName", "phone", "email", "address", "orderPrefix", "logoUrl", "watermarkText", "termsTemplate"] as const;
+  const stringFields = ["username", "companyName", "tagline", "ownerName", "phone", "email", "address", "orderPrefix", "logoUrl", "watermarkText", "termsTemplate", "brandColor"] as const;
   const numberFields = ["nextOrderNumber", "aluminumKgPrice", "glassPricePerM2", "defaultProfitMargin", "vatRate", "watermarkOpacity", "dailyAllowance"] as const;
   const normalized = { ...base, ...source };
   // Şifre ayarlarda tutulmaz (eski kayıtlardan da temizlenir).
@@ -1575,6 +1582,7 @@ function normalizeSettings(value: any, base = DEFAULT_FIRM_SETTINGS) {
   normalized.memberTheme = source.memberTheme === "light" ? "light" : "dark";
   const accentThemes = ["purple-orange", "purple", "orange", "emerald", "blue"];
   normalized.memberAccentTheme = accentThemes.includes(source.memberAccentTheme) ? source.memberAccentTheme : "purple-orange";
+  normalized.brandColor = normalizeHexColor(normalized.brandColor) || "";
   normalized.glassPricePerM2 = Number.isFinite(Number(source.glassPricePerM2)) ? Number(source.glassPricePerM2) : 850;
   if (typeof source.onboardingCompleted === "boolean") normalized.onboardingCompleted = source.onboardingCompleted;
   else if (source.onboardingCompleted !== undefined) normalized.onboardingCompleted = Boolean(source.onboardingCompleted);
@@ -1892,7 +1900,7 @@ export default function App() {
   const [adminAnnouncement, setAdminAnnouncement] = useState("");
   const [showNewFirmForm, setShowNewFirmForm] = useState(false);
   const [newFirm, setNewFirm] = useState({ companyName: "", ownerName: "", username: "", password: "", phone: "", city: "", plan: "7 Günlük Demo" });
-  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [{ id: "f-1", username: "kondes_metal", password: "", companyName: "KON-DES METAL", ownerName: "", phone: "", city: "Konya", plan: "Enterprise (12 Ay)", expiresAt: "01 Haz 2027" }], normalizeAdminFirm));
+  const [adminFirms, setAdminFirms] = useState(() => readStoredArray("marhlab.admin.firms.v1", [], normalizeAdminFirm));
   useEffect(() => { writeStoredValue("marhlab.admin.firms.v1", adminFirms); }, [adminFirms]);
   const [adminFirmTombstones, setAdminFirmTombstones] = useState<AdminFirmTombstone[]>(() => readStoredArray("marhlab.admin.firm-tombstones.v1", [], (value) => ({ firm: normalizeAdminFirm(value?.firm), deletedAt: String(value?.deletedAt || new Date().toISOString()) })));
   useEffect(() => { writeStoredValue("marhlab.admin.firm-tombstones.v1", adminFirmTombstones); }, [adminFirmTombstones]);
@@ -1950,7 +1958,7 @@ export default function App() {
   useEffect(() => { setAdminFirms(prev => prev.map(f => f.username === firmSettings.username ? { ...f, companyName: firmSettings.companyName, ownerName: firmSettings.ownerName, phone: firmSettings.phone, city: siteCity } : f)); }, [firmSettings.companyName, firmSettings.ownerName, firmSettings.phone, firmSettings.username]);
   const [activeTenantUsername, setActiveTenantUsername] = useState(DEFAULT_FIRM_SETTINGS.username);
   const [adminSupportFirm, setAdminSupportFirm] = useState<AdminFirm | null>(null);
-  const [siteCity, setSiteCity] = useState("Konya Merkez");
+  const [siteCity, setSiteCity] = useState(() => firmSettings.cityTariffs?.[0]?.city || "Merkez");
   useEffect(() => {
     if (viewMode !== "member") return;
     const stop = subscribeToTenantMutations((message) => {
@@ -2902,8 +2910,17 @@ export default function App() {
   const isQuoteSection = ["studio", "pending", "approved"].includes(memberTab);
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
+  // Liquid glass theme layer: a signed-in firm sees its own accent; landing/admin use the product brand.
+  const uiTheme = viewMode === "member" ? (firmSettings.memberTheme === "light" ? "light" : "dark") : viewMode === "admin" && adminUiSettings.mode === "light" ? "light" : "dark";
+  const activeAccent = viewMode === "member" ? resolveFirmAccent(firmSettings) : PRODUCT_BRAND.accent;
+  // iPhone Safari tints its toolbar with theme-color; keep it in step with the glass theme.
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", uiTheme === "light" ? "#eef2f8" : "#060912");
+  }, [uiTheme]);
+
   return (
-    <div className={`app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px" } as React.CSSProperties}>
+    <div data-lg-view={viewMode} className={`lg-root ${uiTheme === "light" ? "lg-light" : "lg-dark"} app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px", ...brandCssVars(activeAccent) } as React.CSSProperties}>
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
       {newBuildReady && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-sky-500/50 bg-sky-950/80 p-3 text-sky-100 shadow-xl" role="status"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs">Uygulamanın yeni sürümü yayında. Kayıtlarınız korunur; sekmeye geri döndüğünüzde sayfa otomatik yenilenir.</p><button type="button" onClick={() => reloadForBuild(pendingBuildRef.current)} className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Şimdi yenile</button></div></div>}
       {(viewMode === "member" || viewMode === "admin") && (queueStatus.failed > 0 || queueStatus.failing > 0) && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-rose-500/50 bg-rose-950/80 p-4 text-rose-100 shadow-xl" role="alert"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="font-bold">{queueStatus.failed + queueStatus.failing} değişiklik kaydedilemedi</div><p className="mt-1 text-xs text-rose-200/90">Kayıtlarınız bu cihazda güvende. Bağlantı gelince otomatik yeniden denenir; isterseniz şimdi tekrar deneyin.</p>{queueStatus.lastError && <details className="mt-1 text-xs text-rose-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 break-words font-mono">{queueStatus.lastError}</p></details>}</div><button type="button" disabled={queueRetrying} onClick={async () => { setQueueRetrying(true); try { const ok = await retryFailedCloudJobs(); showToast(ok ? "Bekleyen değişiklikler buluta kaydedildi." : "Bazı değişiklikler hâlâ kaydedilemedi; daha sonra yeniden denenecek."); } finally { setQueueRetrying(false); } }} className="rounded-lg bg-rose-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{queueRetrying ? "Deneniyor…" : "Tekrar dene"}</button></div></div>}
@@ -2980,7 +2997,7 @@ export default function App() {
 
       {/* BİLDİRİM TOAST */}
       {toastMsg && (
-        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 lg-glass lg-toast bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -2989,7 +3006,7 @@ export default function App() {
       {/* ÖZEL ONAY MODALI */}
       {confirmDialog && (
         <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+          <div className="lg-glass lg-sheet bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
                 <AlertTriangle className="w-5 h-5" />
@@ -3031,14 +3048,14 @@ export default function App() {
         <div className="no-print flex-1 flex flex-col justify-between bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-amber-950/20 via-[#070b14] to-[#050810]">
           {/* Üst Yüzen Navigasyon (Sadece Giriş Yap, Kayıt Ol ve Bilgi Al) */}
           <header className="max-w-7xl w-full mx-auto px-4 pt-4">
-            <nav className="bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+            <nav className="lg-glass lg-nav bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20 overflow-hidden">
-                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : "ML"}
+                <div className="lg-mark w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-amber-500/20 overflow-hidden">
+                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}
                 </div>
                 <div>
-                  <div className="font-extrabold text-sm tracking-wide text-white">{adminBrandSettings.title}</div>
-                  <div className="text-[11px] text-slate-400">{adminBrandSettings.subtitle || "Cam Balkon İşletmeleri İçin Teklif & 3D CAD Yazılımı"}</div>
+                  <div className="font-extrabold text-sm tracking-wide text-white">{PRODUCT_BRAND.name}</div>
+                  <div className="text-[11px] text-slate-400">{PRODUCT_BRAND.tagline}</div>
                 </div>
               </div>
 
@@ -3067,7 +3084,7 @@ export default function App() {
                   Giriş Yap
                 </button>
                 <a
-                  href="https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20cam%20balkon%20yazılımı%20için%20kayıt%20olmak%20istiyorum."
+                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-amber-500/20"
@@ -3075,7 +3092,7 @@ export default function App() {
                   Kayıt Ol
                 </a>
                 <a
-                  href="https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20cam%20balkon%20programı%20hakkında%20detaylı%20bilgi%20almak%20istiyorum."
+                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon programı hakkında detaylı bilgi almak istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-sky-500/20"
@@ -3124,7 +3141,7 @@ export default function App() {
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <a
-                  href="https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20cam%20balkon%20yazılımı%20için%20kayıt%20olmak%20istiyorum."
+                  href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 transition"
@@ -3410,9 +3427,7 @@ export default function App() {
 
                   <div className="flex gap-2 pt-2">
                     <a
-                      href={`https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20${encodeURIComponent(
-                        pkg.name
-                      )}%20paketi%20için%20kayıt%20ve%20bilgi%20almak%20istiyorum.`}
+                      href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} ${pkg.name} paketi için kayıt ve bilgi almak istiyorum.`)}
                       target="_blank"
                       rel="noreferrer"
                       className={`flex-1 text-center py-2.5 rounded-xl text-xs font-extrabold transition ${
@@ -3448,9 +3463,9 @@ export default function App() {
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
-              <div className="member-header-card bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+              <div className="member-header-card lg-glass lg-nav bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
                 <div className="member-brand flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center overflow-hidden shadow-md shrink-0">
+                  <div className="lg-mark w-11 h-11 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center overflow-hidden shadow-md shrink-0">
                     {firmSettings.logoUrl ? (
                       <img
                         src={firmSettings.logoUrl}
@@ -3458,12 +3473,12 @@ export default function App() {
                         className="w-full h-full object-contain bg-white p-1"
                       />
                     ) : (
-                      <span className="text-sm">{firmSettings.companyName.slice(0, 2)}</span>
+                      <span className="text-sm">{firmInitials(firmSettings.companyName)}</span>
                     )}
                   </div>
                   <div>
                     <div className="font-extrabold text-sm text-white leading-tight">
-                      {firmSettings.companyName}
+                      {firmSettings.companyName || "Firma"}
                     </div>
                     <div className="text-[11px] text-slate-400">
                       Teklif, ISO CAD &amp; Müşteri Yönetimi
@@ -4216,7 +4231,7 @@ export default function App() {
                                 className="w-full h-full object-contain bg-white p-0.5"
                               />
                             ) : (
-                              firmSettings.companyName.slice(0, 2)
+                              firmInitials(firmSettings.companyName)
                             )}
                           </div>
                         </div>
@@ -4697,11 +4712,12 @@ export default function App() {
             {memberTab === "settings" && (
               <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                  <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz firma ayarlarıyla birlikte kaydedilir.</p></div>
+                  <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması &amp; Marka Rengi</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz ve firma vurgu renginiz bu cihazdaki firma ayarlarıyla birlikte kaydedilir.</p></div>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Üye paneli görünümü">
                     {[{ id: "dark", label: "Koyu Mod" }, { id: "light", label: "Açık Mod" }].map((theme) => <button key={theme.id} type="button" aria-pressed={(firmSettings.memberTheme || "dark") === theme.id} onClick={() => setFirmSettings((prev) => ({ ...prev, memberTheme: theme.id }))} className={`rounded-xl px-4 py-2 text-xs font-bold border transition ${(firmSettings.memberTheme || "dark") === theme.id ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}>{theme.label}</button>)}
                     <div className="w-full flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Panel vurgu rengi">
-                      {[{ id: "purple-orange", label: "Mor & Turuncu" }, { id: "purple", label: "Mor" }, { id: "orange", label: "Turuncu" }, { id: "emerald", label: "Zümrüt Yeşili" }, { id: "blue", label: "Mavi" }].map((accent) => <button key={accent.id} type="button" aria-pressed={(firmSettings.memberAccentTheme || "purple-orange") === accent.id} onClick={() => setFirmSettings((prev) => ({ ...prev, memberAccentTheme: accent.id }))} className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border transition ${(firmSettings.memberAccentTheme || "purple-orange") === accent.id ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}>{accent.label}</button>)}
+                      {Object.entries(ACCENT_PRESETS).map(([id, accent]) => { const active = !firmSettings.brandColor && (firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID) === id; return <button key={id} type="button" aria-pressed={active} onClick={() => setFirmSettings((prev) => ({ ...prev, memberAccentTheme: id, brandColor: "" }))} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold border transition ${active ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}><span aria-hidden="true" className="lg-swatch" style={{ background: accent.color }} />{accent.label}</button>; })}
+                      <label className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold border transition cursor-pointer ${firmSettings.brandColor ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}><input type="color" className="lg-color-input" aria-label="Özel marka rengi seç" value={firmSettings.brandColor || resolveFirmAccent(firmSettings)} onChange={(e) => setFirmSettings((prev) => ({ ...prev, brandColor: normalizeHexColor(e.target.value) || "" }))} />Özel marka rengi</label>
                     </div>
                   </div>
                 </div>
@@ -4743,7 +4759,7 @@ export default function App() {
                           />
                         ) : (
                           <span className="text-slate-950 font-black text-base">
-                            {firmSettings.companyName.slice(0, 2)}
+                            {firmInitials(firmSettings.companyName)}
                           </span>
                         )}
                       </div>
@@ -5042,15 +5058,15 @@ export default function App() {
       {/* ==================================================================== */}
       {showLoginModal && (
         <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+          <div className="lg-glass lg-sheet bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-xs overflow-hidden">
-                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : "ML"}
+                <div className="lg-mark w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-xs overflow-hidden">
+                  {adminBrandSettings.logoUrl ? <img src={adminBrandSettings.logoUrl} alt="" className="w-full h-full object-contain bg-white p-1" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">{adminBrandSettings.title} Bulut Girişi</h3>
-                  <p className="text-[11px] text-slate-400">{adminBrandSettings.subtitle || "Firma hesabınızla giriş yapın"}</p>
+                  <h3 className="text-base font-bold text-white">Firma Girişi</h3>
+                  <p className="text-[11px] text-slate-400">{PRODUCT_BRAND.name} hesabınızla giriş yapın</p>
                 </div>
               </div>
               <button
@@ -5107,7 +5123,7 @@ export default function App() {
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
               <button type="button" onClick={closeOverlay} className="text-slate-400 hover:text-white hover:underline">Tanıtım sayfası</button>
               <a
-                href="https://wa.me/905052766969?text=Merhaba%20MARH-LAB%20cam%20balkon%20yazılımı%20için%20kayıt%20olmak%20istiyorum."
+                href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için kayıt olmak istiyorum.`)}
                 target="_blank"
                 rel="noreferrer"
                 className="text-amber-400 hover:underline font-bold"
@@ -5249,7 +5265,7 @@ export default function App() {
                           />
                         ) : (
                           <span className="text-xl font-black">
-                            {firmSettings.companyName.slice(0, 2)}
+                            {firmInitials(firmSettings.companyName)}
                           </span>
                         )}
                       </div>

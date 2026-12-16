@@ -1,0 +1,476 @@
+/* ==========================================================================
+   MARH-LAB Liquid Glass — design system layer
+   --------------------------------------------------------------------------
+   Loaded last. Works by:
+   1) design tokens (--lg-*) per theme (.lg-dark / .lg-light on .lg-root),
+   2) remapping the Tailwind palette variables the app already uses
+      (slate = surfaces/text, amber + violet = firm brand accent),
+   3) adding glass material (blur, specular edge, depth) to a few chrome layers.
+   Blur is only applied to floating chrome (navigation, sheets, toasts, dock);
+   cards use translucent fill + specular highlight without blur to keep
+   iPhone Safari smooth. Paper (PDF / A4 / CAD on white) keeps original colors.
+   ========================================================================== */
+
+:root {
+  --lg-ease: cubic-bezier(.2, .8, .2, 1);
+  --lg-ease-spring: cubic-bezier(.34, 1.36, .64, 1);
+  --lg-dur: 180ms;
+  --lg-radius-card: 22px;
+  --lg-radius-sheet: 28px;
+  --lg-radius-field: 14px;
+  --lg-radius-pill: 999px;
+  --lg-blur: 22px;
+  --lg-sat: 180%;
+}
+
+html, body { background: #060912; }
+body:has(.lg-root.lg-light) { background: #eef2f8; }
+
+/* ---------- Theme tokens ---------- */
+.lg-root {
+  --brand: #0a84ff;
+  --brand-on: #0b1020;
+  --lg-bg: #060912;
+  --lg-text: #f3f6fb;
+  --lg-text-muted: #a9b4c6;
+  --lg-fill: rgb(255 255 255 / .06);
+  --lg-fill-hover: rgb(255 255 255 / .1);
+  --lg-fill-chrome: rgb(18 24 40 / .58);
+  --lg-fill-sheet: rgb(20 26 44 / .86);
+  --lg-well: rgb(4 8 20 / .48);
+  --lg-hairline: rgb(255 255 255 / .10);
+  --lg-hairline-strong: rgb(255 255 255 / .18);
+  --lg-specular: linear-gradient(180deg, rgb(255 255 255 / .11) 0%, rgb(255 255 255 / .025) 38%, rgb(255 255 255 / 0) 60%);
+  --lg-edge: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .03);
+  --lg-depth: 0 18px 44px -20px rgb(0 0 0 / .7), 0 2px 8px -2px rgb(0 0 0 / .35);
+  --lg-depth-lg: 0 30px 80px -24px rgb(0 0 0 / .75), 0 6px 18px -6px rgb(0 0 0 / .45);
+  --lg-mesh-a: color-mix(in oklab, var(--brand) 42%, transparent);
+  --lg-mesh-b: rgb(124 58 237 / .32);
+  --lg-mesh-c: rgb(14 165 233 / .24);
+  --lg-mesh-d: color-mix(in oklab, var(--brand) 24%, transparent);
+  --lg-scrim: rgb(2 5 14 / .5);
+
+  /* Tailwind palette remap: surfaces become translucent glass, text stays readable (AA). */
+  --color-slate-950: rgb(4 8 20 / .5);
+  --color-slate-900: rgb(255 255 255 / .06);
+  --color-slate-800: rgb(255 255 255 / .09);
+  --color-slate-700: rgb(255 255 255 / .15);
+  --color-slate-500: #8a97ab;
+
+  /* Firm / product accent replaces the hard-coded amber + violet accents. */
+  --color-amber-50: color-mix(in oklab, var(--brand) 10%, white);
+  --color-amber-100: color-mix(in oklab, var(--brand) 25%, white);
+  --color-amber-200: color-mix(in oklab, var(--brand) 42%, white);
+  --color-amber-300: color-mix(in oklab, var(--brand-text-dark, var(--brand)) 80%, white);
+  --color-amber-400: var(--brand-text-dark, var(--brand));
+  --color-amber-500: var(--brand);
+  --color-amber-600: color-mix(in oklab, var(--brand) 84%, black);
+  --color-amber-700: color-mix(in oklab, var(--brand) 70%, black);
+  --color-amber-800: color-mix(in oklab, var(--brand) 56%, black);
+  --color-amber-900: color-mix(in oklab, var(--brand) 42%, black);
+  --color-amber-950: color-mix(in oklab, var(--brand) 26%, black);
+  --color-violet-200: var(--color-amber-200);
+  --color-violet-300: var(--color-amber-300);
+  --color-violet-400: var(--color-amber-400);
+  --color-violet-500: var(--brand);
+
+  position: relative;
+  isolation: isolate;
+  color-scheme: dark;
+}
+
+.lg-root.lg-light {
+  --lg-bg: #eef2f8;
+  --lg-text: #0b1220;
+  --lg-text-muted: #475569;
+  --lg-fill: rgb(255 255 255 / .58);
+  --lg-fill-hover: rgb(255 255 255 / .75);
+  --lg-fill-chrome: rgb(255 255 255 / .62);
+  --lg-fill-sheet: rgb(255 255 255 / .88);
+  --lg-well: rgb(255 255 255 / .7);
+  --lg-hairline: rgb(15 23 42 / .09);
+  --lg-hairline-strong: rgb(15 23 42 / .14);
+  --lg-specular: linear-gradient(180deg, rgb(255 255 255 / .9) 0%, rgb(255 255 255 / .35) 40%, rgb(255 255 255 / 0) 70%);
+  --lg-edge: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px 0 rgb(15 23 42 / .04);
+  --lg-depth: 0 16px 40px -22px rgb(15 23 42 / .28), 0 2px 6px -2px rgb(15 23 42 / .08);
+  --lg-depth-lg: 0 30px 80px -28px rgb(15 23 42 / .35), 0 6px 18px -8px rgb(15 23 42 / .12);
+  --lg-mesh-a: color-mix(in oklab, var(--brand) 26%, transparent);
+  --lg-mesh-b: rgb(167 139 250 / .26);
+  --lg-mesh-c: rgb(56 189 248 / .22);
+  --lg-mesh-d: color-mix(in oklab, var(--brand) 14%, transparent);
+  --lg-scrim: rgb(15 23 42 / .28);
+
+  --color-slate-950: rgb(255 255 255 / .62);
+  --color-slate-900: rgb(255 255 255 / .55);
+  --color-slate-800: rgb(15 23 42 / .06);
+  --color-slate-700: rgb(15 23 42 / .12);
+  --color-slate-500: #556274;
+  --color-slate-400: #4a5568;
+  --color-slate-300: #334155;
+  --color-slate-200: #1f2937;
+  --color-slate-100: #111827;
+
+  --color-amber-100: color-mix(in oklab, var(--brand-text-light, var(--brand)) 80%, black);
+  --color-amber-200: color-mix(in oklab, var(--brand-text-light, var(--brand)) 88%, black);
+  --color-amber-300: var(--brand-text-light, var(--brand));
+  --color-amber-400: var(--brand-text-light, var(--brand));
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-400: #e11d48;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  color-scheme: light;
+}
+
+/* Background mesh: one fixed, non-blurred layer (cheap to composite). */
+.lg-root.app-ui-shell {
+  background-color: var(--lg-bg) !important;
+  background-image: none !important;
+  color: var(--lg-text) !important;
+}
+.lg-root::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 46% at 8% -4%, var(--lg-mesh-a), transparent 72%),
+    radial-gradient(48% 42% at 100% 6%, var(--lg-mesh-b), transparent 72%),
+    radial-gradient(56% 48% at 86% 100%, var(--lg-mesh-c), transparent 72%),
+    radial-gradient(44% 40% at 0% 92%, var(--lg-mesh-d), transparent 72%),
+    var(--lg-bg);
+}
+.lg-root [class*="bg-[radial-gradient"],
+.lg-root .bg-\[\#070d19\],
+.lg-root .bg-\[\#070b14\] { background: transparent !important; }
+
+/* Keep semantic warning colors (amber) inside alerts. */
+.lg-root [role="alert"] {
+  --color-amber-100: oklch(96.2% .059 95.617);
+  --color-amber-200: oklch(92.4% .12 95.746);
+  --color-amber-300: oklch(87.9% .169 91.605);
+  --color-amber-400: oklch(82.8% .189 84.429);
+  --color-amber-500: oklch(76.9% .188 70.08);
+  --color-amber-900: oklch(41.4% .112 45.904);
+  --color-amber-950: oklch(27.9% .077 45.635);
+}
+
+/* Paper surfaces (A4 PDF, CAD sheet, mini preview, logo tiles): original palette. */
+.lg-root .bg-white,
+.lg-root .a4-sheet {
+  --color-slate-100: oklch(96.8% .007 247.896);
+  --color-slate-200: oklch(92.9% .013 255.508);
+  --color-slate-300: oklch(86.9% .022 252.894);
+  --color-slate-400: oklch(70.4% .04 256.788);
+  --color-slate-500: oklch(55.4% .046 257.417);
+  --color-slate-600: oklch(44.6% .043 257.281);
+  --color-slate-700: oklch(37.2% .044 257.287);
+  --color-slate-800: oklch(27.9% .041 260.031);
+  --color-slate-900: oklch(20.8% .042 265.755);
+  --color-slate-950: oklch(12.9% .042 264.695);
+  --color-amber-50: oklch(98.7% .022 95.277);
+  --color-amber-100: oklch(96.2% .059 95.617);
+  --color-amber-200: oklch(92.4% .12 95.746);
+  --color-amber-300: oklch(87.9% .169 91.605);
+  --color-amber-400: oklch(82.8% .189 84.429);
+  --color-amber-500: oklch(76.9% .188 70.08);
+  --color-amber-600: oklch(66.6% .179 58.318);
+  --color-amber-700: oklch(55.5% .163 48.998);
+  --color-amber-800: oklch(47.3% .137 46.201);
+  --color-amber-900: oklch(41.4% .112 45.904);
+  --color-emerald-300: oklch(84.5% .143 164.978);
+  --color-emerald-400: oklch(76.5% .177 163.223);
+  --color-rose-300: oklch(81% .117 11.638);
+  --color-rose-400: oklch(71.2% .194 13.428);
+  --color-sky-300: oklch(82.8% .111 230.318);
+  --color-sky-400: oklch(74.6% .16 232.661);
+  color-scheme: light;
+}
+
+/* ---------- Text contrast fixes ---------- */
+.lg-root .text-slate-950 { color: #050816; }
+.lg-root .text-slate-900 { color: #0f172a; }
+.lg-root .text-slate-800 { color: #1e293b; }
+.lg-root .text-slate-700 { color: #334155; }
+.lg-dark .text-slate-600 { color: #8a97ab; }
+/* Content on the brand accent uses the computed readable color (WCAG AA). */
+.lg-root :is(.bg-amber-500, .bg-amber-400, .bg-violet-500, .lg-mark):is(.text-slate-950, .text-slate-900, .text-white),
+.lg-root .lg-mark > span { color: var(--brand-on); }
+.lg-light .text-white:not([class*="bg-"]),
+.lg-light .text-white:is([class*="bg-slate-"], [class*="bg-transparent"]),
+.lg-light .hover\:text-white:hover:not([class*="bg-"]) { color: #0b1220; }
+.lg-light .bg-white .text-white { color: #fff; }
+.lg-light .text-slate-600 { color: #475569; }
+
+/* ---------- Glass material ---------- */
+/* Cards: translucent fill + specular edge, no blur. */
+.lg-root :is([class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]):is(.bg-slate-900, [class*="bg-slate-900/"]),
+.lg-root .kpi-card,
+.lg-root .panel-box,
+.lg-root .member-box {
+  background-image: var(--lg-specular);
+  border-color: var(--lg-hairline);
+  box-shadow: var(--lg-edge), var(--lg-depth);
+}
+.lg-root [class*="rounded-2xl"]:is(.bg-slate-900, [class*="bg-slate-900/"]),
+.lg-root [class*="rounded-3xl"]:is(.bg-slate-900, [class*="bg-slate-900/"]) { border-radius: var(--lg-radius-card); }
+.lg-root :is(.border-slate-800, .border-slate-700, .border-slate-900, [class*="border-slate-800/"]):not(.bg-white *, .a4-sheet *) { border-color: var(--lg-hairline); }
+
+/* Floating chrome: real backdrop blur (navigation, sheets, toasts, dock). */
+.lg-root .lg-glass,
+.lg-root .member-mobile-dock-panel,
+.lg-root .admin-shell .admin-sidebar,
+.lg-root .admin-shell .admin-topbar {
+  background-color: var(--lg-fill-chrome) !important;
+  background-image: var(--lg-specular) !important;
+  border: 1px solid var(--lg-hairline-strong) !important;
+  box-shadow: var(--lg-edge), var(--lg-depth-lg) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) !important;
+}
+.lg-root .lg-nav { border-radius: 24px !important; }
+.lg-root .member-header { position: sticky; top: 0; z-index: 40; padding-top: max(12px, env(safe-area-inset-top)); }
+
+/* Modal sheets: the scrim blurs once; the sheet itself is a dense glass panel. */
+.lg-root .fixed.inset-0:is(.bg-black\/75, .bg-slate-950\/90) {
+  background-color: var(--lg-scrim) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  animation: lg-fade var(--lg-dur) var(--lg-ease) both;
+}
+.lg-root .fixed.inset-0 > :is(.bg-slate-900, .lg-sheet),
+.lg-root .lg-sheet {
+  background-color: var(--lg-fill-sheet) !important;
+  background-image: var(--lg-specular) !important;
+  border-color: var(--lg-hairline-strong) !important;
+  border-radius: var(--lg-radius-sheet) !important;
+  box-shadow: var(--lg-edge), var(--lg-depth-lg) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation: lg-rise 260ms var(--lg-ease-spring) both;
+}
+.lg-root .lg-toast {
+  border-radius: var(--lg-radius-pill) !important;
+  border-color: var(--lg-hairline-strong) !important;
+  animation: lg-drop 320ms var(--lg-ease-spring) both;
+}
+.lg-root footer:is(.bg-slate-950\/80, .bg-slate-950\/90) {
+  background: color-mix(in oklab, var(--lg-bg) 55%, transparent) !important;
+  border-top-color: var(--lg-hairline) !important;
+}
+
+/* ---------- Controls ---------- */
+.lg-root :is(button, a, label)[class*="rounded-xl"]:is([class*="py-1"], [class*="py-2"], [class*="py-3"]):not(.w-full),
+.lg-root :is(button, a, label)[class*="rounded-lg"]:is([class*="py-1"], [class*="py-2"]):is([class*="px-2"], [class*="px-3"], [class*="px-4"]):not(.w-full) {
+  border-radius: var(--lg-radius-pill);
+}
+.lg-root :is(button, a)[class*="rounded-xl"].w-full:is([class*="py-2"], [class*="py-3"]) { border-radius: 16px; }
+.lg-root :is(button, a, [role="button"]) {
+  transition: background-color var(--lg-dur) var(--lg-ease), border-color var(--lg-dur) var(--lg-ease), color var(--lg-dur) var(--lg-ease), box-shadow var(--lg-dur) var(--lg-ease), transform 140ms var(--lg-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.lg-root :is(button, a):not(:disabled):active { transform: scale(.97); }
+/* Primary (brand) buttons: liquid highlight + soft glow. */
+.lg-root :is(button, a):is(.bg-amber-500, .bg-violet-500) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / .28), rgb(255 255 255 / 0) 55%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 10px 24px -12px color-mix(in oklab, var(--brand) 85%, transparent);
+}
+.lg-root .hover\:bg-amber-400:hover { background-color: color-mix(in oklab, var(--brand) 88%, white); }
+/* Secondary buttons: frosted fill. */
+.lg-root :is(button, a):is(.bg-slate-800, .bg-slate-950) {
+  background-image: var(--lg-specular);
+  box-shadow: var(--lg-edge);
+}
+.lg-root .lg-mark {
+  background: radial-gradient(120% 120% at 20% 0%, color-mix(in oklab, var(--brand) 70%, white), var(--brand) 55%, color-mix(in oklab, var(--brand) 70%, black)) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), 0 8px 22px -10px var(--brand) !important;
+  border-radius: 14px !important;
+}
+.lg-root .lg-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .5), 0 0 0 1px rgb(0 0 0 / .15); }
+.lg-root .lg-color-input { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; overflow: hidden; }
+.lg-root .lg-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.lg-root .lg-color-input::-webkit-color-swatch { border: 0; border-radius: 999px; }
+
+/* Fields */
+.lg-root :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not(.bg-white *, .a4-sheet *) {
+  background-color: var(--lg-well);
+  border-color: var(--lg-hairline);
+  border-radius: var(--lg-radius-field);
+  color: var(--lg-text);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / .18);
+  transition: border-color var(--lg-dur) var(--lg-ease), box-shadow var(--lg-dur) var(--lg-ease);
+}
+.lg-root :is(input, select, textarea)::placeholder { color: color-mix(in oklab, var(--lg-text-muted) 85%, transparent); }
+.lg-root :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: color-mix(in oklab, var(--brand) 70%, transparent) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 28%, transparent), inset 0 1px 2px rgb(0 0 0 / .12) !important;
+}
+.lg-root :is(button, a, [role="button"]):focus-visible { outline: 2px solid color-mix(in oklab, var(--brand) 80%, white); outline-offset: 2px; }
+.lg-root select option { background: #111827; color: #f3f6fb; }
+.lg-light select option { background: #fff; color: #0b1220; }
+.lg-root input[type="range"] { accent-color: var(--brand); }
+.lg-root input[type="checkbox"], .lg-root input[type="radio"] { accent-color: var(--brand); }
+
+/* Tables */
+.lg-root table:not(.a4-sheet table, .bg-white table) th {
+  color: var(--lg-text-muted);
+  font-weight: 700;
+  letter-spacing: .02em;
+  border-color: var(--lg-hairline) !important;
+}
+.lg-root table:not(.a4-sheet table, .bg-white table) td { border-color: var(--lg-hairline) !important; }
+.lg-root table:not(.a4-sheet table, .bg-white table) tbody tr { transition: background-color var(--lg-dur) var(--lg-ease); }
+@media (hover: hover) {
+  .lg-root table:not(.a4-sheet table, .bg-white table) tbody tr:hover { background-color: var(--lg-fill); }
+  .lg-root button:is([class*="rounded-2xl"], [class*="rounded-3xl"]):is(.bg-slate-900, [class*="bg-slate-900/"]):hover {
+    transform: translateY(-2px);
+    background-color: var(--lg-fill-hover);
+  }
+}
+
+/* ---------- Member mobile shell ---------- */
+@media (max-width: 768px) {
+  .lg-root .member-header { padding-left: 10px; padding-right: 10px; }
+  .lg-root .member-header-card { border-radius: 22px !important; }
+  .lg-root .member-mobile-menu-trigger,
+  .lg-root .member-mobile-sync-trigger {
+    border-radius: var(--lg-radius-pill);
+    background-image: var(--lg-specular);
+    box-shadow: var(--lg-edge);
+  }
+  .lg-root .member-mobile-menu-trigger { border-radius: 14px; }
+  .lg-root .member-mobile-dock-panel {
+    border-radius: 0 26px 26px 0;
+  }
+  .lg-root .member-mobile-dock-item.is-active { color: var(--lg-text); }
+  .lg-root .member-mobile-dock-handle { background: color-mix(in oklab, var(--brand) 28%, var(--lg-fill-chrome)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  .lg-root .member-mobile-dock-scrim { background: var(--lg-scrim); }
+  .lg-root .ledger-mobile-card { background: var(--lg-fill); background-image: var(--lg-specular); border-color: var(--lg-hairline); border-radius: 18px; box-shadow: var(--lg-edge); }
+  /* iOS Safari zooms into fields below 16px; keep them at 16px on phones. */
+  .lg-root :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) { font-size: 16px; }
+}
+.lg-light .member-mobile-dock-item,
+.lg-light .member-mobile-dock-back { color: #1f2937; }
+
+/* ---------- Admin panel (shadcn tokens → glass) ---------- */
+.lg-root .admin-shell {
+  --background: 224 40% 7%;
+  --foreground: 210 40% 98%;
+  --card: 222 30% 14%;
+  --card-foreground: 210 40% 98%;
+  --secondary: 220 25% 20%;
+  --secondary-foreground: 210 40% 98%;
+  --muted: 220 25% 18%;
+  --muted-foreground: 216 20% 74%;
+  --accent: 220 30% 24%;
+  --accent-foreground: 210 40% 98%;
+  --border: 220 20% 30%;
+  --input: 220 20% 30%;
+  background: transparent !important;
+  color: var(--lg-text) !important;
+}
+.lg-light .admin-shell {
+  --background: 220 33% 97%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --secondary: 214 32% 93%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 214 32% 94%;
+  --muted-foreground: 215 19% 35%;
+  --accent: 214 40% 92%;
+  --accent-foreground: 222 47% 11%;
+  --border: 214 25% 86%;
+  --input: 214 25% 84%;
+}
+.lg-root .admin-shell :is(.admin-card, .kpi-card, .admin-kpis > div, .admin-form, .admin-table-wrap, .profile-settings-card, .profile-settings-intro, .profile-session-card) {
+  background: var(--lg-fill) !important;
+  background-image: var(--lg-specular) !important;
+  border-color: var(--lg-hairline) !important;
+  border-radius: var(--lg-radius-card) !important;
+  box-shadow: var(--lg-edge), var(--lg-depth) !important;
+}
+.lg-root .admin-shell :is(.firm-summary-modal, .admin-confirm) {
+  background: var(--lg-fill-sheet) !important;
+  background-image: var(--lg-specular) !important;
+  border-radius: var(--lg-radius-sheet) !important;
+  animation: lg-rise 260ms var(--lg-ease-spring) both;
+}
+.lg-root .admin-shell .admin-sidebar,
+.lg-root .admin-shell .admin-topbar { border-radius: 26px !important; }
+.lg-root .admin-shell :is(.admin-primary, .admin-mark, .profile-avatar, .summary-avatar) {
+  background: var(--brand) !important;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / .28), rgb(255 255 255 / 0) 55%) !important;
+  border-color: transparent !important;
+  color: var(--brand-on) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 10px 24px -12px color-mix(in oklab, var(--brand) 85%, transparent) !important;
+}
+.lg-root .admin-shell :is(.admin-primary, .admin-ghost, .admin-danger, .admin-text-button) { border-radius: var(--lg-radius-pill) !important; }
+.lg-root .admin-shell :is(.admin-ghost, .icon-ghost, .admin-text-button, .admin-row-actions button) {
+  background: var(--lg-fill) !important;
+  background-image: var(--lg-specular) !important;
+  border-color: var(--lg-hairline) !important;
+  box-shadow: var(--lg-edge) !important;
+}
+.lg-root .admin-shell :is(.admin-overview-link, .admin-nav-group-trigger, .admin-subnav button) { border-radius: 14px !important; }
+.lg-root .admin-shell :is(.admin-overview-link.active, .admin-nav-group-trigger.active, .admin-subnav button.active) {
+  background: color-mix(in oklab, var(--brand) 18%, transparent) !important;
+  color: var(--lg-text) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 40%, transparent) !important;
+}
+.lg-root .admin-shell :is(input, select, textarea, .admin-search) { background: var(--lg-well) !important; border-color: var(--lg-hairline) !important; border-radius: var(--lg-radius-field) !important; }
+.lg-root .admin-shell :is(.admin-warning, .analytics-empty-state, .admin-connection-card, .admin-profile) { background: var(--lg-well) !important; border-color: var(--lg-hairline) !important; border-radius: 18px !important; }
+.lg-root .admin-shell .rank-track i { background: var(--brand) !important; }
+.lg-root .admin-shell .admin-modal-backdrop { background: var(--lg-scrim) !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+
+/* ---------- Motion ---------- */
+@keyframes lg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lg-rise { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes lg-drop { from { opacity: 0; transform: translateY(-10px) scale(.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-root *, .lg-root *::before, .lg-root *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  .lg-root :is(button, a):active,
+  .lg-root button:hover { transform: none !important; }
+}
+
+/* ---------- Fallbacks ---------- */
+/* No backdrop-filter support: dense, solid-looking chrome. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .lg-root { --lg-fill-chrome: rgb(16 22 38 / .95); --lg-fill-sheet: rgb(20 26 44 / .98); --lg-scrim: rgb(2 5 14 / .78); }
+  .lg-root.lg-light { --lg-fill-chrome: rgb(255 255 255 / .96); --lg-fill-sheet: #fff; --lg-scrim: rgb(15 23 42 / .5); }
+}
+/* User asked for less transparency: solid surfaces, no blur, no mesh. */
+@media (prefers-reduced-transparency: reduce) {
+  .lg-root {
+    --lg-fill: #121a2b; --lg-fill-hover: #182238; --lg-fill-chrome: #0f1626; --lg-fill-sheet: #121a2b; --lg-well: #0a1120; --lg-scrim: rgb(2 5 14 / .82);
+    --color-slate-950: #0a1120; --color-slate-900: #121a2b; --color-slate-800: #1c2740; --color-slate-700: #2a3754;
+  }
+  .lg-root.lg-light {
+    --lg-fill: #fff; --lg-fill-hover: #f8fafc; --lg-fill-chrome: #fff; --lg-fill-sheet: #fff; --lg-well: #f8fafc; --lg-scrim: rgb(15 23 42 / .55);
+    --color-slate-950: #f8fafc; --color-slate-900: #ffffff; --color-slate-800: #eef2f7; --color-slate-700: #dde3ec;
+  }
+  .lg-root::before { background: var(--lg-bg); }
+  .lg-root * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  .lg-root { --lg-hairline: rgb(255 255 255 / .32); --lg-hairline-strong: rgb(255 255 255 / .45); }
+  .lg-root.lg-light { --lg-hairline: rgb(15 23 42 / .35); --lg-hairline-strong: rgb(15 23 42 / .5); }
+}
+
+@media print {
+  .lg-root::before { display: none; }
+  .lg-root.app-ui-shell { background: #fff !important; }
+  .lg-root * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; animation: none !important; }
+}
