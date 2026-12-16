@@ -134,3 +134,34 @@ export function isUserVisibleJob(job: QueueJob) {
 export function isBestEffortJob(job: QueueJob) {
   return Boolean(job.bestEffort) || job.table === "financial_transaction_tombstones";
 }
+
+/**
+ * True when Supabase refused the request because the caller is not (or no longer)
+ * signed in: 401/403, permission denied (42501) or an expired / invalid JWT.
+ */
+export function isAuthRejection(error: unknown) {
+  const value = error as any;
+  if (!value) return false;
+  const code = String(value?.code ?? "");
+  if (code === "42501" || code === "PGRST301" || code === "PGRST302" || code === "PGRST303") return true;
+  const status = Number(value?.status ?? value?.statusCode ?? 0);
+  if (status === 401 || status === 403) return true;
+  const message = String(value?.message ?? value ?? "").toLowerCase();
+  return message.includes("permission denied") || message.includes("jwt expired") || message.includes("invalid jwt");
+}
+
+/**
+ * Rows of a table that are still waiting in the offline queue (pending or failed
+ * upserts) for one tenant. Later jobs win, so pass the failed list first.
+ */
+export function queuedRowsFor(jobs: QueueJob[], table: string, tenantId: string) {
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const job of jobs || []) {
+    if (!job || job.table !== table || (job.operation && job.operation !== "upsert") || job.bestEffort) continue;
+    for (const row of job.rows || []) {
+      if (!row || String(row.tenant_id || "") !== tenantId || !row.id) continue;
+      byId.set(String(row.id), row);
+    }
+  }
+  return [...byId.values()];
+}

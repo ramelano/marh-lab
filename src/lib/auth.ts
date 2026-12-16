@@ -64,6 +64,39 @@ export async function signOutTenant() {
   try { await supabase.auth.signOut({ scope: "local" }); } catch { /* offline: local session is dropped anyway */ }
 }
 
+/** Shown on the login screen when a member page needs a fresh Supabase Auth login. */
+export const SESSION_RENEW_MESSAGE = "Oturumunuz yenilenmeli, lütfen tekrar giriş yapın.";
+
+export type AuthSessionInfo =
+  | { status: "present"; username: string | null }
+  | { status: "missing" }
+  /** Offline / Supabase unreachable: we cannot tell, so nobody is logged out. */
+  | { status: "unknown" };
+
+/** Reads the persisted Supabase Auth session (refreshing it when needed). */
+export async function readAuthSession(): Promise<AuthSessionInfo> {
+  if (!supabase) return { status: "unknown" };
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (data.session) return { status: "present", username: emailToUsername(data.session.user?.email) };
+    if (error && isNetworkAuthError(error)) return { status: "unknown" };
+    return { status: "missing" };
+  } catch (error) {
+    return isNetworkAuthError(error) ? { status: "unknown" } : { status: "missing" };
+  }
+}
+
+/**
+ * Pure check (unit tested): the member page may stay open only when the Supabase Auth
+ * session belongs to the same firm as the local session marker. "unknown" keeps the
+ * user in, so an offline device is never logged out.
+ */
+export function authSessionMatches(session: AppSession | null, auth: AuthSessionInfo) {
+  if (!session) return false;
+  if (auth.status === "unknown") return true;
+  return auth.status === "present" && Boolean(auth.username) && auth.username === normalizeUsername(session.username);
+}
+
 /** Username of the persisted Supabase Auth session (works offline from storage). */
 export async function currentAuthUsername() {
   if (!supabase) return null;
