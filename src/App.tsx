@@ -6,6 +6,7 @@ import "./admin-shadcn.css";
 import { buildBackup, parseBackup, mergeFinanceRestore } from "./lib/backup";
 import { friendlyErrorMessage } from "./lib/friendly-error";
 import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
+import { AUTH_MODE, clearAppSession, currentAuthUsername, readAppSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -36,6 +37,10 @@ import {
   writeAdminAuditLog,
   publishTenantMutation,
   subscribeToTenantMutations,
+  fetchTenantForLegacyLogin,
+  fetchTenantSnapshotAsAdmin,
+  rememberSyncedTenantRows,
+  hasAdminAuditSession,
 } from "./lib/cloud-sync";
 import {
   Plus,
@@ -1985,6 +1990,7 @@ export default function App() {
   const [tenantCloudReady, setTenantCloudReady] = useState(false);
   const draftBaselineRef = useRef(null);
   const skipSnapshotSyncRef = useRef(false);
+  const supportReadOnlyRef = useRef(false);
   const [adminCloudReady, setAdminCloudReady] = useState(false);
 
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.trash`, trash); }, [trash, firmSettings.username]);
@@ -2025,7 +2031,15 @@ export default function App() {
 
   useEffect(() => {
     if (viewMode !== "admin" || !adminCloudReady || !supabase) return;
-    const timer = window.setTimeout(() => { void persistTenants(adminFirms); }, 500);
+    const timer = window.setTimeout(() => {
+      void persistTenants(adminFirms).then((result) => {
+        if (!result.passwordSetFor.length) return;
+        // The password now lives only in Supabase Auth; drop the local copy.
+        const done = new Set(result.passwordSetFor.map((name) => name.toLowerCase()));
+        setAdminFirms((prev) => prev.map((firm) => done.has(String(firm.username || "").toLowerCase()) ? { ...firm, password: "" } : firm));
+        showToast(result.passwordSetFor.join(", ") + " için giriş şifresi ayarlandı.");
+      });
+    }, 500);
     return () => window.clearTimeout(timer);
   }, [adminFirms, adminCloudReady, viewMode]);
 
@@ -2036,10 +2050,21 @@ export default function App() {
     const username = activeTenantUsername || firmSettings.username;
     (async () => {
       try {
-        const tenant = await fetchTenant(username);
+        let tenant: any = null;
+        let snapshot: Awaited<ReturnType<typeof fetchTenantSnapshot>> = null;
+        let readOnlySupport = false;
+        if (adminSupportFirm && hasAdminAuditSession()) {
+          // Admin support: read through the edge function (service role); no writes from this session.
+          try {
+            const supportId = /^[0-9a-f-]{36}$/i.test(String(adminSupportFirm.id)) ? String(adminSupportFirm.id) : (await fetchAdminTenants()).find((row: any) => String(row.username || "").toLowerCase() === username)?.id;
+            if (supportId) { snapshot = (await fetchTenantSnapshotAsAdmin(supportId)) as Awaited<ReturnType<typeof fetchTenantSnapshot>>; tenant = { id: supportId }; readOnlySupport = Boolean(snapshot); }
+          } catch (error) { if (AUTH_MODE === "strict") throw error; }
+        }
+        supportReadOnlyRef.current = readOnlySupport;
+        if (!tenant) tenant = await fetchTenant(username);
         if (!tenant) { if (!cancelled) { setTenantCloudReady(true); setSyncBusy(false); publishSyncStatus("queued", "Bu firma bulutta bulunamadı; yerel kayıtlar korunuyor."); } return; }
         if (cancelled) return;
-        const snapshot = await fetchTenantSnapshot(tenant.id);
+        if (!snapshot) snapshot = await fetchTenantSnapshot(tenant.id);
         if (cancelled || !snapshot) return;
         skipSnapshotSyncRef.current = true;
         setCloudTenantId(tenant.id);
@@ -2061,13 +2086,15 @@ export default function App() {
         const quotesByCode = new Map(remoteQuotes.filter((quote) => !deletedQuoteCodes.has(String(quote.orderCode || "").toLocaleLowerCase("tr"))).map((quote) => [quote.orderCode, quote]));
         const trashByCode = new Map(localTrash.map((entry, index) => [`${entry.type || "quote"}:${entry.data?.orderCode || entry.data?.id || index}`, entry]));
         deletedQuotes.forEach((entry) => trashByCode.set(entry.data.orderCode, entry));
-        setFirmSettings(normalizeSettings(settingsFromCloud(snapshot.settings, firmSettings), firmSettings));
+        const loadedSettings = normalizeSettings(settingsFromCloud(snapshot.settings, firmSettings), firmSettings);
+        setFirmSettings(loadedSettings);
         const reconciledCustomers = [...customersByName.values()];
         const reconciledQuotes = [...quotesByCode.values()];
         const reconciledTrash = [...trashByCode.values()];
         setCustomers(reconciledCustomers);
         setQuotes(reconciledQuotes);
         setTrash(reconciledTrash);
+        if (!readOnlySupport) rememberSyncedTenantRows(tenant.id, loadedSettings, reconciledCustomers, reconciledQuotes, reconciledTrash, cloudCustomers, cloudQuotes);
         writeStoredValue(prefix + "customers", reconciledCustomers);
         writeStoredValue(prefix + "quotes", reconciledQuotes);
         writeStoredValue(prefix + "trash", reconciledTrash);
@@ -2123,6 +2150,7 @@ export default function App() {
 
   useEffect(() => {
     if (viewMode !== "member" || !tenantCloudReady || !cloudTenantId || !supabase) return;
+    if (supportReadOnlyRef.current) return;
     if (skipSnapshotSyncRef.current) {
       skipSnapshotSyncRef.current = false;
       return;
@@ -2311,6 +2339,34 @@ export default function App() {
     return candidate;
   };
 
+  // Reload of a member page: restore the signed-in firm's local data (not the default firm).
+  useEffect(() => {
+    const session = readAppSession();
+    if (!session || session.username === activeTenantUsername) return;
+    const normalized = session.username;
+    const firm = adminFirms.find((item) => String(item.username || "").toLowerCase() === normalized) || { username: normalized, companyName: normalized };
+    const prefix = "marhlab.tenant." + normalized + ".";
+    const storedSettings = readStoredObject(prefix + "settings");
+    setActiveTenantUsername(normalized);
+    setCloudTenantId("");
+    setTenantCloudReady(false);
+    setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings }));
+    setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer));
+    setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
+    setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
+    setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
+    setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
+    setFinanceCloudEnabled(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Route gate: member pages need a signed-in firm, admin pages an admin session.
+  useEffect(() => {
+    if (routeAllowed(viewMode, { tenantSession: readAppSession(), adminSession: hasAdminAuditSession(), supportSession: Boolean(adminSupportFirm) })) return;
+    navigateRoute({ viewMode: "landing", adminDrawer: false, overlay: "login" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, adminSupportFirm]);
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const u = loginUser.trim();
@@ -2328,21 +2384,46 @@ export default function App() {
       setLoginError("Admin doğrulaması yapılamadı; bulut güvenlik bağlantısını kontrol edin.");
       return;
     }
-    let firm = adminFirms.find((f) => typeof f.username === "string" && f.isActive !== false && f.username.toLowerCase() === u.toLowerCase() && Boolean(f.password) && f.password === p);
-    if (!firm && supabase && u && p) {
-      try {
-        const cloudFirm = await fetchTenant(u.toLowerCase());
-        if (cloudFirm?.password === p && cloudFirm.is_active !== false) {
-          firm = normalizeAdminFirm(tenantFromCloud(cloudFirm));
-          setAdminFirms((prev) => [...prev.filter((item) => item.username.toLowerCase() !== u.toLowerCase()), firm]);
+    let firm: any = null;
+    let via: "auth" | "legacy" = "legacy";
+    if (supabase && u && p) {
+      const auth = await signInTenant(u, p);
+      if (auth.ok) {
+        firm = normalizeAdminFirm(tenantFromCloud(auth.tenant));
+        via = "auth";
+        // The Supabase Auth session replaces any plaintext password cached on this device.
+        setAdminFirms((prev) => [...prev.filter((item) => String(item.username || "").toLowerCase() !== u.toLowerCase()), { ...firm, password: "" }]);
+      } else if ((auth as { reason?: string }).reason === "inactive") {
+        setLoginError("Bu firma hesabı pasif durumda; yöneticinizle görüşün.");
+        return;
+      } else if ((auth as { reason?: string }).reason === "network" && AUTH_MODE === "strict" && (await currentAuthUsername()) === u.toLowerCase()) {
+        // Offline: this device still holds the firm's Supabase session.
+        firm = adminFirms.find((f) => typeof f.username === "string" && f.username.toLowerCase() === u.toLowerCase()) || normalizeAdminFirm({ id: u.toLowerCase(), username: u.toLowerCase(), companyName: u });
+        via = "auth";
+      }
+    }
+    // Transition (hybrid mode): the old username/password check keeps working until the lockdown.
+    if (!firm && AUTH_MODE !== "strict") {
+      firm = adminFirms.find((f) => typeof f.username === "string" && f.isActive !== false && f.username.toLowerCase() === u.toLowerCase() && Boolean(f.password) && f.password === p);
+      if (!firm && supabase && u && p) {
+        try {
+          const cloudFirm = await fetchTenantForLegacyLogin(u.toLowerCase());
+          if (cloudFirm?.password === p && cloudFirm.is_active !== false) {
+            firm = normalizeAdminFirm(tenantFromCloud(cloudFirm));
+            setAdminFirms((prev) => [...prev.filter((item) => item.username.toLowerCase() !== u.toLowerCase()), firm]);
+          }
+        } catch (error) {
+          // After the lockdown the old check is not permitted (42501); that is expected, not a network problem.
+          if ((error as { code?: string })?.code !== "42501") {
+            reportAppDataIssue("Bulut giriş kontrolü", new Error("Bulut giriş kontrolü başarısız; internet bağlantınızı kontrol edin."));
+            publishSyncStatus("error", "Bulut giriş kontrolü başarısız; internet bağlantınızı kontrol edin.");
+          }
         }
-      } catch {
-        reportAppDataIssue("Bulut giriş kontrolü", new Error("Bulut giriş kontrolü başarısız; internet bağlantınızı kontrol edin."));
-        publishSyncStatus("error", "Bulut giriş kontrolü başarısız; internet bağlantınızı kontrol edin.");
       }
     }
     if (firm) {
       const normalized = u.toLowerCase();
+      writeAppSession(normalized, via);
       setAdminSupportFirm(null);
       setActiveTenantUsername(normalized);
       setCloudTenantId("");
@@ -2872,7 +2953,7 @@ export default function App() {
         </div>
       )}
 
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); clearAppSession(); void signOutTenant(); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
       {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}

@@ -1,4 +1,6 @@
 import { supabase } from "./supabase";
+import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
+import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
 import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, recordFailure } from "./sync-utils";
 
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
@@ -389,13 +391,35 @@ export function tenantToCloud(firm: any) {
 
 export async function fetchTenant(username: string) {
   if (!supabase) return null;
+  // Explicit columns: after the lockdown the password column is not readable.
+  const { data, error } = await supabase.from("tenants").select(TENANT_PUBLIC_COLUMNS).eq("username", username).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** Transition only (AUTH_MODE "hybrid"): the old plaintext check needs the password column. */
+export async function fetchTenantForLegacyLogin(username: string) {
+  if (!supabase || AUTH_MODE === "strict") return null;
   const { data, error } = await supabase.from("tenants").select("*").eq("username", username).maybeSingle();
   if (error) throw error;
   return data;
 }
 
+function isMissingEdgeOperation(error: unknown) {
+  return /invalid_operation/.test(String((error as any)?.message || error || ""));
+}
+
 export async function fetchAdminTenants() {
   if (!supabase) return [];
+  if (hasAdminAuditSession()) {
+    try {
+      const data = await invokeAudit({ operation: "tenants_list" });
+      if (Array.isArray(data?.tenants)) return data.tenants;
+    } catch (error) {
+      // Old edge function (no tenants_list yet): fall back to the anon read while in hybrid mode.
+      if (!isMissingEdgeOperation(error) || AUTH_MODE === "strict") throw error;
+    }
+  } else if (AUTH_MODE === "strict") return [];
   const { data, error } = await supabase.from("tenants").select("*").order("created_at", { ascending: false });
   if (error) throw error;
   return data || [];
@@ -463,9 +487,42 @@ export async function writeAdminAuditLog(entry: Record<string, unknown>) {
   return false;
 }
 
-export async function persistTenants(firms: any[]) {
-  if (!supabase || !firms.length) return;
+export type PersistTenantsResult = { via: "edge" | "anon" | "none"; passwordSetFor: string[] };
+/**
+ * Saves the admin's firm list. Preferred path: the admin edge function (service role),
+ * which also turns a typed password into the firm's Supabase Auth login and never
+ * stores it in the tenants table. The anon upsert remains only for hybrid mode with an
+ * old edge function.
+ */
+export async function persistTenants(firms: any[]): Promise<PersistTenantsResult> {
+  if (!supabase || !firms.length) return { via: "none", passwordSetFor: [] };
+  if (hasAdminAuditSession()) {
+    try {
+      const tenants = firms.map((firm) => {
+        const { password, ...row } = tenantToCloud(firm);
+        return firm.password ? { ...row, password: String(firm.password) } : row;
+      });
+      const data = await invokeAudit({ operation: "tenants_upsert", tenants });
+      const results = Array.isArray(data?.results) ? data.results : [];
+      return { via: "edge", passwordSetFor: results.filter((item: any) => item?.password_set).map((item: any) => String(item.username)) };
+    } catch (error) {
+      if (!isMissingEdgeOperation(error) || AUTH_MODE === "strict") {
+        publishSyncStatus("error", readableCloudError(error, "Firma kayıtları kaydedilemedi."));
+        return { via: "none", passwordSetFor: [] };
+      }
+    }
+  }
+  if (AUTH_MODE === "strict") return { via: "none", passwordSetFor: [] };
   await queueUpsert("tenants", firms.map(tenantToCloud), "username");
+  return { via: "anon", passwordSetFor: [] };
+}
+
+/** Admin support mode: read a firm's data through the edge function (service role). */
+export async function fetchTenantSnapshotAsAdmin(tenantId: string) {
+  const data = await invokeAudit({ operation: "tenant_snapshot", tenant_id: tenantId });
+  const snapshot = data?.snapshot;
+  if (!snapshot) return null;
+  return { ...snapshot, financeCloudEnabled: true };
 }
 
 export function settingsToCloud(tenantId: string, settings: any) {
@@ -586,6 +643,80 @@ function writeSyncMap(tenantId: string, name: string, value: Record<string, stri
   try { localStorage.setItem(syncKey(tenantId, name), JSON.stringify(value)); } catch { /* kota */ }
 }
 
+type CloudIndex = { ids: Set<string>; byKey: Map<string, string> };
+function readCloudIndex(tenantId: string, name: string): CloudIndex {
+  const map = readSyncMap(tenantId, name);
+  return { ids: new Set(Object.values(map)), byKey: new Map(Object.entries(map)) };
+}
+function writeCloudIndex(tenantId: string, name: string, index: CloudIndex) {
+  const map: Record<string, string> = {};
+  index.byKey.forEach((id, key) => { map[key] = id; });
+  index.ids.forEach((id) => { if (!Object.values(map).includes(id)) map["#" + id] = id; });
+  writeSyncMap(tenantId, name, map);
+}
+
+const lowerTr = (value: unknown) => String(value || "").toLocaleLowerCase("tr");
+
+/** Builds the cloud rows for settings, customers and quotes (shared by sync and post-load bookkeeping). */
+export function buildTenantRows(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], customerIndex: CloudIndex, quoteIndex: CloudIndex) {
+  const settingsRow = settingsToCloud(tenantId, settings);
+  const customerRows: Record<string, any>[] = [];
+  const seenCustomers = new Set<string>();
+  for (const customer of customers || []) {
+    const base = customerToCloud(tenantId, customer);
+    const id = resolveCloudId(customer.id, customer.name, customerIndex.ids, customerIndex.byKey, () => base.id);
+    if (seenCustomers.has(id)) continue;
+    seenCustomers.add(id);
+    customerRows.push({ ...base, id, is_deleted: false, deleted_at: null });
+  }
+  for (const entry of (trash || []).filter((item: any) => item?.type === "customer" && item.data)) {
+    const base = customerToCloud(tenantId, entry.data);
+    const id = resolveCloudId(entry.data.id, entry.data.name, customerIndex.ids, customerIndex.byKey, () => base.id);
+    if (seenCustomers.has(id)) continue;
+    seenCustomers.add(id);
+    customerRows.push({ ...base, id, is_deleted: true, deleted_at: entry.deletedAt || new Date().toISOString() });
+  }
+  const customerIdByName = new Map(customerIndex.byKey);
+  customerRows.forEach((row) => { if (!row.is_deleted || !customerIdByName.has(lowerTr(row.name))) customerIdByName.set(lowerTr(row.name), row.id); });
+
+  const quoteRows: Record<string, any>[] = [];
+  const seenQuotes = new Set<string>();
+  const deletedCodes = new Set((trash || []).filter((entry: any) => entry?.type === "quote").map((entry: any) => entry.data?.orderCode).filter(Boolean));
+  const fallbackQuoteId = (quote: QuoteRecord) => stableUuid(tenantId + ":quote:" + String(quote.orderCode || quote.id || ""));
+  for (const quote of quotes || []) {
+    const id = resolveCloudId(quote.id, quote.orderCode, quoteIndex.ids, quoteIndex.byKey, () => fallbackQuoteId(quote));
+    if (seenQuotes.has(id)) continue;
+    seenQuotes.add(id);
+    const customerId = customerIdByName.get(lowerTr(quote.customerName)) || null;
+    quoteRows.push({ ...quoteToCloud(tenantId, quote, customerId, deletedCodes.has(quote.orderCode)), id });
+  }
+  for (const entry of (trash || []).filter((item: any) => item?.type === "quote" && item.data)) {
+    const quote = entry.data;
+    if ((quotes || []).some((item) => item.orderCode === quote.orderCode)) continue;
+    const id = resolveCloudId(quote.id, quote.orderCode, quoteIndex.ids, quoteIndex.byKey, () => fallbackQuoteId(quote));
+    if (seenQuotes.has(id)) continue;
+    seenQuotes.add(id);
+    quoteRows.push({ ...quoteToCloud(tenantId, { ...quote, deletedAt: entry.deletedAt }, null, true), id });
+  }
+  return { settingsRow, customerRows, quoteRows };
+}
+
+/**
+ * Called after a successful cloud snapshot load: records what the cloud already has,
+ * so the next sync uploads only rows the user actually changed.
+ */
+export function rememberSyncedTenantRows(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], cloudCustomers: any[], cloudQuotes: any[]) {
+  if (!tenantId) return;
+  const customerIndex = indexCloudRows(cloudCustomers, "name");
+  const quoteIndex = indexCloudRows(cloudQuotes, "order_code");
+  writeCloudIndex(tenantId, "customer-index", customerIndex);
+  writeCloudIndex(tenantId, "quote-index", quoteIndex);
+  const planned = buildTenantRows(tenantId, settings, customers, quotes, trash, customerIndex, quoteIndex);
+  writeSyncMap(tenantId, "settings-fp", rememberRows([planned.settingsRow], {}, "tenant_id"));
+  writeSyncMap(tenantId, "customer-fp", rememberRows(planned.customerRows, {}));
+  writeSyncMap(tenantId, "quote-fp", rememberRows(planned.quoteRows, {}));
+}
+
 /** Called after a cloud snapshot load: these tombstones already exist remotely. */
 export function markTombstonesSent(tenantId: string, ids: string[]) {
   if (!tenantId || !ids.length) return;
@@ -604,42 +735,41 @@ export function rememberSyncedFinanceRows(tenantId: string, rows: any[]) {
 
 export async function syncTenantSnapshot(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], financeEntries: any[] = [], financeCloudEnabled = false, deletedFinanceIds: string[] = [], deletedFinanceAt: Record<string, string> = {}) {
   if (!supabase) { publishSyncStatus("local"); return; }
-  await queueUpsert("tenant_settings", [settingsToCloud(tenantId, settings)], "tenant_id", false);
-  const { data: existingCustomers } = await supabase.from("customers").select("id,name,is_deleted").eq("tenant_id", tenantId);
-  const existingCustomerIds = new Map((existingCustomers || []).map((row: any) => [String(row.name).toLocaleLowerCase("tr"), row.id]));
-  const cloudCustomers = customers.map((customer) => ({
-    ...customerToCloud(tenantId, customer),
-    ...(existingCustomerIds.has(String(customer.name).toLocaleLowerCase("tr"))
-      ? { id: existingCustomerIds.get(String(customer.name).toLocaleLowerCase("tr")) }
-      : {}),
-  }));
-  if (cloudCustomers.length) await queueUpsert("customers", cloudCustomers, "id", false);
-  const byName = new Map(existingCustomerIds);
-  cloudCustomers.forEach((row: any) => byName.set(String(row.name).toLocaleLowerCase("tr"), row.id));
-  for (const entry of (trash || []).filter((item: any) => item.type === "customer" && item.data)) {
-    const id = existingCustomerIds.get(String(entry.data.name || "").toLocaleLowerCase("tr")) || customerToCloud(tenantId, entry.data).id;
-    await queueUpsert("customers", [{ ...customerToCloud(tenantId, entry.data), id, is_deleted: true, deleted_at: entry.deletedAt || new Date().toISOString() }], "id", false);
-  }
-  const deletedCodes = new Set((trash || []).filter((entry: any) => entry.type === "quote").map((entry: any) => entry.data?.orderCode).filter(Boolean));
-  for (const quote of quotes) {
-    const customerId = byName.get(String(quote.customerName || "").toLocaleLowerCase("tr")) as string | undefined;
-    const payload = quoteToCloud(tenantId, quote, customerId || null, deletedCodes.has(quote.orderCode));
-    const { data: existing } = await supabase.from("quotes").select("id").eq("tenant_id", tenantId).eq("order_code", quote.orderCode).maybeSingle();
-    if (existing?.id) {
-      await queueUpsert("quotes", [{ ...payload, id: existing.id }], "id", false);
-    } else {
-      await queueUpsert("quotes", [payload], "id", false);
-    }
-  }
-  // Eski/silinmiş cloud teklifleri dahil çöp kutusunu, cihazlar arası erişilebilir tut.
-  for (const entry of (trash || []).filter((item: any) => item.type === "quote" && item.data)) {
-    const quote = entry.data;
-    if (quotes.some((item) => item.orderCode === quote.orderCode)) continue;
-    const payload = quoteToCloud(tenantId, { ...quote, deletedAt: entry.deletedAt }, null, true);
-    const { data: existing } = await supabase.from("quotes").select("id").eq("tenant_id", tenantId).eq("order_code", quote.orderCode).maybeSingle();
-    if (existing?.id) await queueUpsert("quotes", [{ ...payload, id: existing.id }], "id", false);
-    else await queueUpsert("quotes", [payload], "id", false);
-  }
+  const nowIso = new Date().toISOString();
+  // One read per table (instead of one query per quote) to map legacy local ids.
+  const [customerRead, quoteRead] = await Promise.all([
+    supabase.from("customers").select("id,name,updated_at").eq("tenant_id", tenantId),
+    supabase.from("quotes").select("id,order_code").eq("tenant_id", tenantId),
+  ]);
+  let customerCloudRows: any[] | null = customerRead.error ? null : customerRead.data;
+  let customersHaveUpdatedAt = readSyncMap(tenantId, "caps")["customers.updated_at"] !== "no";
+  if (customerRead.error && customerRead.error.code === "42703") {
+    // Phase 1 migration not applied yet: customers.updated_at does not exist.
+    customersHaveUpdatedAt = false;
+    const retry = await supabase.from("customers").select("id,name").eq("tenant_id", tenantId);
+    customerCloudRows = retry.error ? null : retry.data;
+  } else if (!customerRead.error) customersHaveUpdatedAt = true;
+  writeSyncMap(tenantId, "caps", { ...readSyncMap(tenantId, "caps"), "customers.updated_at": customersHaveUpdatedAt ? "yes" : "no" });
+  // Offline / failed read: use the last known id index so queued rows keep their cloud ids.
+  const customerIndex = customerCloudRows ? indexCloudRows(customerCloudRows, "name") : readCloudIndex(tenantId, "customer-index");
+  const quoteIndex = !quoteRead.error && quoteRead.data ? indexCloudRows(quoteRead.data, "order_code") : readCloudIndex(tenantId, "quote-index");
+  if (customerCloudRows) writeCloudIndex(tenantId, "customer-index", customerIndex);
+  if (!quoteRead.error && quoteRead.data) writeCloudIndex(tenantId, "quote-index", quoteIndex);
+
+  const planned = buildTenantRows(tenantId, settings, customers, quotes, trash, customerIndex, quoteIndex);
+
+  const settingsFps = readSyncMap(tenantId, "settings-fp");
+  const settingsChanged = changedRows([planned.settingsRow], settingsFps, "tenant_id");
+  if (settingsChanged.length && await queueUpsert("tenant_settings", settingsChanged, "tenant_id", false)) writeSyncMap(tenantId, "settings-fp", rememberRows(settingsChanged, settingsFps, "tenant_id"));
+
+  const customerFps = readSyncMap(tenantId, "customer-fp");
+  const customersChanged = stampUpdatedAt(changedRows(planned.customerRows, customerFps), nowIso, customersHaveUpdatedAt);
+  if (customersChanged.length && await queueUpsert("customers", customersChanged, "id", false)) writeSyncMap(tenantId, "customer-fp", rememberRows(customersChanged, customerFps));
+
+  const quoteFps = readSyncMap(tenantId, "quote-fp");
+  const quotesChanged = stampUpdatedAt(changedRows(planned.quoteRows, quoteFps), nowIso);
+  if (quotesChanged.length && await queueUpsert("quotes", quotesChanged, "id", false)) writeSyncMap(tenantId, "quote-fp", rememberRows(quotesChanged, quoteFps));
+  const cloudCustomers = planned.customerRows;
   if (financeCloudEnabled && deletedFinanceIds.length) {
     // Each tombstone is sent once (insert-or-ignore keeps the original deleted_at in the cloud).
     const sent = readSyncSet(tenantId, "tombstones-sent");

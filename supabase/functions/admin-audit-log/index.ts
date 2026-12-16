@@ -1,3 +1,9 @@
+// MARH-LAB admin-audit-log edge function (hardened version, Batch B).
+// Changes vs. the deployed v4: constant-time admin credential check, rate limits on
+// authenticate and track_visit, no third-party IP lookup (ipwho.is removed; only
+// platform geo headers are used), and service-role tenant administration
+// (tenants_list, tenants_upsert, tenant_set_password, tenant_snapshot) so the
+// browser never needs table access with the anon key.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const allowedOrigins = new Set([
@@ -114,6 +120,169 @@ async function validSession(req: Request, service: ReturnType<typeof serviceClie
   }
 }
 
+
+async function sha256Bytes(value: string) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+}
+
+/** Constant-time string comparison (hash both sides so length does not leak). */
+async function constantTimeEqual(provided: unknown, expected: string) {
+  const [a, b] = await Promise.all([sha256Bytes(typeof provided === "string" ? provided : ""), sha256Bytes(expected)]);
+  let diff = 0;
+  for (let index = 0; index < a.length; index += 1) diff |= a[index] ^ b[index];
+  return diff === 0 && typeof provided === "string" && expected.length > 0;
+}
+
+const memoryBuckets = new Map<string, { start: number; hits: number }>();
+function memoryRateLimit(bucket: string, windowSeconds: number, max: number) {
+  const now = Date.now();
+  const entry = memoryBuckets.get(bucket);
+  if (!entry || now - entry.start > windowSeconds * 1000) { memoryBuckets.set(bucket, { start: now, hits: 1 }); return true; }
+  entry.hits += 1;
+  if (memoryBuckets.size > 5000) memoryBuckets.clear();
+  return entry.hits <= max;
+}
+
+async function clientKey(req: Request) {
+  const ip = clientIp(req) || "unknown";
+  const secret = env("MARHLAB_AUDIT_SECRET", "marhlab");
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode("rl:" + ip)))).slice(0, 32);
+}
+
+/** Returns true when the request is allowed. Uses the DB helper (phase 1) and falls back to per-isolate memory. */
+async function rateLimit(service: ReturnType<typeof serviceClient> | null, bucket: string, windowSeconds: number, max: number) {
+  if (service) {
+    try {
+      const { data, error } = await service.rpc("marhlab_rate_limit_hit", { p_bucket: bucket, p_window_seconds: windowSeconds, p_max: max });
+      if (!error && typeof data === "boolean") return data && memoryRateLimit(bucket, windowSeconds, max * 2);
+    } catch { /* fall back to memory */ }
+  }
+  return memoryRateLimit(bucket, windowSeconds, max);
+}
+
+function tooMany(req: Request, retryAfterSeconds: number) {
+  const response = json(req, { ok: false, error: "rate_limited", detail: "Çok fazla deneme yapıldı; lütfen biraz sonra tekrar deneyin." }, 429);
+  response.headers.set("Retry-After", String(retryAfterSeconds));
+  return response;
+}
+
+// ---- Tenant administration (service role; admin session required) ----
+const usernamePattern = /^[a-z0-9._-]{3,40}$/;
+const TENANT_COLUMNS = "id,username,company_name,owner_name,phone,city,plan,expires_at,is_active,created_at";
+
+function tenantEmail(username: string) {
+  return username + "@" + env("TENANT_EMAIL_DOMAIN", "tenants.marhlab.local");
+}
+
+function cleanText(value: unknown, max: number) {
+  return typeof value === "string" ? value.replace(/[ -]/g, "").trim().slice(0, max) : "";
+}
+
+async function listTenants(service: ReturnType<typeof serviceClient>) {
+  // deno-lint-ignore no-explicit-any
+  let result: { data: any[] | null; error: { code?: string } | null } = await service.from("tenants").select(TENANT_COLUMNS + ",auth_user_id").order("created_at", { ascending: false });
+  if (result.error && result.error.code === "42703") result = await service.from("tenants").select(TENANT_COLUMNS).order("created_at", { ascending: false });
+  if (result.error) throw dbFailure(result.error, "tenants_list");
+  return (result.data || []).map((row: Record<string, unknown>) => {
+    const { auth_user_id, ...rest } = row;
+    return { ...rest, has_login: Boolean(auth_user_id) };
+  });
+}
+
+async function findAuthUserByEmail(service: ReturnType<typeof serviceClient>, email: string) {
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await service.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw fail("auth_admin_failed", 500, "Supabase Auth kullanıcı listesi okunamadı.");
+    const found = data.users.find((user) => (user.email || "").toLowerCase() === email.toLowerCase());
+    if (found) return found;
+    if (data.users.length < 200) return null;
+  }
+  return null;
+}
+
+/** Creates or updates the firm's Auth user, links it, and blanks the legacy plaintext password. */
+async function setTenantPassword(service: ReturnType<typeof serviceClient>, tenant: { id: string; username: string; auth_user_id?: string | null; is_active?: boolean | null }, password: string) {
+  if (password.length < 8 || password.length > 72) throw fail("weak_password", 400, "Şifre 8-72 karakter olmalıdır.");
+  const email = tenantEmail(tenant.username);
+  let userId = tenant.auth_user_id || null;
+  if (userId) {
+    const { error } = await service.auth.admin.updateUserById(userId, { password, email, email_confirm: true, app_metadata: { tenant_id: tenant.id, role: "tenant" } });
+    if (error) userId = null;
+  }
+  if (!userId) {
+    const created = await service.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { tenant_id: tenant.id, role: "tenant" }, user_metadata: { username: tenant.username } });
+    if (created.error) {
+      const existing = await findAuthUserByEmail(service, email);
+      if (!existing) throw fail("auth_create_failed", 500, "Firma için giriş hesabı oluşturulamadı.");
+      const { error } = await service.auth.admin.updateUserById(existing.id, { password, email_confirm: true, app_metadata: { tenant_id: tenant.id, role: "tenant" } });
+      if (error) throw fail("auth_update_failed", 500, "Firma giriş şifresi güncellenemedi.");
+      userId = existing.id;
+    } else userId = created.data.user?.id || null;
+  }
+  if (!userId) throw fail("auth_create_failed", 500, "Firma için giriş hesabı oluşturulamadı.");
+  const link = await service.from("tenants").update({ auth_user_id: userId }).eq("id", tenant.id);
+  if (link.error) throw dbFailure(link.error, "tenant_link");
+  // Legacy column: '' works before phase 3 (NOT NULL) and disables the old plaintext login.
+  await service.from("tenants").update({ password: "" }).eq("id", tenant.id);
+  if (tenant.is_active === false) await service.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
+  return userId;
+}
+
+async function upsertTenants(service: ReturnType<typeof serviceClient>, input: unknown) {
+  if (!Array.isArray(input) || input.length > 200) throw fail("invalid_tenants", 400, "Firma listesi geçersiz.");
+  const results: Record<string, unknown>[] = [];
+  for (const raw of input) {
+    const item = (raw || {}) as Record<string, unknown>;
+    const username = cleanText(item.username, 40).toLowerCase();
+    if (!usernamePattern.test(username)) { results.push({ username, ok: false, error: "invalid_username" }); continue; }
+    const row: Record<string, unknown> = {
+      username,
+      company_name: cleanText(item.company_name, 160) || username,
+      owner_name: cleanText(item.owner_name, 160),
+      phone: cleanText(item.phone, 40),
+      city: cleanText(item.city, 80),
+      plan: cleanText(item.plan, 80) || "Starter (1 Aylık)",
+      expires_at: cleanText(item.expires_at, 40) || null,
+      is_active: item.is_active !== false,
+    };
+    const existing = await service.from("tenants").select("id,username,auth_user_id,is_active").eq("username", username).maybeSingle();
+    if (existing.error && existing.error.code !== "42703") throw dbFailure(existing.error, "tenants_upsert");
+    let tenant = existing.data as { id: string; username: string; auth_user_id?: string | null; is_active?: boolean | null } | null;
+    if (tenant) {
+      const { error } = await service.from("tenants").update(row).eq("id", tenant.id);
+      if (error) throw dbFailure(error, "tenants_upsert");
+    } else {
+      const id = validUuid(item.id) || crypto.randomUUID();
+      // password column is NOT NULL until phase 3; '' means "no legacy login".
+      const { data, error } = await service.from("tenants").insert({ id, ...row, password: "" }).select("id,username").single();
+      if (error) throw dbFailure(error, "tenants_upsert");
+      tenant = { ...(data as { id: string; username: string }), auth_user_id: null };
+    }
+    let passwordSet = false;
+    const password = typeof item.password === "string" ? item.password : "";
+    if (password) { await setTenantPassword(service, { ...tenant, is_active: row.is_active as boolean }, password); passwordSet = true; }
+    else if (tenant.auth_user_id && (tenant.is_active !== false) !== (row.is_active !== false)) {
+      await service.auth.admin.updateUserById(tenant.auth_user_id, { ban_duration: row.is_active === false ? "876000h" : "none" });
+    }
+    results.push({ username, id: tenant.id, ok: true, password_set: passwordSet });
+  }
+  return results;
+}
+
+async function tenantSnapshot(service: ReturnType<typeof serviceClient>, tenantId: string) {
+  const [settings, customers, quotes, finance, tombstones] = await Promise.all([
+    service.from("tenant_settings").select("*").eq("tenant_id", tenantId).maybeSingle(),
+    service.from("customers").select("*").eq("tenant_id", tenantId).order("created_at", { ascending: true }),
+    service.from("quotes").select("*,customer:customers(name,phone,address)").eq("tenant_id", tenantId).order("created_at", { ascending: false }),
+    service.from("financial_transactions").select("*").eq("tenant_id", tenantId).order("transaction_date", { ascending: false }),
+    service.from("financial_transaction_tombstones").select("id").eq("tenant_id", tenantId),
+  ]);
+  const error = settings.error || customers.error || quotes.error || finance.error || tombstones.error;
+  if (error) throw dbFailure(error, "tenant_snapshot");
+  return { settings: settings.data, customers: customers.data || [], quotes: quotes.data || [], financeEntries: finance.data || [], deletedFinanceIds: (tombstones.data || []).map((row: { id: string }) => row.id) };
+}
+
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (!value || typeof value !== "object") return value;
@@ -153,32 +322,9 @@ function requestLocation(req: Request) {
   return { country, city: city || region };
 }
 
-function isPublicIp(ip: string) {
-  if (ipv4Pattern.test(ip)) {
-    const parts = ip.split(".").map(Number);
-    return !(parts[0] === 10 || parts[0] === 127 || parts[0] === 0 || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168) || parts[0] >= 224);
-  }
-  const normalized = ip.toLowerCase();
-  return normalized !== "::1" && !normalized.startsWith("fe80:") && !normalized.startsWith("fc") && !normalized.startsWith("fd") && normalized !== "::";
-}
-
 async function resolveLocation(req: Request) {
-  const location = requestLocation(req);
-  if (location.country && location.city) return location;
-  const ip = clientIp(req);
-  if (!ip || !isPublicIp(ip)) return location;
-  try {
-    const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(2000), headers: { Accept: "application/json" } });
-    if (!response.ok) return location;
-    const result = await response.json();
-    if (result?.success === false) return location;
-    const rawCountry = String(result?.country_code || "").trim().toUpperCase();
-    const country = location.country || (countryPattern.test(rawCountry) ? rawCountry : null);
-    const city = location.city || normalizedHeaderValue(typeof result?.city === "string" ? result.city : null, 120);
-    return { country, city };
-  } catch {
-    return location;
-  }
+  // Only platform-provided geo headers; no third-party IP lookup (privacy + latency).
+  return requestLocation(req);
 }
 
 async function dailyVisitorHash(visitorId: string, day: string) {
@@ -365,8 +511,15 @@ Deno.serve(async (req) => {
     const configuredPassword = env("MARHLAB_ADMIN_PASSWORD");
 
     if (operation === "authenticate") {
-      if (!configuredPassword || body.username !== configuredUsername || body.password !== configuredPassword) return json(req, { ok: false, error: "invalid_admin_credentials", detail: "Admin kimlik bilgileri geçersiz." }, 401);
-      return json(req, { ok: true, token: await createSession(configuredUsername, serviceClient()), expires_in: 8 * 60 * 60 });
+      let limiter: ReturnType<typeof serviceClient> | null = null;
+      try { limiter = serviceClient(); } catch { limiter = null; }
+      const who = await clientKey(req);
+      // 5 attempts / 15 min per client, 30 / 15 min overall.
+      if (!(await rateLimit(limiter, "auth:" + who, 900, 5)) || !(await rateLimit(limiter, "auth:global", 900, 30))) return tooMany(req, 900);
+      const userOk = await constantTimeEqual(body.username, configuredUsername);
+      const passOk = await constantTimeEqual(body.password, configuredPassword);
+      if (!configuredPassword || !userOk || !passOk) return json(req, { ok: false, error: "invalid_admin_credentials", detail: "Admin kimlik bilgileri geçersiz." }, 401);
+      return json(req, { ok: true, token: await createSession(configuredUsername, limiter || serviceClient()), expires_in: 8 * 60 * 60 });
     }
 
     if (operation === "track_visit") {
@@ -375,6 +528,9 @@ Deno.serve(async (req) => {
       const rawPath = typeof body.path === "string" ? body.path : "";
       if (!visitorId || !deviceType || !rawPath.startsWith("/") || /[?#\u0000-\u001f]/.test(rawPath)) return json(req, { ok: false, error: "invalid_visit_payload" }, 400);
       const pagePath = rawPath.slice(0, 180);
+      const visitLimiter = serviceClient();
+      // 30 visits / 10 min per client; extra calls are accepted but not stored.
+      if (!(await rateLimit(visitLimiter, "visit:" + (await clientKey(req)), 600, 30))) return json(req, { ok: true, throttled: true });
       const visitDate = utcDate(new Date());
       const visitorHash = await dailyVisitorHash(visitorId, visitDate);
       const { country, city } = await resolveLocation(req);
@@ -393,6 +549,30 @@ Deno.serve(async (req) => {
 
     const service = serviceClient();
     if (!(await validSession(req, service))) return json(req, { ok: false, error: "admin_session_required", detail: "Geçerli admin audit oturumu gerekli." }, 401);
+    if (operation === "tenants_list") {
+      return json(req, { ok: true, tenants: await listTenants(service) });
+    }
+
+    if (operation === "tenants_upsert") {
+      return json(req, { ok: true, results: await upsertTenants(service, body.tenants) });
+    }
+
+    if (operation === "tenant_set_password") {
+      const username = cleanText(body.username, 40).toLowerCase();
+      const password = typeof body.password === "string" ? body.password : "";
+      const found = await service.from("tenants").select("id,username,auth_user_id,is_active").eq("username", username).maybeSingle();
+      if (found.error) throw dbFailure(found.error, "tenant_set_password");
+      if (!found.data) return json(req, { ok: false, error: "tenant_not_found", detail: "Firma bulunamadı." }, 404);
+      await setTenantPassword(service, found.data as { id: string; username: string; auth_user_id?: string | null; is_active?: boolean | null }, password);
+      return json(req, { ok: true, username });
+    }
+
+    if (operation === "tenant_snapshot") {
+      const tenantId = validUuid(body.tenant_id);
+      if (!tenantId) return json(req, { ok: false, error: "invalid_tenant_id" }, 400);
+      return json(req, { ok: true, snapshot: await tenantSnapshot(service, tenantId) });
+    }
+
     if (operation === "list") {
       const requestedLimit = Number(body.limit);
       const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 500) : 500;
