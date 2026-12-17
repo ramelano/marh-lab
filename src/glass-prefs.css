@@ -1,0 +1,52 @@
+/* ---- Liquid Glass tercihleri: ayar kartı ---- */
+.glass-prefs-card { display: grid; gap: 14px; }
+.glass-prefs-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--lg-border, rgba(255,255,255,.16)); background: var(--lg-well, rgba(6,10,28,.3)); }
+.glass-prefs-copy { min-width: 0; display: grid; gap: 3px; }
+.glass-prefs-copy b { font-size: 13px; color: var(--lg-text, #f5f7fc); }
+.glass-prefs-copy small, .glass-prefs-density small { font-size: 11.5px; line-height: 1.4; color: var(--lg-text-muted, #b7c0d3); overflow-wrap: anywhere; }
+.glass-switch { flex: 0 0 auto; position: relative; width: 50px; height: 30px; border-radius: 999px; border: 1px solid var(--lg-border, rgba(255,255,255,.2)); background: rgba(120,130,150,.45); cursor: pointer; transition: background .18s ease; }
+.glass-switch.is-on { background: #1f8f4e; border-color: #1f8f4e; }
+.glass-switch-knob { position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .18s ease; }
+.glass-switch.is-on .glass-switch-knob { transform: translateX(20px); }
+.glass-switch:focus-visible, .glass-seg button:focus-visible, .glass-prefs-auto:focus-visible { outline: 2px solid var(--brand, #0a84ff); outline-offset: 2px; }
+.glass-prefs-auto { justify-self: start; font-size: 12px; font-weight: 700; color: var(--lg-text, #f5f7fc); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.glass-prefs-density { display: grid; gap: 6px; }
+.glass-prefs-density > span { font-size: 12px; font-weight: 700; color: var(--lg-text, #f5f7fc); }
+.glass-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; border: 1px solid var(--lg-border, rgba(255,255,255,.16)); background: var(--lg-well, rgba(6,10,28,.3)); width: max-content; max-width: 100%; }
+.glass-seg button { min-width: 72px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: transparent; color: var(--lg-text, #f5f7fc); font-size: 12.5px; font-weight: 750; cursor: pointer; }
+.glass-seg button.is-active { background: var(--brand, #0a84ff); color: var(--brand-on, #0b1020); }
+.glass-seg button:disabled { opacity: .5; cursor: not-allowed; }
+.lg-root.lg-light .glass-prefs-copy b, .lg-root.lg-light .glass-prefs-density > span, .lg-root.lg-light .glass-prefs-auto { color: #0b1220; }
+.lg-root.lg-light .glass-prefs-copy small, .lg-root.lg-light .glass-prefs-density small { color: #3c4859; }
+.lg-root.lg-light .glass-seg button { color: #0b1220; }
+.lg-root.lg-light .glass-seg button.is-active { color: var(--brand-on, #0b1020); }
+
+/* ---- Cam yoğunluğu (yalnızca şeffaflık azaltılmamışken) ---- */
+html[data-lg-transparency="full"][data-lg-density="az"] .lg-root:not(.lg-light) { --lg-tint-a: rgb(255 255 255 / .08); --lg-tint-b: rgb(255 255 255 / .02); --lg-veil: rgb(10 14 34 / .10); --lg-chrome-a: rgb(255 255 255 / .09); --lg-chrome-b: rgb(255 255 255 / .03); --lg-chrome-veil: rgb(10 14 34 / .16); --lg-blur: blur(14px) saturate(190%) brightness(.92); }
+html[data-lg-transparency="full"][data-lg-density="yogun"] .lg-root:not(.lg-light) { --lg-tint-a: rgb(255 255 255 / .16); --lg-tint-b: rgb(255 255 255 / .08); --lg-veil: rgb(10 14 34 / .55); --lg-chrome-a: rgb(255 255 255 / .18); --lg-chrome-b: rgb(255 255 255 / .10); --lg-chrome-veil: rgb(10 14 34 / .62); --lg-sheet-veil: rgb(14 18 40 / .82); --lg-well: rgb(6 10 28 / .55); --lg-blur: blur(28px) saturate(170%) brightness(.9); }
+html[data-lg-transparency="full"][data-lg-density="az"] .lg-root.lg-light { --lg-tint-a: rgb(255 255 255 / .36); --lg-tint-b: rgb(255 255 255 / .16); --lg-veil: rgb(255 255 255 / .02); --lg-chrome-a: rgb(255 255 255 / .40); --lg-chrome-b: rgb(255 255 255 / .20); --lg-chrome-veil: rgb(255 255 255 / .04); --lg-blur: blur(14px) saturate(180%) brightness(1.04); }
+html[data-lg-transparency="full"][data-lg-density="yogun"] .lg-root.lg-light { --lg-tint-a: rgb(255 255 255 / .80); --lg-tint-b: rgb(255 255 255 / .62); --lg-veil: rgb(255 255 255 / .45); --lg-chrome-a: rgb(255 255 255 / .84); --lg-chrome-b: rgb(255 255 255 / .66); --lg-chrome-veil: rgb(255 255 255 / .50); --lg-sheet-veil: rgb(255 255 255 / .85); --lg-well: rgb(255 255 255 / .72); --lg-blur: blur(28px) saturate(160%) brightness(1.03); }
+
+/* ---- Şeffaflığı Azalt (kullanıcı seçimi veya sistem tercihi JS ile data-lg-transparency="reduced") ---- */
+html[data-lg-transparency="reduced"] .lg-root {
+  --lg-tint-a: #1a2142; --lg-tint-b: #1a2142; --lg-veil: #1a2142; --lg-chrome-a: #161d3a; --lg-chrome-b: #161d3a; --lg-chrome-veil: #161d3a; --lg-sheet-veil: #1a2142; --lg-well: #10162e; --lg-fill-ctl: #232b52; --lg-fill-ctl-hover: #2c3563; --lg-scrim: rgb(4 6 20 / .8);
+  --color-slate-950: #10162e; --color-slate-900: #1a2142; --color-slate-800: #232b52; --color-slate-700: #303a66;
+}
+html[data-lg-transparency="reduced"] .lg-root.lg-light {
+  --lg-tint-a: #fff; --lg-tint-b: #fff; --lg-veil: #fff; --lg-chrome-a: #fff; --lg-chrome-b: #fff; --lg-chrome-veil: #fff; --lg-sheet-veil: #fff; --lg-well: #f4f6fb; --lg-fill-ctl: #eef2f8; --lg-fill-ctl-hover: #e2e8f0; --lg-scrim: rgb(15 23 42 / .5);
+  --color-slate-950: #f4f6fb; --color-slate-900: #ffffff; --color-slate-800: #eef2f8; --color-slate-700: #dde3ec;
+}
+html[data-lg-transparency="reduced"] .lg-root::after { animation: none !important; display: none; }
+html[data-lg-transparency="reduced"] .lg-root *, html[data-lg-transparency="reduced"] .lg-root *::before, html[data-lg-transparency="reduced"] .lg-root *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-lg-transparency="reduced"] .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500) { background: rgb(var(--lg-glass-tint)) !important; }
+html[data-lg-transparency="reduced"] .lg-root .lg-tab-fab-orb, html[data-lg-transparency="reduced"] .lg-root .lg-fab, html[data-lg-transparency="reduced"] .lg-root .lg-empty-cta { background: rgb(var(--lg-glass-tint)) !important; }
+html[data-lg-transparency="reduced"] .lg-root .admin-shell :is(.firm-summary-modal, .admin-confirm) { background: #161d3a !important; }
+html[data-lg-transparency="reduced"] .lg-root.lg-light .admin-shell :is(.firm-summary-modal, .admin-confirm) { background: #ffffff !important; }
+html[data-lg-transparency="reduced"] .lg-root .fx-sheet { background: #1a2142 !important; }
+html[data-lg-transparency="reduced"] .lg-root.lg-light .fx-sheet { background: #ffffff !important; }
+
+/* Ayarlar sayfaları: WCAG AA kontrast (daha önce denetlenmemiş ekranlar) */
+.lg-root.lg-dark :is(button[aria-pressed="true"].bg-sky-500, button[aria-pressed="true"].bg-violet-500) { background-color: #0b55c4 !important; background-image: none !important; color: #ffffff !important; }
+.lg-root .bg-sky-500.text-slate-950, .lg-root label.bg-sky-500 { background-color: #075985 !important; background-image: none !important; color: #ffffff !important; }
+.lg-root.lg-light .admin-shell .admin-main :is(label, .profile-settings-card label, .admin-form-grid label) { color: #334155 !important; }
+.lg-root.lg-light .admin-shell .admin-main b { color: #0f172a; }
