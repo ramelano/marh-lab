@@ -209,6 +209,7 @@ function weekKey(date: Date) {
   return monday.toISOString().slice(0, 10);
 }
 
+const FEATURE_KEYS = ["quotes", "customers", "pdf_share", "cut_list", "branding", "data_export", "finance", "priority_support"];
 async function auditAdmin(ctx: Ctx, details: string, module: string, tenantId: string | null, extra: Record<string, unknown> = {}) {
   await ctx.service.from("audit_logs").insert({ idempotency_key: crypto.randomUUID(), actor: ctx.adminActor, tenant_id: tenantId, action: "update", module, record_id: tenantId, ip_address: ctx.clientIp(), user_agent: ctx.req.headers.get("user-agent")?.slice(0, 400) || null, device_type: null, source: "supabase-edge", details, before_data: null, after_data: extra, created_at: new Date().toISOString() });
 }
@@ -244,6 +245,78 @@ export async function handleAdmin(op: string, body: Record<string, unknown>, ctx
     await must(ctx, "branding_set", s.from("tenant_settings").upsert(patch, { onConflict: "tenant_id" }));
     await auditAdmin(ctx, "Firma markası güncellendi.", "branding", tenantId, { brand_color: patch.brand_color, accent_preset: patch.accent_preset });
     return ctx.json({ ok: true });
+  }
+  if (op === "features_list") {
+    let result: any = await s.from("tenant_features").select("tenant_id,finance_enabled,plan_id,finance_override,features,updated_at");
+    if (result.error && String(result.error.code || "") === "42703") result = await s.from("tenant_features").select("tenant_id,finance_enabled,updated_at");
+    if (result.error && ["PGRST205", "42P01"].includes(String(result.error.code || ""))) return ctx.json({ ok: true, features: [] });
+    if (result.error) return ctx.json({ ok: false, error: "features_list_failed" }, 500);
+    return ctx.json({ ok: true, features: result.data || [] });
+  }
+  if (op === "tenant_features_set") {
+    const tenantId = typeof body.tenant_id === "string" && /^[0-9a-f-]{36}$/i.test(body.tenant_id) ? body.tenant_id : "";
+    // finance_override: true/false = yönetici istisnası, null = pakete göre. Eski istemci finance_enabled gönderir (istisna sayılır).
+    const override = body.finance_override === null ? null : typeof body.finance_override === "boolean" ? body.finance_override : typeof body.finance_enabled === "boolean" ? body.finance_enabled : undefined;
+    if (!tenantId || override === undefined) return ctx.json({ ok: false, error: "invalid_features" }, 400);
+    const current = await must<any[]>(ctx, "features_get", s.from("tenant_features").select("plan_id,features").eq("tenant_id", tenantId));
+    const features = (current && current[0] && current[0].features) || {};
+    const planFinance = typeof features.finance === "boolean" ? features.finance : true;
+    const row = { tenant_id: tenantId, finance_override: override, finance_enabled: override === null ? planFinance : override, updated_at: new Date().toISOString() };
+    await must(ctx, "features_set", s.from("tenant_features").upsert(row, { onConflict: "tenant_id" }));
+    await auditAdmin(ctx, override === null ? "Muhasebe modülü pakete göre ayarlandı (" + (row.finance_enabled ? "açık" : "kapalı") + ")." : override ? "Muhasebe modülü açıldı (yönetici istisnası)." : "Muhasebe modülü kapatıldı (veriler korunur).", "features", tenantId, { finance_override: override, finance_enabled: row.finance_enabled });
+    return ctx.json({ ok: true, features: row });
+  }
+  if (op === "packages_list") {
+    const result = await s.from("plan_packages").select("*").order("sort_order", { ascending: true });
+    if (result.error && ["PGRST205", "42P01"].includes(String(result.error.code || ""))) return ctx.json({ ok: true, packages: [] });
+    if (result.error) return ctx.json({ ok: false, error: "packages_list_failed" }, 500);
+    return ctx.json({ ok: true, packages: result.data || [] });
+  }
+  if (op === "package_save") {
+    const id = String(body.id || "").trim().toLowerCase();
+    if (!/^[a-z0-9_-]{2,30}$/.test(id)) return ctx.json({ ok: false, error: "invalid_package", detail: "Paket kodu 2-30 karakter; küçük harf, rakam, - veya _ olmalı." }, 400);
+    const name = oneLine(body.name, 60);
+    if (!name) return ctx.json({ ok: false, error: "invalid_package", detail: "Paket adı zorunlu." }, 400);
+    const optMoney = (v: unknown) => (v === null || v === undefined || v === "" ? null : money(v));
+    const monthly = optMoney(body.monthly_price); const yearly = optMoney(body.yearly_price);
+    if ((body.monthly_price && monthly === null) || (body.yearly_price && yearly === null)) return ctx.json({ ok: false, error: "invalid_package", detail: "Fiyat geçersiz." }, 400);
+    const raw = (body.features && typeof body.features === "object") ? body.features as Record<string, unknown> : {};
+    const features: Record<string, boolean> = {};
+    for (const key of FEATURE_KEYS) features[key] = raw[key] === true;
+    const row = { id, name, description: text(body.description, 400), price_label: oneLine(body.price_label, 60) || null, monthly_price: monthly, yearly_price: yearly, currency: "TRY", features, sort_order: Math.trunc(Number(body.sort_order) || 0), is_active: body.is_active !== false, is_custom: body.is_custom === true, updated_at: new Date().toISOString() };
+    await must(ctx, "package_save", s.from("plan_packages").upsert(row, { onConflict: "id" }));
+    // Bu paketi kullanan firmaların özelliklerini güncelle (yönetici istisnası korunur).
+    const linked = await must<any[]>(ctx, "package_tenants", s.from("tenant_features").select("tenant_id,finance_override").eq("plan_id", id));
+    for (const item of linked || []) {
+      await must(ctx, "package_apply", s.from("tenant_features").update({ features, finance_enabled: item.finance_override === null || item.finance_override === undefined ? features.finance : item.finance_override, updated_at: new Date().toISOString() }).eq("tenant_id", item.tenant_id));
+    }
+    await auditAdmin(ctx, "Abonelik paketi kaydedildi: " + name + ".", "billing", null, { package: id });
+    return ctx.json({ ok: true, package: row, applied: (linked || []).length });
+  }
+  if (op === "tenant_plan_set") {
+    const tenantId = uuid(body.tenant_id);
+    const planId = String(body.plan_id || "").trim().toLowerCase();
+    if (!tenantId || !/^[a-z0-9_-]{2,30}$/.test(planId)) return ctx.json({ ok: false, error: "invalid_plan" }, 400);
+    const pkgs = await must<any[]>(ctx, "plan_get", s.from("plan_packages").select("*").eq("id", planId));
+    const pkg = pkgs && pkgs[0];
+    if (!pkg) return ctx.json({ ok: false, error: "invalid_plan", detail: "Paket bulunamadı." }, 404);
+    const current = await must<any[]>(ctx, "features_get", s.from("tenant_features").select("finance_override").eq("tenant_id", tenantId));
+    const override = current && current[0] ? current[0].finance_override : null;
+    const features = pkg.features || {};
+    const row = { tenant_id: tenantId, plan_id: planId, features, finance_override: override ?? null, finance_enabled: override === null || override === undefined ? features.finance !== false : override, updated_at: new Date().toISOString() };
+    await must(ctx, "plan_features", s.from("tenant_features").upsert(row, { onConflict: "tenant_id" }));
+    await must(ctx, "plan_tenant", s.from("tenants").update({ plan: pkg.name }).eq("id", tenantId));
+    await auditAdmin(ctx, "Firma paketi " + pkg.name + " olarak ayarlandı.", "tenants", tenantId, { plan_id: planId });
+    return ctx.json({ ok: true, features: row, plan: pkg.name });
+  }
+  if (op === "tenant_expiry_set") {
+    const tenantId = uuid(body.tenant_id);
+    const expires = body.expires_at === null ? null : isoDate(body.expires_at);
+    if (!tenantId || (body.expires_at !== null && !expires)) return ctx.json({ ok: false, error: "invalid_expiry", detail: "Bitiş tarihi geçersiz." }, 400);
+    const rows = await must<any[]>(ctx, "expiry_set", s.from("tenants").update({ expires_at: expires }).eq("id", tenantId).select("id,username,company_name,plan,expires_at,is_active"));
+    if (!rows || !rows.length) return ctx.json({ ok: false, error: "tenant_not_found" }, 404);
+    await auditAdmin(ctx, rows[0].company_name + " üyelik bitiş tarihi " + (expires || "süresiz") + " olarak kaydedildi.", "tenants", tenantId, { expires_at: expires, reason: oneLine(body.reason, 120) });
+    return ctx.json({ ok: true, tenant: rows[0] });
   }
   if (op === "branding_list") {
     const rows = await must<any[]>(ctx, "branding_list", s.from("tenant_settings").select("tenant_id,brand_color,accent_preset,logo_url"));

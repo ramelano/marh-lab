@@ -284,7 +284,27 @@ async function tenantSnapshot(service: ReturnType<typeof serviceClient>, tenantI
   ]);
   const error = settings.error || customers.error || quotes.error || finance.error || tombstones.error;
   if (error) throw dbFailure(error, "tenant_snapshot");
-  return { settings: settings.data, customers: customers.data || [], quotes: quotes.data || [], financeEntries: finance.data || [], deletedFinanceIds: (tombstones.data || []).map((row: { id: string }) => row.id) };
+  // Ön muhasebe ek tabloları (finance_pro migration). Tablo yoksa (eski şema) boş döner.
+  const optional = async (table: string, order: string) => {
+    const result = await service.from(table).select("*").eq("tenant_id", tenantId).order(order, { ascending: true });
+    if (result.error) { if (["PGRST205", "42P01"].includes(String(result.error.code || ""))) return []; throw dbFailure(result.error, "tenant_snapshot"); }
+    return result.data || [];
+  };
+  const [financeAccounts, financeTransfers, financeInstallments, financeRecurring, features] = await Promise.all([
+    optional("finance_accounts", "created_at"),
+    optional("finance_transfers", "transfer_date"),
+    optional("finance_installments", "due_date"),
+    optional("finance_recurring", "created_at"),
+    optional("tenant_features", "tenant_id"),
+  ]);
+  const [financeParties, financeBills, financeCheques, financeCashCounts] = await Promise.all([
+    optional("finance_parties", "created_at"),
+    optional("finance_bills", "bill_date"),
+    optional("finance_cheques", "due_date"),
+    optional("finance_cash_counts", "count_date"),
+  ]);
+  const financeEnabled = features.length ? features[0].finance_enabled !== false : true;
+  return { settings: settings.data, customers: customers.data || [], quotes: quotes.data || [], financeEntries: finance.data || [], deletedFinanceIds: (tombstones.data || []).map((row: { id: string }) => row.id), financeAccounts, financeTransfers, financeInstallments, financeRecurring, financeParties, financeBills, financeCheques, financeCashCounts, features: features[0] || null, financeEnabled };
 }
 
 function redact(value: unknown): unknown {

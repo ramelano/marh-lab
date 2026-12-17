@@ -1,7 +1,7 @@
 // Admin panel: sales (billing, demo inbox, announcements), security (login history, alerts,
 // session revoke), usage insights and legal settings. Data comes only from the admin edge function.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, Ban, Bell, CalendarClock, Check, CheckCircle2, CircleDollarSign, Download, FileSpreadsheet, Inbox, KeyRound, LogOut, Megaphone, MessageCircle, Palette, Phone, Plus, RefreshCw, Scale, Send, ShieldAlert, ShieldCheck, Trash2, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
+import { Activity, AlertTriangle, Ban, Bell, CalendarClock, Check, CheckCircle2, CircleDollarSign, Download, FileSpreadsheet, Inbox, KeyRound, Layers, Package, Pencil, LogOut, Megaphone, MessageCircle, Palette, Phone, Plus, RefreshCw, Scale, Send, ShieldAlert, ShieldCheck, Trash2, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
 import { adminApi, type Announcement, type Branding, type ConsentRow, type DemoRequest, type Insights } from "../lib/admin-api";
 import { formatTry, nextPaymentDraft, paymentStatus, reminderMessage, STATUS_LABELS, summarizeBilling, todayIso, whatsappUrl, type Payment, type Subscription } from "../lib/billing";
 import { countThisWeek, growthByMonth, healthScore, inactiveFirms, lastDays, lastWeeks, lastWeeksFromDays, moduleName, HEALTH_MODULES } from "../lib/health";
@@ -10,6 +10,8 @@ import { buildXlsx, downloadBytes, toCsv, XLSX_MIME } from "../lib/xlsx";
 import { DEMO_STATUS_LABELS } from "../lib/demo-request";
 import { expiryStatus } from "../lib/admin-firms";
 import { ACCENT_PRESETS, normalizeHexColor } from "../lib/brand";
+import { DEFAULT_PACKAGES, FEATURE_KEYS, FEATURE_LABELS, effectiveFinance, planIdFromName, priceText, type PlanFeatures, type PlanPackage } from "../lib/plans";
+import type { TenantFeatures } from "../lib/admin-api";
 import { LEGAL_DEFAULTS, LEGAL_PLACEHOLDERS, LOGIN_LOG_RETENTION_DAYS, TERMS_VERSION, type LegalInfo } from "../config/legal";
 import "./admin-extras.css";
 
@@ -381,12 +383,129 @@ function RevokeDialog({ firm, onClose, onDone }: { firm: ExtrasFirm; onClose: ()
 }
 
 // ------------------------------------------------------------------ firm drawer
-export function FirmExtras({ firm, showToast, onResetPassword }: { firm: ExtrasFirm; showToast: Toast; onResetPassword?: () => void }) {
+/** Paket özellikleri: muhasebe modülü firma bazında açılıp kapatılır. Kapatmak veriyi silmez, yalnızca gizler. */
+type FinanceMode = "plan" | "on" | "off";
+const modeOf = (override?: boolean | null): FinanceMode => (override === true ? "on" : override === false ? "off" : "plan");
+/** Firma çekmecesi: paket seçimi + paketin özellikleri + muhasebe istisnası (Pakete göre / Açık / Kapalı). */
+function PlanFeaturesBlock({ firm, features, packages, showToast, onSaved, onPlanChange }: { firm: ExtrasFirm; features: TenantFeatures | null; packages: PlanPackage[]; showToast: Toast; onSaved: () => void; onPlanChange?: (planName: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const list = packages.length ? packages : DEFAULT_PACKAGES;
+  const planId = features?.plan_id || planIdFromName(firm.plan, list);
+  const pkg = list.find((p) => p.id === planId);
+  const planFeatures: PlanFeatures | null = (features?.features && Object.keys(features.features).length ? features.features : pkg?.features) || null;
+  const mode = modeOf(features?.finance_override ?? (features && features.plan_id ? null : features && features.finance_enabled === false ? false : null));
+  const financeOn = features ? (features.plan_id || features.finance_override !== undefined ? effectiveFinance(features.finance_override, planFeatures) : features.finance_enabled !== false) : true;
+  const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); showToast(ok); onSaved(); } catch (error) { showToast("Kaydedilemedi: " + errText(error)); } finally { setBusy(false); } };
+  const choosePlan = (id: string) => { const next = list.find((p) => p.id === id); if (!next) return; void run(async () => { const res = await adminApi.setPlan(firm.id, id); onPlanChange?.(res?.plan || next.name); }, firm.companyName + " paketi " + next.name + " olarak ayarlandı."); };
+  const chooseMode = (next: FinanceMode) => void run(() => adminApi.setFinanceOverride(firm.id, next === "plan" ? null : next === "on"), next === "plan" ? "Muhasebe modülü pakete göre ayarlandı." : next === "on" ? "Muhasebe modülü açıldı (yönetici istisnası)." : "Muhasebe modülü kapatıldı (kayıtlar silinmez).");
+  return (
+    <section className="ax-firm-block">
+      <header><h3><Package size={15} />Paket ve özellikler</h3>{pkg && <span className="ax-pill is-paid" title={priceText(pkg)}>{pkg.name}</span>}</header>
+      {features === null ? <p className="admin-field-note">Özellik bilgisi okunamadı (sunucu güncel değil olabilir).</p> : (
+        <>
+          <label className="ax-field"><span>Abonelik paketi</span>
+            <select value={planId} disabled={busy} onChange={(e) => choosePlan(e.target.value)}>
+              {!planId && <option value="">Paket seçin…</option>}
+              {list.filter((p) => p.is_active !== false || p.id === planId).map((p) => <option key={p.id} value={p.id}>{p.name} — {priceText(p)}</option>)}
+            </select>
+          </label>
+          <ul className="ax-feature-chips" aria-label="Paket özellikleri">
+            {FEATURE_KEYS.map((key) => { const on = key === "finance" ? financeOn : planFeatures ? planFeatures[key] !== false : true; return <li key={key} className={on ? "is-on" : ""} title={FEATURE_LABELS[key].hint}>{on ? <Check size={12} /> : <X size={12} />}{FEATURE_LABELS[key].label}</li>; })}
+          </ul>
+          <div className="ax-feature-row is-stacked">
+            <span><b>Ön muhasebe modülü</b><small>Varsayılan olarak paketi izler. Gerekirse bu firma için açık veya kapalı istisna tanımlayın. Kapatmak kayıtları silmez, yalnızca gizler.</small></span>
+            <div className="ax-segment" role="radiogroup" aria-label="Muhasebe modülü">
+              {([["plan", "Pakete göre"], ["on", "Açık"], ["off", "Kapalı"]] as Array<[FinanceMode, string]>).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={mode === value} className={mode === value ? "is-active" : ""} disabled={busy} onClick={() => mode !== value && chooseMode(value)}>{label}</button>)}
+            </div>
+            <small className="ax-feature-state">Şu an: <b>{financeOn ? "Açık" : "Kapalı"}</b>{mode === "plan" ? " (paketten)" : " (yönetici istisnası)"}</small>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Yönetim › Satış › Paketler: paket listesi, özellik matrisi ve düzenleme. Fiyatlar yer tutucu; uydurma fiyat yok. */
+export function PackagesSection({ firms, showToast }: { firms: ExtrasFirm[]; showToast: Toast }) {
+  const data = useLoad(async () => { const [packages, features] = await Promise.all([adminApi.packages(), adminApi.features().catch(() => [] as TenantFeatures[])]); return { packages, features }; });
+  const [edit, setEdit] = useState<PlanPackage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const packages = data.data?.packages?.length ? data.data.packages : DEFAULT_PACKAGES;
+  const usage = (id: string) => firms.filter((f) => { const tf = data.data?.features.find((x) => x.tenant_id === f.id); return (tf?.plan_id || planIdFromName(f.plan, packages)) === id; });
+  const save = async (pkg: PlanPackage) => { setBusy(true); try { const res = await adminApi.savePackage(pkg); showToast(pkg.name + " kaydedildi" + (res?.applied ? "; " + res.applied + " firmaya uygulandı." : ".")); setEdit(null); await data.reload(); } catch (e) { showToast("Kaydedilemedi: " + errText(e)); } finally { setBusy(false); } };
+  if (data.loading && !data.data) return <section className="admin-card"><Skeleton rows={5} /></section>;
+  return (
+    <>
+      {data.error && <section className="admin-card"><ErrorBox message={data.error} onRetry={data.reload} /></section>}
+      <section className="ax-packages" aria-label="Abonelik paketleri">
+        {packages.map((p) => { const users = usage(p.id); return (
+          <article key={p.id} className={"ax-package" + (p.id === "pro" ? " is-featured" : "") + (p.is_active === false ? " is-off" : "")}>
+            <header><b title={p.name}>{p.name}</b>{p.id === "pro" && <span className="ax-pill is-paid">Önerilen</span>}{p.is_custom && <span className="ax-pill">Özel</span>}{p.is_active === false && <span className="ax-pill is-overdue">Satışta değil</span>}</header>
+            <strong className={"ax-package-price" + (priceText(p) === "Fiyat belirlenecek" ? " is-placeholder" : "")}>{priceText(p)}</strong>
+            <p title={p.description || ""}>{p.description || "Açıklama eklenmedi."}</p>
+            <ul>{FEATURE_KEYS.filter((k) => p.features?.[k]).map((k) => <li key={k}><Check size={12} />{FEATURE_LABELS[k].label}</li>)}</ul>
+            <footer><small>{users.length ? users.length + " firma: " + users.slice(0, 3).map((f) => f.companyName).join(", ") + (users.length > 3 ? "…" : "") : "Bu pakette firma yok"}</small><button className="admin-ghost" onClick={() => setEdit({ ...p, features: { ...p.features } })}><Pencil size={14} />Düzenle</button></footer>
+          </article>
+        ); })}
+      </section>
+      <section className="admin-card">
+        <div className="admin-card-head"><div><div className="admin-eyebrow">ÖZELLİK MATRİSİ</div><h2>Hangi pakette ne var?</h2><p>Özellikler paketten gelir. Firma çekmecesinden tek firmaya muhasebe istisnası verilebilir.</p></div><div className="ax-head-actions"><button className="admin-ghost" onClick={data.reload} disabled={data.loading}><RefreshCw size={14} className={data.loading ? "refresh-icon-spinning" : ""} />Yenile</button><button className="admin-primary" onClick={() => setEdit({ id: "", name: "", description: "", price_label: "", monthly_price: null, yearly_price: null, features: { quotes: true, customers: true, pdf_share: true }, sort_order: (packages.length + 1) * 10, is_active: true })}><Plus size={14} />Yeni paket</button></div></div>
+        <div className="ax-table-wrap"><table className="ax-table ax-matrix">
+          <thead><tr><th>Özellik</th>{packages.map((p) => <th key={p.id} title={p.name}>{p.name}</th>)}</tr></thead>
+          <tbody>
+            {FEATURE_KEYS.map((k) => <tr key={k}><td><b>{FEATURE_LABELS[k].label}</b><small>{FEATURE_LABELS[k].hint}</small></td>{packages.map((p) => <td key={p.id} className={p.features?.[k] ? "is-yes" : "is-no"} aria-label={p.features?.[k] ? "Var" : "Yok"}>{p.features?.[k] ? <Check size={15} /> : <X size={14} />}</td>)}</tr>)}
+            <tr className="is-price"><td><b>Fiyat</b><small>Yönetici tarafından belirlenir</small></td>{packages.map((p) => <td key={p.id}>{priceText(p)}</td>)}</tr>
+          </tbody>
+        </table></div>
+      </section>
+      {edit && <PackageDialog pkg={edit} busy={busy} isNew={!packages.some((p) => p.id === edit.id) || !edit.id} onClose={() => setEdit(null)} onSave={save} />}
+    </>
+  );
+}
+
+function PackageDialog({ pkg, busy, isNew, onClose, onSave }: { pkg: PlanPackage; busy: boolean; isNew: boolean; onClose: () => void; onSave: (p: PlanPackage) => void }) {
+  const [form, setForm] = useState<PlanPackage>(pkg);
+  const [error, setError] = useState("");
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/\./g, "").replace(",", ".")));
+  const submit = () => {
+    const id = (form.id || "").trim().toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c").replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "");
+    if (!form.name.trim()) return setError("Paket adı zorunlu.");
+    if (!/^[a-z0-9_-]{2,30}$/.test(id)) return setError("Paket kodu 2-30 karakter olmalı (ör. pro, standart).");
+    for (const v of [form.monthly_price, form.yearly_price]) if (v !== null && v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0)) return setError("Fiyat geçersiz.");
+    onSave({ ...form, id });
+  };
+  return (
+    <Modal title={isNew ? "Yeni paket" : form.name + " paketini düzenle"} onClose={onClose} wide>
+      <div className="ax-form">
+        <div className="ax-form-grid">
+          <label className="ax-field"><span>Paket adı</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, id: isNew && !pkg.id ? e.target.value : form.id })} placeholder="ör. Pro" /></label>
+          <label className="ax-field"><span>Paket kodu</span><input value={form.id} disabled={!isNew} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder="ör. pro" /></label>
+          <label className="ax-field"><span>Aylık fiyat (₺)</span><input inputMode="decimal" value={form.monthly_price ?? ""} onChange={(e) => setForm({ ...form, monthly_price: num(e.target.value) })} placeholder="Fiyat belirlenecek" /></label>
+          <label className="ax-field"><span>Yıllık fiyat (₺)</span><input inputMode="decimal" value={form.yearly_price ?? ""} onChange={(e) => setForm({ ...form, yearly_price: num(e.target.value) })} placeholder="Fiyat belirlenecek" /></label>
+          <label className="ax-field ax-span"><span>Fiyat etiketi (isteğe bağlı)</span><input value={form.price_label || ""} onChange={(e) => setForm({ ...form, price_label: e.target.value })} placeholder="Boş bırakılırsa fiyatlardan üretilir; fiyat yoksa “Fiyat belirlenecek” yazar" /></label>
+          <label className="ax-field ax-span"><span>Açıklama</span><textarea rows={2} value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+        </div>
+        <fieldset className="ax-feature-pick"><legend>Özellikler</legend>
+          {FEATURE_KEYS.map((k) => <label key={k} className={form.features?.[k] ? "is-on" : ""}><input type="checkbox" checked={Boolean(form.features?.[k])} onChange={(e) => setForm({ ...form, features: { ...form.features, [k]: e.target.checked } })} /><span><b>{FEATURE_LABELS[k].label}</b><small>{FEATURE_LABELS[k].hint}</small></span></label>)}
+        </fieldset>
+        <div className="ax-form-grid">
+          <label className="ax-check"><input type="checkbox" checked={form.is_active !== false} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />Satışta (yeni firmalara seçilebilir)</label>
+          <label className="ax-check"><input type="checkbox" checked={Boolean(form.is_custom)} onChange={(e) => setForm({ ...form, is_custom: e.target.checked })} />Firmaya özel fiyatlandırma</label>
+        </div>
+        {error && <p className="ax-form-error" role="alert">{error}</p>}
+        <p className="admin-field-note">Kaydettiğinizde bu paketi kullanan firmaların özellikleri hemen güncellenir (yönetici istisnaları korunur).</p>
+        <div className="admin-form-actions"><button className="admin-ghost" onClick={onClose}>Vazgeç</button><button className="admin-primary" disabled={busy} onClick={submit}><Check size={16} />{busy ? "Kaydediliyor…" : "Kaydet"}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange }: { firm: ExtrasFirm; showToast: Toast; onResetPassword?: () => void; onPlanChange?: (planName: string) => void }) {
   const cloud = isUuid(firm.id);
   const data = useLoad(async () => {
     if (!cloud) return null;
-    const [insights, events, branding, consents] = await Promise.all([adminApi.insights(), adminApi.loginEvents(firm.id, 50), adminApi.branding(), adminApi.consents()]);
-    return { insight: insights.tenants[firm.id], events, branding: branding.find((b) => b.tenant_id === firm.id), consent: consents.find((c) => c.tenant_id === firm.id) };
+    const [insights, events, branding, consents, features, packages] = await Promise.all([adminApi.insights(), adminApi.loginEvents(firm.id, 50), adminApi.branding(), adminApi.consents(), adminApi.features().catch(() => null), adminApi.packages().catch(() => [] as PlanPackage[])]);
+    return { insight: insights.tenants[firm.id], events, branding: branding.find((b) => b.tenant_id === firm.id), consent: consents.find((c) => c.tenant_id === firm.id), features: features === null ? null : (features.find((f) => f.tenant_id === firm.id) || { tenant_id: firm.id, finance_enabled: true }), packages };
   }, [firm.id]);
   const [revoke, setRevoke] = useState(false);
   if (!cloud) return <div className="ax-firm-extras"><p className="admin-field-note">Bu firma buluta kaydedildikten sonra kullanım, giriş geçmişi ve marka ayarları burada görünür.</p></div>;
@@ -416,6 +535,7 @@ export function FirmExtras({ firm, showToast, onResetPassword }: { firm: ExtrasF
         {alerts.length > 0 && <ul className="ax-alerts is-compact">{alerts.slice(0, 3).map((a, i) => <li key={i} className={"is-" + a.severity}><span className="ax-alert-ic">{a.severity === "danger" ? <ShieldAlert size={15} /> : <AlertTriangle size={15} />}</span><div className="ax-list-main"><b>{a.title}</b><small>{dt(a.at)} · {a.detail}</small></div></li>)}</ul>}
         {data.data?.events.length ? <LoginTable compact events={data.data.events.slice(0, 8)} /> : <p className="admin-field-note">Henüz giriş kaydı yok.</p>}
       </section>
+      <PlanFeaturesBlock firm={firm} features={data.data?.features ?? null} packages={data.data?.packages || []} showToast={showToast} onSaved={data.reload} onPlanChange={onPlanChange} />
       <BrandingBlock firm={firm} branding={data.data?.branding} showToast={showToast} onSaved={data.reload} />
       <section className="ax-firm-block">
         <header><h3><Scale size={15} />Sözleşme onayı</h3></header>
@@ -490,6 +610,7 @@ export function LegalSettingsCard({ firms, showToast }: { firms: ExtrasFirm[]; s
 
 export const EXTRA_SECTIONS: Record<string, { title: string; subtitle: string }> = {
   "sales-billing": { title: "Abonelik ve ödemeler", subtitle: "Paketler, aylık gelir, geciken ödemeler ve hatırlatmalar" },
+  "sales-packages": { title: "Abonelik paketleri", subtitle: "Paket içerikleri, özellik matrisi ve fiyat yer tutucuları" },
   "sales-demos": { title: "Demo talepleri", subtitle: "Ana sayfa formundan gelen satış fırsatları" },
   "sales-announcements": { title: "Duyurular", subtitle: "Firmalara uygulama içi mesaj gönderin" },
   "security-logins": { title: "Giriş geçmişi", subtitle: "Firma girişleri: IP, yaklaşık konum, cihaz ve tarayıcı" },

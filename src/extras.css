@@ -101,3 +101,24 @@
 }
 .mx-cookie.lg-glass{position:fixed!important;top:auto!important;right:auto!important}
 .mx-form-grid label .mx-opt{margin-top:-4px;font-size:11px}
+
+/* ---- Tur 2: giriş/yükleme durumları ve kaydırma kilidi ---- */
+html{scrollbar-gutter:stable}
+html.mh-scroll-locked,html.mh-scroll-locked body{overflow:hidden}
+@keyframes mh-spin{to{transform:rotate(360deg)}}
+.mh-spinner{display:inline-block;width:16px;height:16px;flex:0 0 16px;border-radius:999px;border:2.5px solid currentColor;border-right-color:transparent;animation:mh-spin .7s linear infinite;vertical-align:-3px}
+.mh-spinner.is-dark{color:#1c1302}
+.mh-spinner.is-lg{width:34px;height:34px;flex-basis:34px;border-width:3.5px}
+.mh-spinner-row{display:inline-flex;align-items:center;gap:10px;font-weight:700;opacity:.9}
+@media (prefers-reduced-motion:reduce){.mh-spinner{animation-duration:2s}}
+.mh-boot{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:24px;background:rgba(6,10,24,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.mh-boot-card{display:grid;justify-items:center;gap:10px;width:min(360px,100%);padding:28px 24px;border-radius:28px;text-align:center;color:#f5f7fc;background:linear-gradient(160deg,rgba(30,41,70,.92),rgba(15,23,42,.94));border:1px solid rgba(255,255,255,.16);box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.mh-boot-card .mh-spinner{color:#fbbf24}
+.mh-boot-card strong{font-size:18px;font-weight:850}
+.mh-boot-card span:not(.mh-spinner){font-size:13.5px;line-height:1.5;color:#cbd5e1}
+.mh-boot-card button{margin-top:6px;min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#e2e8f0;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.lg-light .mh-boot{background:rgba(232,238,248,.75)}
+.lg-light .mh-boot-card{color:#0f172a;background:rgba(255,255,255,.96);border-color:rgba(15,23,42,.12)}
+.lg-light .mh-boot-card span:not(.mh-spinner){color:#334155}
+.lg-light .mh-boot-card button{color:#0f172a;border-color:rgba(15,23,42,.2);background:rgba(15,23,42,.04)}
+
