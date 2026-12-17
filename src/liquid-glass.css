@@ -568,17 +568,17 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
 }
 /* Reduced transparency: solid surfaces, no blur, quiet background. */
 @media (prefers-reduced-transparency: reduce) {
-  .lg-root {
+  html:not([data-lg-transparency="full"]) .lg-root {
     --lg-tint-a: #1a2142; --lg-tint-b: #1a2142; --lg-veil: #1a2142; --lg-chrome-a: #161d3a; --lg-chrome-b: #161d3a; --lg-chrome-veil: #161d3a; --lg-sheet-veil: #1a2142; --lg-well: #10162e; --lg-fill-ctl: #232b52; --lg-scrim: rgb(4 6 20 / .8);
     --color-slate-950: #10162e; --color-slate-900: #1a2142; --color-slate-800: #232b52; --color-slate-700: #303a66;
   }
-  .lg-root.lg-light {
+  html:not([data-lg-transparency="full"]) .lg-root.lg-light {
     --lg-tint-a: #fff; --lg-tint-b: #fff; --lg-veil: #fff; --lg-chrome-a: #fff; --lg-chrome-b: #fff; --lg-chrome-veil: #fff; --lg-sheet-veil: #fff; --lg-well: #f4f6fb; --lg-fill-ctl: #eef2f8; --lg-scrim: rgb(15 23 42 / .5);
     --color-slate-950: #f4f6fb; --color-slate-900: #ffffff; --color-slate-800: #eef2f8; --color-slate-700: #dde3ec;
   }
-  .lg-root::after { display: none; }
-  .lg-root * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500) { background: rgb(var(--lg-glass-tint)) !important; }
+  html:not([data-lg-transparency="full"]) .lg-root::after { display: none; }
+  html:not([data-lg-transparency="full"]) .lg-root * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html:not([data-lg-transparency="full"]) .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500) { background: rgb(var(--lg-glass-tint)) !important; }
 }
 @media (prefers-contrast: more) {
   .lg-root { --lg-border: rgb(255 255 255 / .45); --lg-hairline: rgb(255 255 255 / .35); --lg-veil: rgb(10 14 34 / .6); }
@@ -734,8 +734,8 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
 @media (max-width: 768px) { .lg-root .lg-toast { font-size: 14px; } }
 
 @media (prefers-reduced-transparency: reduce) {
-  .lg-root .lg-empty, .lg-root .lg-tab-fab-orb, .lg-root .lg-fab { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .lg-root .lg-tab-fab-orb, .lg-root .lg-fab, .lg-root .lg-empty-cta { background: rgb(var(--lg-glass-tint)) !important; }
+  html:not([data-lg-transparency="full"]) .lg-root .lg-empty, html:not([data-lg-transparency="full"]) .lg-root .lg-tab-fab-orb, html:not([data-lg-transparency="full"]) .lg-root .lg-fab { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html:not([data-lg-transparency="full"]) .lg-root .lg-tab-fab-orb, html:not([data-lg-transparency="full"]) .lg-root .lg-fab, html:not([data-lg-transparency="full"]) .lg-root .lg-empty-cta { background: rgb(var(--lg-glass-tint)) !important; }
 }
 @media print { .lg-root .lg-fab, .lg-root .lg-tab-fab { display: none !important; } }
 /* Toast sits under the floating header capsule on phones. */

@@ -38,6 +38,10 @@ import { analyticsAllowed, CONSENT_EVENT } from "./lib/consent";
 import { acceptTerms, dismissAnnouncement, memberBootstrap, recordMemberEvent, reportLoginFailed, type MemberAnnouncement } from "./lib/member-api";
 import "./extras.css";
 import "./landing.css";
+import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, adminGlassKey, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
+import { GlassSettingsCard } from "./components/GlassSettingsCard";
+import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
+const routeOverlayIsOnboarding = () => { try { return new URLSearchParams(window.location.hash.split("?")[1] || "").get("overlay") === "onboarding"; } catch { return false; } };
 import {
   customerFromCloud,
   fetchAdminTenants,
@@ -2025,6 +2029,28 @@ export default function App() {
     catch { return { displayName: "MARH-LAB Admin", title: "MARH-LAB", subtitle: "CONTROL TOWER", logoUrl: "" }; }
   });
   useEffect(() => { try { localStorage.setItem("marhlab.admin.brand.v1", JSON.stringify(adminBrandSettings)); } catch { showToast("Marka ayarları bu tarayıcıda saklanamadı."); } }, [adminBrandSettings]);
+  // Liquid Glass tercihleri kullanıcı başına: yönetici ve her firma ayrı anahtar.
+  const [adminGlassPrefs, setAdminGlassPrefs] = useState<GlassPrefs>(() => readGlassPrefs(adminGlassKey()));
+  const [memberGlassPrefs, setMemberGlassPrefs] = useState<GlassPrefs>(() => ({ reduce: "auto", density: "orta" }));
+  const [systemTransparency, setSystemTransparency] = useState(() => readSystemTransparency());
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const queries = ["(prefers-reduced-transparency: reduce)", "(prefers-contrast: more)"].map((q) => window.matchMedia(q));
+    const update = () => setSystemTransparency(readSystemTransparency());
+    queries.forEach((m) => m.addEventListener?.("change", update));
+    return () => queries.forEach((m) => m.removeEventListener?.("change", update));
+  }, []);
+  useEffect(() => {
+    if (viewMode === "member" && firmSettings.username) setMemberGlassPrefs(readGlassPrefs(memberGlassKey(firmSettings.username)));
+  }, [viewMode, firmSettings.username]);
+  const activeGlassPrefs = viewMode === "admin" ? adminGlassPrefs : memberGlassPrefs;
+  useEffect(() => { applyGlassPrefs(activeGlassPrefs, systemTransparency); }, [activeGlassPrefs, systemTransparency, viewMode]);
+  const updateGlassPrefs = (patch: Partial<GlassPrefs>) => {
+    const next = normalizeGlassPrefs({ ...activeGlassPrefs, ...patch });
+    if (viewMode === "admin") { setAdminGlassPrefs(next); writeGlassPrefs(adminGlassKey(), next); }
+    else { setMemberGlassPrefs(next); writeGlassPrefs(memberGlassKey(firmSettings.username), next); }
+  };
+
   const [adminUiSettings, setAdminUiSettings] = useState<AdminUiSettings>(() => {
     try { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard", ...JSON.parse(localStorage.getItem("marhlab.admin.ui.v1") || "{}") }; }
     catch { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard" }; }
@@ -2207,6 +2233,13 @@ export default function App() {
         }
         supportReadOnlyRef.current = readOnlySupport;
         if (!tenant) tenant = await fetchTenant(username);
+        // Başlık ve kurulum için buluttaki firma adı: yerel ayarlarda ad boşsa buluttaki adı kullan (buluta yazılmaz).
+        if (!cancelled && tenant && typeof tenant.company_name === "string" && tenant.company_name.trim()) {
+          const cloudName = tenant.company_name.trim();
+          setFirmSettings((prev) => (prev.companyName && prev.companyName.trim() ? prev : { ...prev, companyName: cloudName }));
+          setAdminFirms((prev) => prev.some((f) => String(f.username || "").toLowerCase() === username.toLowerCase()) ? prev.map((f) => String(f.username || "").toLowerCase() === username.toLowerCase() && !String(f.companyName || "").trim() ? { ...f, companyName: cloudName } : f) : [...prev, normalizeAdminFirm({ ...tenantFromCloud(tenant), password: "" })]);
+          // Yeni cihazda kurulum penceresi açıldıysa ve bulutta profil doluysa kapat.
+        }
         if (!tenant) { if (!cancelled) { setTenantCloudReady(true); setSyncBusy(false); publishSyncStatus("queued", "Bu firma bulutta bulunamadı; yerel kayıtlar korunuyor."); } return; }
         if (cancelled) return;
         if (!snapshot) snapshot = await fetchTenantSnapshot(tenant.id);
@@ -2485,7 +2518,7 @@ export default function App() {
     const normalized = session.username;
     const firm = adminFirms.find((item) => String(item.username || "").toLowerCase() === normalized) || { username: normalized, companyName: normalized };
     const prefix = "marhlab.tenant." + normalized + ".";
-    const storedSettings = readStoredObject(prefix + "settings");
+    const storedSettings = mergeStoredSettings({}, readStoredObject(prefix + "settings"));
     setActiveTenantUsername(normalized);
     setCloudTenantId("");
     setTenantCloudReady(false);
@@ -2663,7 +2696,7 @@ export default function App() {
       setCloudTenantId("");
       setTenantCloudReady(false);
       const prefix = `marhlab.tenant.${normalized}.`;
-      const storedSettings = readStoredObject(prefix + "settings");
+      const storedSettings = mergeStoredSettings({}, readStoredObject(prefix + "settings"));
       setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings }));
       setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer));
       setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
@@ -2681,7 +2714,7 @@ export default function App() {
       void recordAdminAudit({ actor: normalized, action: "login", module: "authentication", tenant_id: firm.id || null, record_id: firm.id, details: `${firm.companyName} firma oturumu açıldı.` });
       const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings });
       setOnboardingForm({ companyName: onboarding.companyName || "", logoUrl: onboarding.logoUrl || "", ownerName: onboarding.ownerName || "", phone: onboarding.phone || "", email: onboarding.email || "", cityDistrict: onboarding.cityDistrict || firm.city || "", address: onboarding.address || "" });
-      if (!onboarding.onboardingCompleted) navigateRoute({ viewMode: "member", memberTab: "home", overlay: "onboarding" });
+      if (!isOnboardingDone(onboarding, firm)) navigateRoute({ viewMode: "member", memberTab: "home", overlay: "onboarding" });
       return;
     }
     setLoginError("Kullanıcı adı veya şifre hatalı.");
@@ -3400,7 +3433,7 @@ export default function App() {
                   </div>
                   <div>
                     <div className="font-extrabold text-sm text-white leading-tight">
-                      {firmSettings.companyName || "Firma"}
+                      {headerCompanyName(firmSettings, adminFirms.find((f) => String(f.username || "").toLowerCase() === String(firmSettings.username || "").toLowerCase()))}
                     </div>
                     <div className="text-[11px] text-slate-400">
                       Teklif, ISO CAD &amp; Müşteri Yönetimi
@@ -4648,6 +4681,7 @@ export default function App() {
             {/* SEKME 5: AYARLAR */}
             {memberTab === "settings" && (
               <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
+                <GlassSettingsCard prefs={memberGlassPrefs} system={systemTransparency} onChange={updateGlassPrefs} />
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması &amp; Marka Rengi</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz ve firma vurgu renginiz bu cihazdaki firma ayarlarıyla birlikte kaydedilir.</p></div>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Üye paneli görünümü">
@@ -4962,7 +4996,7 @@ export default function App() {
             setAdminSupportFirm(firm); setLoginUser(firm.username); setLoginPass(""); setActiveTenantUsername(normalized);
             setCloudTenantId(""); setTenantCloudReady(false); setFinanceCloudEnabled(false);
             const prefix = `marhlab.tenant.${normalized}.`;
-            const savedSettings = readStoredObject(prefix + "settings");
+            const savedSettings = mergeStoredSettings({}, readStoredObject(prefix + "settings"));
             setFirmSettings(normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", city: firm.city || "", ...savedSettings }));
             setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer)); setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
             setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry)); setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
@@ -4983,6 +5017,9 @@ export default function App() {
           onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); showToast("Tüm admin oturumları sonlandırıldı."); }}
           brandSettings={adminBrandSettings}
           onBrandChange={setAdminBrandSettings}
+          glassPrefs={adminGlassPrefs}
+          glassSystem={systemTransparency}
+          onGlassChange={updateGlassPrefs}
           uiSettings={adminUiSettings}
           onUiChange={setAdminUiSettings}
           firmSummaries={adminFirmSummaries}

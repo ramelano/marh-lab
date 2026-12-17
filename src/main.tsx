@@ -5,6 +5,7 @@ import "./styles.css";
 import "./shadcn-theme.css";
 import "./liquid-glass.css";
 import "./round2-fixes.css";
+import "./glass-prefs.css";
 import { startLiquidRefraction } from "./lib/liquid-refraction";
 
 type ErrorBoundaryState = {
