@@ -1,6 +1,6 @@
 // Minimal dependency-free .xlsx writer (stored ZIP + SpreadsheetML), plus CSV (pure, unit tested).
 export type Cell = string | number | null | undefined;
-export type Sheet = { name: string; rows: Cell[][] };
+export type Sheet = { name: string; rows: Cell[][]; moneyCols?: number[] };
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -21,14 +21,19 @@ export function columnName(index: number) {
   while (n > 0) { const r = (n - 1) % 26; name = String.fromCharCode(65 + r) + name; n = Math.floor((n - 1) / 26); }
   return name;
 }
-function sheetXml(rows: Cell[][]) {
+function sheetXml(rows: Cell[][], moneyCols: number[] = []) {
+  const money = new Set(moneyCols);
+  const widths: number[] = [];
+  rows.forEach((row) => row.forEach((cell, c) => { const len = cell === null || cell === undefined ? 0 : typeof cell === "number" ? 14 : String(cell).length; widths[c] = Math.min(60, Math.max(widths[c] || 8, len + 2)); }));
+  const cols = widths.length ? "<cols>" + widths.map((w, i) => "<col min=\"" + (i + 1) + "\" max=\"" + (i + 1) + "\" width=\"" + (w || 10) + "\" customWidth=\"1\"/>").join("") + "</cols>" : "";
   const body = rows.map((row, r) => "<row r=\"" + (r + 1) + "\">" + row.map((cell, c) => {
     const ref = columnName(c) + (r + 1);
-    if (typeof cell === "number" && Number.isFinite(cell)) return "<c r=\"" + ref + "\"><v>" + cell + "</v></c>";
+    if (typeof cell === "number" && Number.isFinite(cell)) return "<c r=\"" + ref + "\"" + (r > 0 && money.has(c) ? " s=\"2\"" : "") + "><v>" + cell + "</v></c>";
     if (cell === null || cell === undefined || cell === "") return "";
     return "<c r=\"" + ref + "\" t=\"inlineStr\"" + (r === 0 ? " s=\"1\"" : "") + "><is><t xml:space=\"preserve\">" + escapeXml(String(cell)) + "</t></is></c>";
   }).join("") + "</row>").join("");
-  return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>" + body + "</sheetData></worksheet>";
+  const pane = rows.length > 1 ? "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>" : "";
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" + pane + cols + "<sheetData>" + body + "</sheetData></worksheet>";
 }
 function safeSheetName(name: string, used: Set<string>) {
   let base = name.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Sayfa";
@@ -74,8 +79,8 @@ export function buildXlsx(sheets: Sheet[]) {
     { name: "_rels/.rels", data: enc.encode("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>") },
     { name: "xl/workbook.xml", data: enc.encode("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>" + names.map((name, i) => "<sheet name=\"" + escapeXml(name) + "\" sheetId=\"" + (i + 1) + "\" r:id=\"rId" + (i + 1) + "\"/>").join("") + "</sheets></workbook>") },
     { name: "xl/_rels/workbook.xml.rels", data: enc.encode("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + names.map((_, i) => "<Relationship Id=\"rId" + (i + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet" + (i + 1) + ".xml\"/>").join("") + "<Relationship Id=\"rId" + (names.length + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>") },
-    { name: "xl/styles.xml", data: enc.encode("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"2\"><xf/><xf fontId=\"1\" applyFont=\"1\"/></cellXfs></styleSheet>") },
-    ...sheets.map((sheet, i) => ({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: enc.encode(sheetXml(sheet.rows)) })),
+    { name: "xl/styles.xml", data: enc.encode("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0.00\\ &quot;₺&quot;\"/></numFmts><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"3\"><xf/><xf fontId=\"1\" applyFont=\"1\"/><xf numFmtId=\"164\" applyNumberFormat=\"1\"/></cellXfs></styleSheet>") },
+    ...sheets.map((sheet, i) => ({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: enc.encode(sheetXml(sheet.rows, sheet.moneyCols)) })),
   ];
   return zip(files);
 }

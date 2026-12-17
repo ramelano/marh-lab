@@ -1,21 +1,24 @@
 // "Para Geldi" / "Para Çıktı": kısa, adım adım, Türkçe ve teknik olmayan form.
 import React, { useMemo, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Briefcase, Camera, Check, ChevronLeft, Coins, Fuel, Hammer, House, Package, Paperclip, Percent, Receipt, Undo2, User, Users, Wallet, Wrench, Zap } from "lucide-react";
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHODS, VAT_RATES, round2, type CustomerLike, type FinanceAccount, type FinanceEntry, type FinanceInstallment, type JobStatus } from "./model";
+import { ArrowDownLeft, ArrowUpRight, Banknote, Briefcase, Camera, Check, ChevronLeft, Coins, Fuel, Hammer, House, Lock, Package, Paperclip, Percent, Receipt, Truck, Undo2, User, Users, Wallet, Wrench, Zap } from "lucide-react";
+import { DOCUMENT_TYPES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHODS, VAT_RATES, addDays, isLocked, nextDocumentNo, round2, type CustomerLike, type FinanceAccount, type FinanceCheque, type FinanceEntry, type FinanceInstallment, type FinanceParty, type JobStatus } from "./model";
 import { Field, Sheet, parseAmount, tl, dateTR } from "./ui";
 import type { ReceiptApi } from "./receipts";
 
-export type MoneyIntent = { direction: "in" | "out"; entry?: FinanceEntry; quoteId?: string; customerKey?: string; installment?: FinanceInstallment; amount?: number };
+export type MoneyIntent = { direction: "in" | "out"; entry?: FinanceEntry; quoteId?: string; customerKey?: string; installment?: FinanceInstallment; amount?: number; partyId?: string; method?: string };
+export type MoneyExtra = { cheque?: FinanceCheque };
+const CHEQUE_METHODS = ["Çek", "Senet"];
 type Target = { type: "job"; jobId: string } | { type: "customer"; key: string } | { type: "none" };
 
 const EXPENSE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "Malzeme": Package, "İşçilik": Hammer, "Kira": House, "Yakıt / Ulaşım": Fuel, "Fatura (elektrik, su, internet)": Zap, "Vergi / SGK": Percent, "Maaş": Users, "Ekipman": Wrench, "Diğer gider": Coins,
+  "Malzeme": Package, "İşçilik": Hammer, "Kira": House, "Yakıt / Ulaşım": Fuel, "Fatura (elektrik, su, internet)": Zap, "Vergi / SGK": Percent, "Maaş": Users, "Ekipman": Wrench, "Tedarikçi ödemesi": Truck, "Diğer gider": Coins,
 };
 const lower = (v: unknown) => String(v || "").trim().toLocaleLowerCase("tr");
 
-export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountId, vatEnabled, defaultVatRate, today, receipts, onSave, onClose, showToast }: {
+export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountId, vatEnabled, defaultVatRate, today, receipts, onSave, onClose, showToast, parties = [], chequeAccountId = "", lockedUntil = "", receiptPrefix = "MKB", existingDocNos = [] }: {
   intent: MoneyIntent; jobs: JobStatus[]; customers: CustomerLike[]; accounts: FinanceAccount[]; defaultAccountId: string; vatEnabled: boolean; defaultVatRate: number; today: string;
-  receipts: ReceiptApi | null; onSave: (entry: FinanceEntry) => void; onClose: () => void; showToast: (m: string) => void;
+  receipts: ReceiptApi | null; onSave: (entry: FinanceEntry, extra?: MoneyExtra) => void; onClose: () => void; showToast: (m: string) => void;
+  parties?: FinanceParty[]; chequeAccountId?: string; lockedUntil?: string; receiptPrefix?: string; existingDocNos?: string[];
 }) {
   const editing = intent.entry;
   const isIn = intent.direction === "in";
@@ -30,15 +33,24 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
     return { type: "none" };
   };
   const [target, setTarget] = useState<Target>(initialTarget);
-  const [step, setStep] = useState(() => (editing || intent.quoteId || intent.installment ? 2 : 1));
+  const [step, setStep] = useState(() => (editing || intent.quoteId || intent.installment || (intent.partyId && !isIn) ? 2 : 1));
   const [kind, setKind] = useState<string>(editing?.kind || (isIn ? "income" : "expense"));
-  const [category, setCategory] = useState(editing?.category || (isIn ? "" : ""));
+  const [category, setCategory] = useState(editing?.category || (intent.partyId && !isIn ? "Tedarikçi ödemesi" : ""));
+  const liveParties = parties.filter((p) => !p.isDeleted && (!p.isArchived || p.id === (intent.partyId || editing?.partyId)));
+  const [partyId, setPartyId] = useState(intent.partyId || editing?.partyId || "");
+  const editingCheque = Boolean(editing?.chequeId);
+  const [chequeNo, setChequeNo] = useState("");
+  const [chequeBank, setChequeBank] = useState("");
+  const [chequeDrawer, setChequeDrawer] = useState("");
+  const [chequeDue, setChequeDue] = useState(addDays(today, 30));
+  const [docType, setDocType] = useState(editing ? editing.documentType || "" : isIn ? "makbuz" : "");
+  const [docNo, setDocNo] = useState(editing ? editing.documentNo || "" : isIn ? nextDocumentNo(existingDocNos, receiptPrefix, Number(today.slice(0, 4)) || new Date().getFullYear()) : "");
   const presetJob = target.type === "job" ? jobs.find((j) => j.job.id === target.jobId) : undefined;
   const [amountText, setAmountText] = useState(() => {
     const v = editing?.amount ?? intent.installment?.amount ?? intent.amount ?? (presetJob && !presetJob.done ? presetJob.remaining : undefined);
     return v ? String(v).replace(".", ",") : "";
   });
-  const [method, setMethod] = useState(editing ? editing.paymentMethod || "" : "Nakit");
+  const [method, setMethod] = useState(editing ? editing.paymentMethod || "" : intent.method || "Nakit");
   const [accountId, setAccountId] = useState(editing?.accountId || defaultAccountId || accounts[0]?.id || "");
   const [date, setDate] = useState(editing?.date || today);
   const [vatRate, setVatRate] = useState<number | null>(editing ? (editing.vatRate ?? null) : vatEnabled ? defaultVatRate : null);
@@ -58,9 +70,14 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
   const isRefund = kind === "refund";
   const accent = isIn ? "is-in" : "is-out";
 
+  const isCheque = CHEQUE_METHODS.includes(method) && !isRefund;
+  const newCheque = isCheque && !editingCheque;
   const save = async () => {
     if (!Number.isFinite(amount) || amount <= 0) { showToast("Tutar sıfırdan büyük olmalıdır."); setStep(2); return; }
     if (!date) { showToast("Tarih seçin."); return; }
+    if (isLocked(date, lockedUntil) || (editing && isLocked(editing.date, lockedUntil))) { showToast("Bu tarih kapanmış döneme ait (" + lockedUntil.split("-").reverse().join(".") + " ve öncesi). Ayarlar'dan dönem kilidini açabilirsiniz."); return; }
+    if (newCheque && !chequeDue) { showToast("Çek/senet vade tarihini girin."); setStep(2); return; }
+    if (category === "Tedarikçi ödemesi" && !partyId && !payee.trim()) { showToast("Kime ödendiğini seçin."); setStep(3); return; }
     if (isRefund && !customerName) { showToast("İade için müşteri seçin."); setStep(1); return; }
     setBusy(true);
     let attachmentPath = editing?.attachmentPath || "";
@@ -74,6 +91,9 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
     const costJob = !isIn && !isRefund && costJobId ? jobs.find((j) => j.job.id === costJobId) : undefined;
     const refundJob = isRefund ? selectedJob : undefined;
     const job = isIn ? selectedJob : costJob || refundJob;
+    const party = !isIn && !isRefund ? liveParties.find((p) => p.id === partyId) : undefined;
+    const chequeId = editing?.chequeId || (newCheque ? crypto.randomUUID() : "");
+    const outCheque = newCheque && !isIn;
     const entry: FinanceEntry = {
       ...(editing || {}),
       id: idRef.current,
@@ -85,18 +105,28 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
       vatRate: vatEnabled || (editing && editing.vatRate != null) ? vatRate : null,
       description: description.trim() || (isIn ? (selectedJob ? selectedJob.job.orderCode + " tahsilatı" : "Gelir") : isRefund ? "Müşteriye iade" : category || "Gider"),
       category: isIn ? category || (selectedJob ? "Tahsilat" : "Diğer gelir") : isRefund ? "Müşteriye iade" : category || "Diğer gider",
-      customerName: isIn || isRefund ? customerName : payee.trim(),
+      customerName: isIn || isRefund ? customerName : party ? party.name : payee.trim(),
       customerId: isIn || isRefund ? customerId : "",
       quoteId: job ? job.job.id : "",
       quoteCode: job ? job.job.orderCode : "",
       installmentId: intent.installment?.id || editing?.installmentId || "",
       attachmentPath,
-      dueDate: editing?.dueDate || "",
-      isClosed: editing?.isClosed || false,
+      dueDate: outCheque ? chequeDue : editing?.dueDate || "",
+      isClosed: outCheque ? false : editing?.isClosed || false,
+      partyId: party ? party.id : "",
+      documentType: docNo.trim() ? docType || "diger" : "",
+      documentNo: docNo.trim(),
+      chequeId,
       updatedAt: new Date().toISOString(),
     };
+    if (newCheque && isIn && chequeAccountId) entry.accountId = chequeAccountId;
+    const cheque: FinanceCheque | undefined = newCheque ? {
+      id: chequeId, kind: method === "Senet" ? "senet" : "cek", direction: isIn ? "in" : "out", serialNo: chequeNo.trim(), bankName: method === "Senet" ? "" : chequeBank.trim(), drawerName: isIn ? chequeDrawer.trim() || customerName : "",
+      partyId: party ? party.id : "", customerId: isIn ? customerId : "", customerName: isIn ? customerName : "", quoteId: job ? job.job.id : "", quoteCode: job ? job.job.orderCode : "",
+      amount: round2(amount), issueDate: date, dueDate: chequeDue, status: "portfolio", entryId: entry.id, updatedAt: entry.updatedAt,
+    } : undefined;
     setBusy(false);
-    onSave(entry);
+    onSave(entry, cheque ? { cheque } : undefined);
   };
 
   const steps = isIn ? ["Kimden?", "Ne kadar?", "Not / belge"] : ["Ne için?", "Ne kadar?", "Not / belge"];
@@ -196,8 +226,19 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
               {editing && !editing.paymentMethod && <button type="button" className={method === "" ? "is-active" : ""} onClick={() => setMethod("")}>Belirtilmemiş</button>}
             </div>
           </div>
+          {isCheque && (editingCheque ? <p className="fx-hint"><Banknote className="w-3.5 h-3.5 inline" /> Bu kayıt bir çek/senede bağlı; durumunu Çek/Senet sekmesinden yönetin.</p> : (
+            <div className="fx-cheque-box">
+              <p className="fx-q"><Banknote className="w-4 h-4 inline" /> {method} bilgileri</p>
+              <div className="fx-grid2">
+                <Field label="Vade tarihi"><input className="fx-input" type="date" value={chequeDue} onChange={(e) => setChequeDue(e.target.value)} /></Field>
+                <Field label={method + " no (isteğe bağlı)"}><input className="fx-input" value={chequeNo} maxLength={40} onChange={(e) => setChequeNo(e.target.value)} /></Field>
+                {method === "Çek" && <Field label="Banka (isteğe bağlı)"><input className="fx-input" value={chequeBank} maxLength={60} onChange={(e) => setChequeBank(e.target.value)} placeholder="Örn. Ziraat Bankası" /></Field>}
+                {isIn && <Field label="Keşideci (isteğe bağlı)"><input className="fx-input" value={chequeDrawer} maxLength={120} onChange={(e) => setChequeDrawer(e.target.value)} placeholder={customerName || "Çeki yazan kişi/firma"} /></Field>}
+              </div>
+              <p className="fx-hint">{isIn ? "Müşterinin borcundan hemen düşer; para “Çek/Senet Portföyü”nde bekler. Vadesinde Çek/Senet sekmesinden tahsil edin veya ciro edin." : "Vade gününe kadar kasadan düşmez; Vadeler'de görünür. Ödenince Çek/Senet sekmesinden “Ödendi” deyin."}</p>
+            </div>))}
           <div className="fx-grid2">
-            {accounts.length > 1 && <Field label={isIn ? "Hangi hesaba girdi?" : "Hangi hesaptan çıktı?"}>
+            {accounts.length > 1 && !(newCheque && isIn) && <Field label={isIn ? "Hangi hesaba girdi?" : (newCheque && !isIn) ? "Hangi hesaptan ödenecek?" : "Hangi hesaptan çıktı?"}>
               <select className="fx-input" value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.filter((a) => !a.isArchived || a.id === accountId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
             </Field>}
             <Field label="Tarih"><input className="fx-input" type="date" value={date} max="2100-12-31" onChange={(e) => setDate(e.target.value)} /></Field>
@@ -215,7 +256,13 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
         <div className="fx-stack">
           <Field label="Kısa not (isteğe bağlı)"><input className="fx-input" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} placeholder={isIn ? "Örn. 2. taksit, havale ile" : "Örn. 10 adet profil"} /></Field>
           {!isIn && !isRefund && <>
-            <Field label="Kime ödendi? (isteğe bağlı)"><input className="fx-input" value={payee} maxLength={120} onChange={(e) => setPayee(e.target.value)} placeholder="Tedarikçi / usta adı" /></Field>
+            {liveParties.length > 0 && <Field label={category === "Tedarikçi ödemesi" ? "Hangi cariye ödendi?" : "Bir cariye mi ödendi? (isteğe bağlı)"} hint="Seçerseniz o tedarikçinin/ustanın borcundan düşer.">
+              <select className="fx-input" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
+                <option value="">Cari seçmeden (elle yaz)</option>
+                {liveParties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Field>}
+            {!partyId && <Field label="Kime ödendi? (isteğe bağlı)"><input className="fx-input" value={payee} maxLength={120} onChange={(e) => setPayee(e.target.value)} placeholder="Tedarikçi / usta adı" /></Field>}
             {jobs.length > 0 && <Field label="Bir işin maliyeti mi? (isteğe bağlı)" hint="Seçerseniz iş kârlılığı raporunda bu işin maliyetine yazılır; müşteri alacağını değiştirmez.">
               <select className="fx-input" value={costJobId} onChange={(e) => setCostJobId(e.target.value)}>
                 <option value="">Hiçbir işe bağlama</option>
@@ -225,6 +272,10 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
           </>}
           {isIn && <Field label="Kategori"><select className="fx-input" value={category || (selectedJob ? "Tahsilat" : "Diğer gelir")} onChange={(e) => setCategory(e.target.value)}>{INCOME_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
           {!isIn && !isRefund && <Field label="Kategori"><select className="fx-input" value={category || "Diğer gider"} onChange={(e) => setCategory(e.target.value)}>{[...new Set([...EXPENSE_CATEGORIES, category].filter(Boolean))].map((c) => <option key={c}>{c}</option>)}</select></Field>}
+          <div className="fx-grid2">
+            <Field label="Belge türü"><select className="fx-input" value={docType} onChange={(e) => { setDocType(e.target.value); if (e.target.value === "makbuz" && !docNo) setDocNo(nextDocumentNo(existingDocNos, receiptPrefix, Number(date.slice(0, 4)))); }}><option value="">Belge yok</option>{DOCUMENT_TYPES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
+            <Field label="Belge no" hint={docType === "makbuz" ? "Otomatik verildi; değiştirebilirsiniz." : undefined}><input className="fx-input" value={docNo} maxLength={60} onChange={(e) => setDocNo(e.target.value)} placeholder={docType ? "Örn. ABC2026000123" : ""} disabled={!docType} /></Field>
+          </div>
           <div className="fx-field"><span>Fiş / fatura fotoğrafı (isteğe bağlı)</span>
             {receipts ? (
               <label className="fx-file">
@@ -238,7 +289,9 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
             <div><small>Tutar</small><b>{Number.isFinite(amount) ? tl(amount) : "—"}</b></div>
             <div><small>Tarih</small><b>{dateTR(date)}</b></div>
             <div><small>Ödeme</small><b>{method || "Belirtilmemiş"}</b></div>
-            {accounts.length > 1 && <div><small>Hesap</small><b><Wallet className="w-3.5 h-3.5 inline" /> {accounts.find((a) => a.id === accountId)?.name || "—"}</b></div>}
+            {accounts.length > 1 && <div><small>Hesap</small><b><Wallet className="w-3.5 h-3.5 inline" /> {newCheque && isIn ? "Çek/Senet Portföyü" : accounts.find((a) => a.id === accountId)?.name || "—"}</b></div>}
+            {newCheque && <div><small>Vade</small><b>{dateTR(chequeDue)}</b></div>}
+            {lockedUntil && isLocked(date, lockedUntil) && <div className="is-warn"><small>Dönem</small><b><Lock className="w-3.5 h-3.5 inline" /> Kilitli</b></div>}
           </div>
         </div>
       )}

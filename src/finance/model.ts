@@ -25,6 +25,10 @@ export type FinanceEntry = {
   installmentId?: string;
   attachmentPath?: string;
   recurringId?: string;
+  partyId?: string;
+  documentType?: string;
+  documentNo?: string;
+  chequeId?: string;
   updatedAt?: string;
 };
 export type AccountType = "cash" | "bank" | "card" | "other";
@@ -32,15 +36,27 @@ export type FinanceAccount = { id: string; name: string; type: AccountType; open
 export type FinanceTransfer = { id: string; fromAccountId: string; toAccountId: string; amount: number; date: string; description?: string; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
 export type FinanceInstallment = { id: string; quoteId?: string; quoteCode?: string; customerId?: string; customerName: string; direction: "in" | "out"; amount: number; dueDate: string; description?: string; status: "open" | "paid" | "cancelled"; paidEntryId?: string; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
 export type FinanceRecurring = { id: string; name: string; category: string; amount: number; accountId?: string; paymentMethod?: string; dayOfMonth: number; startPeriod: string; isActive: boolean; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
-export type FinanceExtras = { accounts: FinanceAccount[]; transfers: FinanceTransfer[]; installments: FinanceInstallment[]; recurring: FinanceRecurring[] };
+export type PartyKind = "supplier" | "subcontractor" | "other";
+export type FinanceParty = { id: string; name: string; kind: PartyKind; phone?: string; email?: string; taxOffice?: string; taxNo?: string; iban?: string; address?: string; note?: string; openingBalance: number; isArchived?: boolean; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
+export type FinanceBill = { id: string; partyId: string; date: string; dueDate?: string; amount: number; documentType?: string; documentNo?: string; category?: string; quoteId?: string; quoteCode?: string; description?: string; vatRate?: number | null; attachmentPath?: string; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
+export type ChequeStatus = "portfolio" | "collected" | "endorsed" | "paid" | "bounced" | "returned" | "cancelled";
+export type FinanceCheque = { id: string; kind: "cek" | "senet"; direction: "in" | "out"; serialNo?: string; bankName?: string; drawerName?: string; partyId?: string; customerId?: string; customerName?: string; quoteId?: string; quoteCode?: string; amount: number; issueDate?: string; dueDate: string; status: ChequeStatus; entryId?: string; settleEntryId?: string; endorsedPartyId?: string; note?: string; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
+export type FinanceCashCount = { id: string; date: string; accountId: string; expected: number; counted: number; difference: number; breakdown?: Record<string, number>; note?: string; adjustmentEntryId?: string; isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string };
+export type FinanceExtras = { accounts: FinanceAccount[]; transfers: FinanceTransfer[]; installments: FinanceInstallment[]; recurring: FinanceRecurring[]; parties: FinanceParty[]; bills: FinanceBill[]; cheques: FinanceCheque[]; cashCounts: FinanceCashCount[] };
 export type CustomerLike = { id: string; name: string };
 export type JobLike = { id: string; orderCode: string; customerName: string; total: number; date?: string; projectTitle?: string };
 
-export const EMPTY_EXTRAS: FinanceExtras = { accounts: [], transfers: [], installments: [], recurring: [] };
+export const EMPTY_EXTRAS: FinanceExtras = { accounts: [], transfers: [], installments: [], recurring: [], parties: [], bills: [], cheques: [], cashCounts: [] };
+/** Eski yedek/yerel kayıtlarda olmayan dizileri tamamlar. */
+export function normalizeExtras(value: Partial<FinanceExtras> | null | undefined): FinanceExtras {
+  const v = value || {};
+  const arr = <T,>(x: T[] | undefined) => (Array.isArray(x) ? x : []);
+  return { accounts: arr(v.accounts), transfers: arr(v.transfers), installments: arr(v.installments), recurring: arr(v.recurring), parties: arr(v.parties), bills: arr(v.bills), cheques: arr(v.cheques), cashCounts: arr(v.cashCounts) };
+}
 export const PAYMENT_METHODS = ["Nakit", "Havale/EFT", "Kredi kartı", "Çek", "Senet", "Diğer"];
 export const UNSPECIFIED_METHOD = "Belirtilmemiş";
 export const INCOME_CATEGORIES = ["Tahsilat", "Kapora", "Diğer gelir"];
-export const EXPENSE_CATEGORIES = ["Malzeme", "İşçilik", "Kira", "Yakıt / Ulaşım", "Fatura (elektrik, su, internet)", "Vergi / SGK", "Maaş", "Ekipman", "Diğer gider"];
+export const EXPENSE_CATEGORIES = ["Malzeme", "İşçilik", "Kira", "Yakıt / Ulaşım", "Fatura (elektrik, su, internet)", "Vergi / SGK", "Maaş", "Ekipman", "Tedarikçi ödemesi", "Diğer gider"];
 export const KIND_LABELS: Record<string, string> = { income: "Para geldi", expense: "Para çıktı", refund: "İade", adjustment_in: "Düzeltme (+)", adjustment_out: "Düzeltme (−)" };
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = { cash: "Nakit kasa", bank: "Banka", card: "Kredi kartı", other: "Diğer" };
 export const VAT_RATES = [0, 1, 10, 20];
@@ -323,8 +339,8 @@ export function customerStatement(customerKey: string, jobs: JobLike[], entries:
 }
 
 // ------------------------------ Vadeler ------------------------------
-export type DueItem = { id: string; source: "installment" | "entry"; date: string; amount: number; direction: "in" | "out"; title: string; detail: string; overdue: boolean; installment?: FinanceInstallment; entry?: FinanceEntry };
-export function dueItems(installments: FinanceInstallment[], entries: FinanceEntry[], today: string, customers: CustomerLike[] = []) {
+export type DueItem = { id: string; source: "installment" | "entry" | "cheque" | "bill"; date: string; amount: number; direction: "in" | "out"; title: string; detail: string; overdue: boolean; installment?: FinanceInstallment; entry?: FinanceEntry; cheque?: FinanceCheque; bill?: FinanceBill };
+export function dueItems(installments: FinanceInstallment[], entries: FinanceEntry[], today: string, customers: CustomerLike[] = [], more: { cheques?: FinanceCheque[]; bills?: FinanceBill[]; parties?: FinanceParty[] } = {}) {
   const customersById = new Map(customers.map((c) => [String(c.id), c]));
   const items: DueItem[] = [];
   for (const inst of installments) {
@@ -333,7 +349,21 @@ export function dueItems(installments: FinanceInstallment[], entries: FinanceEnt
   }
   for (const e of entries) {
     if (isRealized(e)) continue;
+    if (e.chequeId && (more.cheques || []).some((c) => c.id === e.chequeId && !c.isDeleted)) continue; // çek satırı ayrıca listelenir
     items.push({ id: e.id, source: "entry", date: e.dueDate || "", amount: round2(e.amount), direction: isIncomingKind(String(e.kind)) ? "in" : "out", title: displayCustomerName(e, customersById) || e.description || "Vadeli hareket", detail: [e.quoteCode, e.description].filter(Boolean).join(" • "), overdue: (e.dueDate || "") < today, entry: e });
+  }
+  const partyName = (id?: string) => (more.parties || []).find((p) => p.id === id)?.name || "";
+  for (const c of more.cheques || []) {
+    if (c.isDeleted || c.status !== "portfolio") continue;
+    const label = (c.kind === "senet" ? "Senet" : "Çek") + (c.serialNo ? " No " + c.serialNo : "");
+    items.push({ id: "chq-" + c.id, source: "cheque", date: c.dueDate, amount: round2(c.amount), direction: c.direction, title: c.direction === "in" ? (c.customerName || c.drawerName || "Alınan " + label) : (partyName(c.partyId) || "Verilen " + label), detail: [label, c.bankName, c.quoteCode].filter(Boolean).join(" • "), overdue: c.dueDate < today, cheque: c });
+  }
+  const paidByBill = billPayments(more.bills || [], entries, more.parties || []);
+  for (const b of more.bills || []) {
+    if (b.isDeleted || !b.dueDate) continue;
+    const open = round2(b.amount - (paidByBill.get(b.id) || 0));
+    if (open <= 0) continue;
+    items.push({ id: "bill-" + b.id, source: "bill", date: b.dueDate, amount: open, direction: "out", title: partyName(b.partyId) || "Tedarikçi borcu", detail: [docLabel(b.documentType, b.documentNo), b.description].filter(Boolean).join(" • "), overdue: b.dueDate < today, bill: b });
   }
   return items.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -400,4 +430,197 @@ export function filterEntries(entries: FinanceEntry[], filter: EntryFilter, cust
     }
     return true;
   }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+}
+
+
+// ------------------------------ Belge (fatura / irsaliye / makbuz) ------------------------------
+export const DOCUMENT_TYPES = [
+  { value: "fatura", label: "Fatura" },
+  { value: "e-arsiv", label: "e-Arşiv fatura" },
+  { value: "irsaliye", label: "İrsaliye" },
+  { value: "fis", label: "Fiş" },
+  { value: "makbuz", label: "Tahsilat makbuzu" },
+  { value: "dekont", label: "Banka dekontu" },
+  { value: "diger", label: "Diğer belge" },
+];
+export function docLabel(type?: string, no?: string) {
+  const label = DOCUMENT_TYPES.find((d) => d.value === type)?.label || "";
+  return [label, no].filter(Boolean).join(" ");
+}
+/** "MKB-2026-0007" biçiminde, aynı yıl ve önekteki en büyük numaranın bir fazlası. */
+export function nextDocumentNo(existing: Array<string | undefined>, prefix = "MKB", year = new Date().getFullYear()) {
+  const clean = String(prefix || "MKB").toLocaleUpperCase("tr").replace(/[^A-Z0-9ĞÜŞİÖÇ]/g, "").slice(0, 8) || "MKB";
+  const head = clean + "-" + year + "-";
+  let max = 0;
+  for (const value of existing) { const v = String(value || ""); if (v.startsWith(head)) { const n = Number(v.slice(head.length)); if (Number.isFinite(n) && n > max) max = n; } }
+  return head + String(max + 1).padStart(4, "0");
+}
+
+// ------------------------------ Dönem kapama ------------------------------
+/** Kapanmış döneme (lockedUntil dahil) ait tarih mi? */
+export function isLocked(date: string | undefined, lockedUntil: string | null | undefined) {
+  return Boolean(lockedUntil && date && String(date).slice(0, 10) <= String(lockedUntil).slice(0, 10));
+}
+
+// ------------------------------ Cariler (tedarikçi / usta) ------------------------------
+export const PARTY_KIND_LABELS: Record<PartyKind, string> = { supplier: "Tedarikçi", subcontractor: "Usta / Taşeron", other: "Diğer cari" };
+/** Alışların ödenen kısmı: cariye yapılan ödemeler önce açılış borcunu, sonra en eski alıştan başlayarak (FIFO) kapatır. */
+export function billPayments(bills: FinanceBill[], entries: FinanceEntry[], parties: FinanceParty[] = []) {
+  const map = new Map<string, number>();
+  const pool = new Map<string, number>();
+  for (const e of entries) {
+    if (!e.partyId) continue; const k = String(e.kind); const a = Number(e.amount) || 0;
+    const sign = k === "expense" || k === "adjustment_out" ? 1 : k === "income" || k === "adjustment_in" || k === "refund" ? -1 : 0;
+    pool.set(e.partyId, (pool.get(e.partyId) || 0) + sign * a);
+  }
+  for (const p of parties) if (pool.has(p.id) && Number(p.openingBalance) > 0) pool.set(p.id, pool.get(p.id)! - Number(p.openingBalance));
+  const sorted = bills.filter((b) => !b.isDeleted).sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
+  for (const b of sorted) {
+    const avail = Math.max(0, pool.get(b.partyId) || 0);
+    const used = Math.min(avail, Number(b.amount) || 0);
+    map.set(b.id, round2(used));
+    pool.set(b.partyId, avail - used);
+  }
+  return map;
+}
+export type PartyBalance = { party: FinanceParty; billed: number; paid: number; balance: number; lastDate: string; openBills: number };
+/** Bakiye = açılış + alışlar − ödemeler (+ tedarikçiden gelen iade). Pozitif: biz borçluyuz. Vadeli ödemeler (verilen çek) de ödemeden sayılır. */
+export function partyBalances(parties: FinanceParty[], bills: FinanceBill[], entries: FinanceEntry[]): PartyBalance[] {
+  const map = new Map<string, PartyBalance>();
+  for (const p of parties) if (!p.isDeleted) map.set(p.id, { party: p, billed: 0, paid: 0, balance: round2(Number(p.openingBalance) || 0), lastDate: "", openBills: 0 });
+  for (const b of bills) {
+    if (b.isDeleted) continue; const row = map.get(b.partyId); if (!row) continue;
+    row.billed += Number(b.amount) || 0; if (b.date > row.lastDate) row.lastDate = b.date;
+  }
+  for (const e of entries) {
+    if (!e.partyId) continue; const row = map.get(e.partyId); if (!row) continue;
+    const k = String(e.kind); const a = Number(e.amount) || 0;
+    if (k === "expense" || k === "adjustment_out") row.paid += a; else if (k === "income" || k === "adjustment_in" || k === "refund") row.paid -= a;
+    if (e.date > row.lastDate) row.lastDate = e.date;
+  }
+  const paidByBill = billPayments(bills, entries, parties);
+  for (const b of bills) { if (b.isDeleted) continue; const row = map.get(b.partyId); if (row && round2(b.amount - (paidByBill.get(b.id) || 0)) > 0) row.openBills += 1; }
+  return [...map.values()].map((r) => ({ ...r, billed: round2(r.billed), paid: round2(r.paid), balance: round2(r.balance + r.billed - r.paid) }))
+    .sort((a, b) => b.balance - a.balance || a.party.name.localeCompare(b.party.name, "tr"));
+}
+export type PartyStatementRow = { date: string; description: string; ref: string; debit: number; credit: number; balance: number };
+/** Tedarikçi ekstresi: Alış = alacak (bizim borcumuz artar), ödeme = borç. */
+export function partyStatement(party: FinanceParty, bills: FinanceBill[], entries: FinanceEntry[], from = "", to = "9999-12-31") {
+  type Ev = { date: string; description: string; ref: string; debit: number; credit: number; order: number };
+  const evs: Ev[] = [];
+  for (const b of bills) if (!b.isDeleted && b.partyId === party.id) evs.push({ date: b.date, description: b.description || (b.category ? b.category + " alışı" : "Alış"), ref: docLabel(b.documentType, b.documentNo), debit: 0, credit: round2(b.amount), order: 0 });
+  for (const e of entries) {
+    if (e.partyId !== party.id) continue; const k = String(e.kind); const a = round2(e.amount);
+    const out = k === "expense" || k === "adjustment_out";
+    evs.push({ date: e.date, description: e.description || (out ? "Ödeme" : "İade / tahsilat"), ref: [methodLabel(e.paymentMethod), docLabel(e.documentType, e.documentNo), e.dueDate && !e.isClosed ? "vade " + e.dueDate : ""].filter(Boolean).join(" • "), debit: out ? a : 0, credit: out ? 0 : a, order: 1 });
+  }
+  evs.sort((x, y) => x.date.localeCompare(y.date) || x.order - y.order);
+  let balance = round2(Number(party.openingBalance) || 0);
+  let opening = balance; const rows: PartyStatementRow[] = []; let debit = 0; let credit = 0;
+  for (const ev of evs) {
+    if (ev.date < from) { balance = round2(balance + ev.credit - ev.debit); opening = balance; continue; }
+    if (ev.date > to) continue;
+    balance = round2(balance + ev.credit - ev.debit); debit += ev.debit; credit += ev.credit;
+    rows.push({ date: ev.date, description: ev.description, ref: ev.ref, debit: ev.debit, credit: ev.credit, balance });
+  }
+  return { opening, rows, debit: round2(debit), credit: round2(credit), closing: balance };
+}
+
+// ------------------------------ Çek / senet ------------------------------
+export const CHEQUE_STATUS_LABELS: Record<ChequeStatus, string> = { portfolio: "Portföyde", collected: "Tahsil edildi", endorsed: "Ciro edildi", paid: "Ödendi", bounced: "Karşılıksız", returned: "İade edildi", cancelled: "İptal" };
+export const chequePortfolioId = (username: string) => stableUuid("cheque-portfolio:" + lower(username));
+export function chequeSummary(cheques: FinanceCheque[], today: string) {
+  const live = cheques.filter((c) => !c.isDeleted);
+  const week = addDays(today, 7);
+  const sum = (list: FinanceCheque[]) => round2(list.reduce((s, c) => s + (Number(c.amount) || 0), 0));
+  const inPortfolio = live.filter((c) => c.direction === "in" && c.status === "portfolio");
+  const outOpen = live.filter((c) => c.direction === "out" && c.status === "portfolio");
+  return {
+    inPortfolio: sum(inPortfolio), inCount: inPortfolio.length,
+    outOpen: sum(outOpen), outCount: outOpen.length,
+    dueThisWeek: sum([...inPortfolio, ...outOpen].filter((c) => c.dueDate >= today && c.dueDate <= week)),
+    overdue: sum([...inPortfolio, ...outOpen].filter((c) => c.dueDate < today)),
+    bounced: sum(live.filter((c) => c.status === "bounced")),
+  };
+}
+export function addDays(date: string, days: number) {
+  const d = new Date(String(date).slice(0, 10) + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10);
+}
+
+// ------------------------------ Gün sonu ------------------------------
+export const TRY_DENOMINATIONS = [200, 100, 50, 20, 10, 5, 1, 0.5, 0.25, 0.1];
+export function countFromBreakdown(breakdown: Record<string, number>) {
+  return round2(Object.entries(breakdown || {}).reduce((s, [k, v]) => s + Number(k) * (Math.max(0, Math.floor(Number(v) || 0))), 0));
+}
+
+// ------------------------------ Gider kategorileri (ay × kategori) ------------------------------
+export function categoryMatrix(entries: FinanceEntry[], months: string[]) {
+  const cats = new Map<string, number[]>();
+  for (const e of entries) {
+    if (!isRealized(e) || String(e.kind) !== "expense") continue;
+    const i = months.indexOf(monthOf(e.date)); if (i < 0) continue;
+    const key = e.category || "Kategorisiz";
+    if (!cats.has(key)) cats.set(key, months.map(() => 0));
+    cats.get(key)![i] += Number(e.amount) || 0;
+  }
+  return [...cats.entries()].map(([category, values]) => ({ category, values: values.map(round2), total: round2(values.reduce((s, v) => s + v, 0)) })).sort((a, b) => b.total - a.total);
+}
+
+// ------------------------------ Toplu içe aktarma (CSV) ------------------------------
+/** Excel'in ";" veya "," ayraçlı CSV çıktısını okur (tırnak, satır sonu, BOM destekli). */
+export function parseCsv(text: string): string[][] {
+  const src = String(text || "").replace(/^\ufeff/, "");
+  const firstLine = src.split(/\r?\n/, 1)[0] || "";
+  const sep = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ";" : ",";
+  const rows: string[][] = []; let row: string[] = []; let cell = ""; let quoted = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quoted) { if (ch === '"') { if (src[i + 1] === '"') { cell += '"'; i += 1; } else quoted = false; } else cell += ch; continue; }
+    if (ch === '"') { quoted = true; continue; }
+    if (ch === sep) { row.push(cell); cell = ""; continue; }
+    if (ch === "\n" || ch === "\r") { if (ch === "\r" && src[i + 1] === "\n") i += 1; row.push(cell); rows.push(row); row = []; cell = ""; continue; }
+    cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+}
+/** "1.250,50" / "1250.5" / "₺1.250" → 1250.5 */
+export function parseTrNumber(value: string) {
+  let v = String(value || "").replace(/[₺\s]|TL/gi, "").trim();
+  if (!v) return NaN;
+  if (/,\d{1,2}$/.test(v)) v = v.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, "");
+  else v = v.replace(/,/g, "");
+  return Number(v);
+}
+/** "31.12.2026" / "2026-12-31" / "31/12/2026" → "2026-12-31" */
+export function parseTrDate(value: string) {
+  const v = String(value || "").trim();
+  let m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  m = v.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/); if (m) return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+  return "";
+}
+export const IMPORT_TEMPLATE_HEADER = ["Tarih", "Tür (Gelir/Gider)", "Tutar", "Kişi / Firma", "Açıklama", "Kategori", "Ödeme şekli", "Belge no"];
+export type ImportResult = { entries: FinanceEntry[]; errors: Array<{ line: number; message: string }> };
+export function importEntriesFromCsv(text: string, makeId: (line: number) => string): ImportResult {
+  const rows = parseCsv(text);
+  const out: ImportResult = { entries: [], errors: [] };
+  if (!rows.length) { out.errors.push({ line: 0, message: "Dosya boş." }); return out; }
+  const header = rows[0].map((h) => lower(h));
+  const col = (...names: string[]) => header.findIndex((h) => names.some((n) => h.startsWith(n)));
+  const ci = { date: col("tarih", "date"), kind: col("tür", "tur", "type"), amount: col("tutar", "amount"), who: col("kişi", "kisi", "müşteri", "musteri", "firma"), desc: col("açıklama", "aciklama", "description"), cat: col("kategori", "category"), method: col("ödeme", "odeme", "method"), doc: col("belge", "document") };
+  if (ci.date < 0 || ci.amount < 0) { out.errors.push({ line: 1, message: "Başlık satırında en az \"Tarih\" ve \"Tutar\" sütunları olmalı." }); return out; }
+  rows.slice(1).forEach((r, idx) => {
+    const line = idx + 2;
+    const date = parseTrDate(r[ci.date] || "");
+    let amount = parseTrNumber(r[ci.amount] || "");
+    const kindText = lower(ci.kind >= 0 ? r[ci.kind] : "");
+    let kind: FinanceKind = /gider|çık|cik|expense|ödeme|odeme/.test(kindText) ? "expense" : "income";
+    if (Number.isFinite(amount) && amount < 0) { kind = "expense"; amount = -amount; }
+    if (!date) { out.errors.push({ line, message: "Tarih okunamadı (gg.aa.yyyy)." }); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { out.errors.push({ line, message: "Tutar okunamadı." }); return; }
+    const method = ci.method >= 0 ? String(r[ci.method] || "").trim() : "";
+    out.entries.push({ id: makeId(line), kind, amount: round2(amount), date, customerName: ci.who >= 0 ? String(r[ci.who] || "").trim() : "", description: ci.desc >= 0 ? String(r[ci.desc] || "").trim() : "", category: ci.cat >= 0 ? String(r[ci.cat] || "").trim() : "", paymentMethod: PAYMENT_METHODS.find((m) => lower(m) === lower(method)) || method, documentNo: ci.doc >= 0 ? String(r[ci.doc] || "").trim() : "", documentType: ci.doc >= 0 && String(r[ci.doc] || "").trim() ? "diger" : "" });
+  });
+  return out;
 }

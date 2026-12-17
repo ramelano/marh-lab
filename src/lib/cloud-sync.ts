@@ -2,7 +2,7 @@ import { supabase } from "./supabase";
 import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
 import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
 import { type FinanceExtras } from "../finance/model";
-import { EXTRA_TABLES, type ExtraKey, accountToRow, entryToRow, installmentToRow, isUuidLike, recurringToRow, rowPrint, transferToRow } from "../finance/cloud";
+import { EXTRA_TABLES, type ExtraKey, accountToRow, billToRow, cashCountToRow, chequeToRow, entryToRow, installmentToRow, isUuidLike, partyToRow, recurringToRow, rowPrint, transferToRow } from "../finance/cloud";
 import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isAuthRejection, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, queuedRowsFor, recordFailure } from "./sync-utils";
 
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
@@ -561,7 +561,8 @@ export async function fetchTenantSnapshotAsAdmin(tenantId: string) {
   const snapshot = data?.snapshot;
   if (!snapshot) return null;
   const financeEnabled = snapshot.financeEnabled !== false;
-  return { ...snapshot, financeEnabled, financeExtrasSupported: Array.isArray(snapshot.financeAccounts), financeCloudEnabled: financeEnabled };
+  const featureRow = snapshot.features || null;
+  return { ...snapshot, financeEnabled, planFeatures: featureRow && featureRow.features && typeof featureRow.features === "object" ? featureRow.features : null, planId: featureRow ? String(featureRow.plan_id || "") : "", financeExtrasSupported: Array.isArray(snapshot.financeAccounts), financeCloudEnabled: financeEnabled };
 }
 
 export function settingsToCloud(tenantId: string, settings: any) {
@@ -585,6 +586,8 @@ export function settingsToCloud(tenantId: string, settings: any) {
     // Ön muhasebe: KDV takibi isteğe bağlı (varsayılan kapalı).
     finance_vat_enabled: Boolean(settings.financeVatEnabled),
     finance_default_vat_rate: Number.isFinite(Number(settings.financeDefaultVatRate)) ? Math.min(100, Math.max(0, Number(settings.financeDefaultVatRate))) : 20,
+    finance_locked_until: /^\d{4}-\d{2}-\d{2}$/.test(String(settings.financeLockedUntil || "")) ? String(settings.financeLockedUntil) : null,
+    finance_receipt_prefix: String(settings.financeReceiptPrefix || "MKB").slice(0, 8) || "MKB",
     updated_at: new Date().toISOString(),
   };
 }
@@ -609,6 +612,8 @@ export function settingsFromCloud(row: any, fallback: any) {
     memberAccentTheme: typeof row.accent_preset === "string" && row.accent_preset ? row.accent_preset : fallback.memberAccentTheme,
     financeVatEnabled: typeof row.finance_vat_enabled === "boolean" ? row.finance_vat_enabled : Boolean(fallback.financeVatEnabled),
     financeDefaultVatRate: row.finance_default_vat_rate != null && Number.isFinite(Number(row.finance_default_vat_rate)) ? Number(row.finance_default_vat_rate) : (fallback.financeDefaultVatRate ?? 20),
+    financeLockedUntil: row.finance_locked_until !== undefined ? String(row.finance_locked_until || "").slice(0, 10) : (fallback.financeLockedUntil || ""),
+    financeReceiptPrefix: row.finance_receipt_prefix ? String(row.finance_receipt_prefix) : (fallback.financeReceiptPrefix || "MKB"),
   };
 }
 
@@ -807,12 +812,17 @@ const EXTRA_COLUMNS: Record<ExtraKey, string[]> = {
   transfers: ["id", "tenant_id", "from_account_id", "to_account_id", "amount", "transfer_date", "description", "is_deleted", "deleted_at", "updated_at"],
   installments: ["id", "tenant_id", "quote_id", "quote_code", "customer_id", "customer_name", "direction", "amount", "due_date", "description", "status", "paid_entry_id", "is_deleted", "deleted_at", "updated_at"],
   recurring: ["id", "tenant_id", "name", "category", "amount", "account_id", "payment_method", "day_of_month", "start_period", "is_active", "is_deleted", "deleted_at", "updated_at"],
+  parties: ["id", "tenant_id", "name", "kind", "phone", "email", "tax_office", "tax_no", "iban", "address", "note", "opening_balance", "is_archived", "is_deleted", "deleted_at", "updated_at"],
+  bills: ["id", "tenant_id", "party_id", "bill_date", "due_date", "amount", "document_type", "document_no", "category", "quote_id", "quote_code", "description", "vat_rate", "attachment_path", "is_deleted", "deleted_at", "updated_at"],
+  cheques: ["id", "tenant_id", "kind", "direction", "serial_no", "bank_name", "drawer_name", "party_id", "customer_id", "customer_name", "quote_id", "quote_code", "amount", "issue_date", "due_date", "status", "entry_id", "settle_entry_id", "endorsed_party_id", "note", "is_deleted", "deleted_at", "updated_at"],
+  cashCounts: ["id", "tenant_id", "count_date", "account_id", "expected", "counted", "difference", "breakdown", "note", "adjustment_entry_id", "is_deleted", "deleted_at", "updated_at"],
 };
 function normalizeExtraRow(key: ExtraKey, row: Record<string, any>) {
   const out: Record<string, unknown> = {};
   for (const column of EXTRA_COLUMNS[key]) {
     let value = row[column] ?? null;
-    if (["opening_balance", "amount", "sort_order", "day_of_month"].includes(column) && value !== null) value = Number(value);
+    if (["opening_balance", "amount", "sort_order", "day_of_month", "expected", "counted", "difference", "vat_rate"].includes(column) && value !== null) value = Number(value);
+    if (column === "breakdown" && value && typeof value === "object") value = JSON.stringify(Object.keys(value).sort().map((k) => [k, Number(value[k])]));
     if (column === "deleted_at" && value) value = "set";
     out[column] = value;
   }
@@ -891,7 +901,7 @@ export async function syncTenantSnapshot(tenantId: string, settings: any, custom
   };
   if (financeCloudEnabled && financeExtras) {
     // Hesaplar önce: hareketler bu hesaplara başvurur.
-    const order: ExtraKey[] = ["accounts", "recurring", "transfers", "installments"];
+    const order: ExtraKey[] = ["accounts", "parties", "recurring", "transfers", "installments", "bills", "cheques", "cashCounts"];
     for (const key of order) {
       const items: any[] = (financeExtras as any)[key] || [];
       if (!items.length) continue;
@@ -900,6 +910,10 @@ export async function syncTenantSnapshot(tenantId: string, settings: any, custom
         if (key === "accounts") rows.push(accountToRow(tenantId, item));
         else if (key === "transfers") rows.push(transferToRow(tenantId, item));
         else if (key === "recurring") rows.push(recurringToRow(tenantId, item));
+        else if (key === "parties") rows.push(partyToRow(tenantId, item));
+        else if (key === "bills") rows.push(billToRow(tenantId, item, { quoteId: (await refsFor(item)).quoteId }));
+        else if (key === "cheques") rows.push(chequeToRow(tenantId, item, await refsFor(item)));
+        else if (key === "cashCounts") rows.push(cashCountToRow(tenantId, item));
         else rows.push(installmentToRow(tenantId, item, await refsFor(item)));
       }
       const fps = readSyncMap(tenantId, "fx-" + key + "-fp");
@@ -941,35 +955,36 @@ export async function uploadFirmLogo(tenantId: string, file: File) {
 
 export async function fetchTenantSnapshot(tenantId: string) {
   if (!supabase) return null;
-  const [settingsResult, customersResult, quotesResult] = await Promise.all([
-    supabase.from("tenant_settings").select("*").eq("tenant_id", tenantId).maybeSingle(),
-    supabase.from("customers").select("*").eq("tenant_id", tenantId).order("created_at", { ascending: true }),
-    supabase.from("quotes").select("*,customer:customers(name,phone,address)").eq("tenant_id", tenantId).order("created_at", { ascending: false }),
-  ]);
-  const error = settingsResult.error || customersResult.error || quotesResult.error;
-  if (error) throw error;
-  const [financeResult, tombstoneResult] = await Promise.all([
-    supabase.from("financial_transactions").select("*").eq("tenant_id", tenantId).order("transaction_date", { ascending: false }),
-    supabase.from("financial_transaction_tombstones").select("id").eq("tenant_id", tenantId),
-  ]);
-  const missingFinanceTable = financeResult.error && ["PGRST205", "42P01"].includes(financeResult.error.code || "");
-  const missingTombstoneTable = tombstoneResult.error && ["PGRST205", "42P01"].includes(tombstoneResult.error.code || "");
-  if (financeResult.error && !missingFinanceTable) throw financeResult.error;
-  if (tombstoneResult.error && !missingTombstoneTable) throw tombstoneResult.error;
-  // Ön muhasebe ek tabloları ve paket bayrağı. Tablo yoksa (eski şema) null döner; bayrak satırı yoksa açık sayılır.
+  // Tüm okumalar tek dalgada, paralel (girişte bekleme süresini kısaltır).
   const optional = async (table: string, order: string) => {
     const result = await supabase!.from(table).select("*").eq("tenant_id", tenantId).order(order, { ascending: true });
     if (result.error) { if (["PGRST205", "42P01"].includes(result.error.code || "")) return null; throw result.error; }
     return result.data || [];
   };
-  const [features, financeAccounts, financeTransfers, financeInstallments, financeRecurring] = await Promise.all([
+  const [settingsResult, customersResult, quotesResult, financeResult, tombstoneResult, features, financeAccounts, financeTransfers, financeInstallments, financeRecurring, financeParties, financeBills, financeCheques, financeCashCounts] = await Promise.all([
+    supabase.from("tenant_settings").select("*").eq("tenant_id", tenantId).maybeSingle(),
+    supabase.from("customers").select("*").eq("tenant_id", tenantId).order("created_at", { ascending: true }),
+    supabase.from("quotes").select("*,customer:customers(name,phone,address)").eq("tenant_id", tenantId).order("created_at", { ascending: false }),
+    supabase.from("financial_transactions").select("*").eq("tenant_id", tenantId).order("transaction_date", { ascending: false }),
+    supabase.from("financial_transaction_tombstones").select("id").eq("tenant_id", tenantId),
     optional("tenant_features", "tenant_id"),
     optional("finance_accounts", "created_at"),
     optional("finance_transfers", "transfer_date"),
     optional("finance_installments", "due_date"),
     optional("finance_recurring", "created_at"),
+    optional("finance_parties", "created_at"),
+    optional("finance_bills", "bill_date"),
+    optional("finance_cheques", "due_date"),
+    optional("finance_cash_counts", "count_date"),
   ]);
-  const financeEnabled = features && features.length ? (features[0] as any).finance_enabled !== false : true;
+  const error = settingsResult.error || customersResult.error || quotesResult.error;
+  if (error) throw error;
+  const missingFinanceTable = financeResult.error && ["PGRST205", "42P01"].includes(financeResult.error.code || "");
+  const missingTombstoneTable = tombstoneResult.error && ["PGRST205", "42P01"].includes(tombstoneResult.error.code || "");
+  if (financeResult.error && !missingFinanceTable) throw financeResult.error;
+  if (tombstoneResult.error && !missingTombstoneTable) throw tombstoneResult.error;
+  const featureRow = features && features.length ? (features[0] as any) : null;
+  const financeEnabled = featureRow ? featureRow.finance_enabled !== false : true;
   return {
     settings: settingsResult.data,
     customers: customersResult.data || [],
@@ -977,11 +992,17 @@ export async function fetchTenantSnapshot(tenantId: string) {
     financeEntries: financeResult.data || [],
     financeCloudEnabled: !missingFinanceTable && financeEnabled,
     financeEnabled,
+    planFeatures: featureRow && featureRow.features && typeof featureRow.features === "object" ? featureRow.features as Record<string, boolean> : null,
+    planId: featureRow ? String(featureRow.plan_id || "") : "",
     financeExtrasSupported: financeAccounts !== null,
     financeAccounts: financeAccounts || [],
     financeTransfers: financeTransfers || [],
     financeInstallments: financeInstallments || [],
     financeRecurring: financeRecurring || [],
+    financeParties: financeParties || [],
+    financeBills: financeBills || [],
+    financeCheques: financeCheques || [],
+    financeCashCounts: financeCashCounts || [],
     deletedFinanceIds: (tombstoneResult.data || []).map((row: any) => String(row.id)),
   };
 }

@@ -2,10 +2,10 @@
 // ön muhasebe extras (kasa/banka hesapları, virmanlar, taksitler, tekrarlayan
 // giderler). Version 1 files (no "version" field) are still accepted.
 
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
-export type BackupFinanceExtras = { accounts: any[]; transfers: any[]; installments: any[]; recurring: any[] };
-const EXTRA_KEYS = ["accounts", "transfers", "installments", "recurring"] as const;
+export type BackupFinanceExtras = { accounts: any[]; transfers: any[]; installments: any[]; recurring: any[]; parties?: any[]; bills?: any[]; cheques?: any[]; cashCounts?: any[] };
+const EXTRA_KEYS = ["accounts", "transfers", "installments", "recurring", "parties", "bills", "cheques", "cashCounts"] as const;
 
 export type BackupInput = {
   firmSettings: Record<string, any>;
@@ -55,6 +55,10 @@ export function buildBackup(input: BackupInput, now = new Date()) {
       transfers: input.financeExtras?.transfers || [],
       installments: input.financeExtras?.installments || [],
       recurring: input.financeExtras?.recurring || [],
+      parties: input.financeExtras?.parties || [],
+      bills: input.financeExtras?.bills || [],
+      cheques: input.financeExtras?.cheques || [],
+      cashCounts: input.financeExtras?.cashCounts || [],
     },
   };
 }
@@ -79,7 +83,7 @@ export function parseBackup(raw: unknown): ParsedBackup {
   let financeExtras: BackupFinanceExtras | undefined;
   if (data.financeExtras !== undefined) {
     if (data.financeExtras && typeof data.financeExtras === "object" && !Array.isArray(data.financeExtras)) {
-      financeExtras = { accounts: [], transfers: [], installments: [], recurring: [] };
+      financeExtras = { accounts: [], transfers: [], installments: [], recurring: [], parties: [], bills: [], cheques: [], cashCounts: [] };
       for (const key of EXTRA_KEYS) {
         const list = data.financeExtras[key];
         if (list === undefined) continue;
@@ -125,5 +129,6 @@ export function mergeExtrasRestore(current: BackupFinanceExtras, backup: BackupF
     }
     out[key] = [...map.values()];
   }
+  for (const key of EXTRA_KEYS) if (!Array.isArray(out[key])) out[key] = [];
   return out;
 }

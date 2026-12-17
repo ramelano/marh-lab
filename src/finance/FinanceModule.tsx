@@ -1,18 +1,20 @@
 // Ön muhasebe modülü: sade ana ekran + gelişmiş sekmeler (Alacaklar, Hareketler, Kasa & Banka, Vadeler, Raporlar, Ayarlar).
 import React, { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Briefcase, CalendarClock, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Download, Eye, FileSpreadsheet, FileText, Landmark, LayoutGrid, Lock, Paperclip, Pencil, PiggyBank, Plus, Printer, Repeat, Search, Settings2, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Briefcase, Truck, CalendarClock, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Download, Eye, FileSpreadsheet, FileText, Landmark, LayoutGrid, Lock, Paperclip, Pencil, PiggyBank, Plus, Printer, Repeat, Search, Settings2, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, X } from "lucide-react";
 import {
   ACCOUNT_TYPE_LABELS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, KIND_LABELS, PAYMENT_METHODS, UNSPECIFIED_METHOD, VAT_RATES,
   accountBalances, addMonths, cashFlow, computeReceivables, customerStatement, displayCustomerName, dueItems, expenseByCategory, filterEntries,
-  isIncomingKind, isRealized, methodLabel, monthBounds, monthLabel, monthOf, monthRange, monthlySeries, periodTotals, resolveAccountId, round2, splitInstallments, vatPart, vatSummary,
+  categoryMatrix, docLabel, isLocked, isIncomingKind, isRealized, methodLabel, monthBounds, monthLabel, monthOf, monthRange, monthlySeries, periodTotals, resolveAccountId, round2, splitInstallments, vatPart, vatSummary,
   type AccountType, type CustomerLike, type DueItem, type FinanceAccount, type FinanceEntry, type FinanceExtras, type FinanceInstallment, type FinanceRecurring, type FinanceTransfer, type JobLike, type JobStatus,
 } from "./model";
 import { Empty, Field, Progress, Segmented, Sheet, dateTR, parseAmount, relativeDue, tl } from "./ui";
-import { exportCsv, exportExcel, openStatement } from "./exports";
+import { exportCsv, exportExcel, openHtml, openStatement, receiptHtml } from "./exports";
+import { ExportMenu } from "./ExportMenu";
+import { CashCountSection, ChequesPane, DataExportCard, ImportCard, PartiesPane, PeriodLockCard } from "./Advanced";
 import type { MoneyIntent } from "./MoneyDialog";
 import type { ReceiptApi } from "./receipts";
 
-export type FinanceTab = "overview" | "receivables" | "ledger" | "accounts" | "dues" | "reports" | "settings";
+export type FinanceTab = "overview" | "receivables" | "parties" | "ledger" | "accounts" | "cheques" | "dues" | "reports" | "settings";
 type Receivables = ReturnType<typeof computeReceivables>;
 type Confirm = (o: { title: string; message: string; confirmLabel: string; onConfirm: () => void }) => void;
 const lower = (v: unknown) => String(v || "").trim().toLocaleLowerCase("tr");
@@ -25,7 +27,9 @@ export type FinanceModuleProps = {
   vatEnabled: boolean; defaultVatRate: number; today: string; receipts: ReceiptApi | null;
   onOpenMoney: (i: MoneyIntent) => void; onDeleteEntry: (e: FinanceEntry) => void; onSaveEntry: (e: FinanceEntry) => void;
   onUpdateExtras: (fn: (p: FinanceExtras) => FinanceExtras) => void;
-  onUpdateSettings: (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number }) => void;
+  onUpdateSettings: (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number; financeLockedUntil?: string; financeReceiptPrefix?: string }) => void;
+  chequeAccountId: string; lockedUntil: string; receiptPrefix: string;
+  onImportEntries: (entries: FinanceEntry[]) => void; onExportAll: () => void; exportBusy?: boolean;
   onOpenStatement: (customerKey: string) => void;
   showToast: (m: string) => void; confirm: Confirm; tab: FinanceTab; onTabChange: (t: FinanceTab) => void;
 };
@@ -42,7 +46,9 @@ export function FinanceLockedCard() {
 
 export function FinanceModule(props: FinanceModuleProps) {
   const { tab, onTabChange, receivables, extras, today } = props;
-  const dues = useMemo(() => dueItems(extras.installments, props.entries, today, props.customers), [extras.installments, props.entries, today, props.customers]);
+  const dues = useMemo(() => dueItems(extras.installments, props.entries, today, props.customers, { cheques: extras.cheques, bills: extras.bills, parties: extras.parties }), [extras.installments, extras.cheques, extras.bills, extras.parties, props.entries, today, props.customers]);
+  const advanced = { entries: props.entries, extras, jobs: props.jobs, customers: props.customers, accounts: props.accounts, defaultAccountId: props.defaultAccountId, chequeAccountId: props.chequeAccountId, company: props.company, today, lockedUntil: props.lockedUntil, onOpenMoney: props.onOpenMoney, onSaveEntry: props.onSaveEntry, onUpdateExtras: props.onUpdateExtras, showToast: props.showToast, confirm: props.confirm };
+  const chequeCount = extras.cheques.filter((c) => !c.isDeleted && c.status === "portfolio" && c.dueDate <= today).length;
   const overdueCount = dues.filter((d) => d.overdue).length;
   return (
     <div className="fx-root">
@@ -56,14 +62,18 @@ export function FinanceModule(props: FinanceModuleProps) {
       <Segmented scroll label="Muhasebe bölümleri" value={tab} onChange={onTabChange} options={[
         { value: "overview", label: "Özet", icon: LayoutGrid },
         { value: "receivables", label: "Alacaklar", icon: Briefcase, badge: receivables.open.length },
+        { value: "parties", label: "Cariler", icon: Truck },
         { value: "ledger", label: "Hareketler", icon: FileText },
         { value: "accounts", label: "Kasa & Banka", icon: Landmark },
+        { value: "cheques", label: "Çek / Senet", icon: Banknote, badge: chequeCount },
         { value: "dues", label: "Vadeler", icon: CalendarClock, badge: overdueCount },
         { value: "reports", label: "Raporlar", icon: ChartColumn },
         { value: "settings", label: "Ayarlar", icon: Settings2 },
       ]} />
       {tab === "overview" && <Overview {...props} dues={dues} />}
       {tab === "receivables" && <ReceivablesPane {...props} />}
+      {tab === "parties" && <PartiesPane {...advanced} />}
+      {tab === "cheques" && <ChequesPane {...advanced} />}
       {tab === "ledger" && <LedgerPane {...props} />}
       {tab === "accounts" && <AccountsPane {...props} />}
       {tab === "dues" && <DuesPane {...props} dues={dues} />}
@@ -125,6 +135,8 @@ function Overview(props: FinanceModuleProps & { dues: DueItem[] }) {
 }
 
 function actOnDue(d: DueItem, props: FinanceModuleProps) {
+  if (d.cheque) { props.onTabChange("cheques"); return; }
+  if (d.bill) { props.onOpenMoney({ direction: "out", partyId: d.bill.partyId, amount: d.amount }); return; }
   if (d.installment) props.onOpenMoney({ direction: d.direction, installment: d.installment, quoteId: d.installment.quoteId, amount: d.amount });
   else if (d.entry) props.confirm({ title: "Vadeli kaydı kapat", message: (d.entry.description || "Kayıt") + " • " + tl(d.amount) + " ödendi olarak işaretlensin mi? Kasaya bugün itibarıyla değil, kaydın kendi tarihiyle yansır.", confirmLabel: "Evet, ödendi", onConfirm: () => props.onSaveEntry({ ...d.entry!, isClosed: true, updatedAt: nowIso() }) });
 }
@@ -154,7 +166,8 @@ function JobList({ items, onPay, onStatement, onPlan }: { items: JobStatus[]; on
   );
 }
 
-function EntryRow({ entry, name, accounts, onEdit, onDelete, onReceipt }: { entry: FinanceEntry; name: string; accounts: FinanceAccount[]; onEdit?: () => void; onDelete?: () => void; onReceipt?: () => void }) {
+function EntryRow({ entry, name, accounts, onEdit, onDelete, onReceipt, onPrint, locked = false }: { entry: FinanceEntry; name: string; accounts: FinanceAccount[]; onEdit?: () => void; onDelete?: () => void; onReceipt?: () => void; onPrint?: () => void; locked?: boolean }) {
+  if (locked) { onEdit = undefined; onDelete = undefined; }
   const incoming = isIncomingKind(String(entry.kind));
   const pending = !isRealized(entry);
   const account = accounts.find((a) => a.id === entry.accountId);
@@ -165,11 +178,12 @@ function EntryRow({ entry, name, accounts, onEdit, onDelete, onReceipt }: { entr
         <span className="fx-row-text">
           <b>{name || entry.category || KIND_LABELS[String(entry.kind)] || "Hareket"}</b>
           <small>{dateTR(entry.date)} • {entry.description && entry.description !== "Açıklama eklenmedi" ? entry.description : entry.category || KIND_LABELS[String(entry.kind)]}{entry.quoteCode ? " • " + entry.quoteCode : ""}</small>
-          <small className="fx-row-meta"><span>{methodLabel(entry.paymentMethod)}</span>{account && <span>{account.name}</span>}{entry.category && <span>{entry.category}</span>}{pending && <span className="is-warn">Vade {dateTR(entry.dueDate || "")}</span>}{entry.recurringId && <span><Repeat className="w-3 h-3 inline" /> Otomatik</span>}</small>
+          <small className="fx-row-meta"><span>{methodLabel(entry.paymentMethod)}</span>{account && <span>{account.name}</span>}{entry.category && <span>{entry.category}</span>}{pending && <span className="is-warn">Vade {dateTR(entry.dueDate || "")}</span>}{entry.recurringId && <span><Repeat className="w-3 h-3 inline" /> Otomatik</span>}{entry.documentNo && <span title={docLabel(entry.documentType, entry.documentNo)}>{docLabel(entry.documentType, entry.documentNo)}</span>}{locked && <span><Lock className="w-3 h-3 inline" /> Kilitli dönem</span>}</small>
         </span>
         <span className="fx-row-amt">{incoming ? "+" : "−"}{tl(entry.amount)}</span>
       </button>
-      {(onReceipt || onDelete) && <span className="fx-row-actions">
+      {(onReceipt || onDelete || onPrint) && <span className="fx-row-actions">
+        {onPrint && incoming && <button type="button" className="fx-icon-btn" onClick={onPrint} aria-label="Tahsilat makbuzu yazdır" title="Tahsilat makbuzu"><Printer className="w-4 h-4" /></button>}
         {entry.attachmentPath && onReceipt && <button type="button" className="fx-icon-btn" onClick={onReceipt} aria-label="Belgeyi aç"><Paperclip className="w-4 h-4" /></button>}
         {onEdit && <button type="button" className="fx-icon-btn" onClick={onEdit} aria-label="Düzenle"><Pencil className="w-4 h-4" /></button>}
         {onDelete && <button type="button" className="fx-icon-btn is-danger" onClick={onDelete} aria-label="Sil"><Trash2 className="w-4 h-4" /></button>}
@@ -187,7 +201,7 @@ function DueList({ items, today, onAct, onCancel }: { items: DueItem[]; today: s
           <span className="fx-due-main"><b>{d.title}</b><small>{d.direction === "in" ? "Tahsil edilecek" : "Ödenecek"}{d.detail ? " • " + d.detail : ""}</small></span>
           <span className="fx-due-amt">{tl(d.amount)}</span>
           <span className="fx-due-actions">
-            <button type="button" className={"fx-btn is-sm is-primary " + (d.direction === "in" ? "is-in" : "is-out")} onClick={() => onAct(d)}>{d.direction === "in" ? "Tahsil edildi" : "Ödendi"}</button>
+            <button type="button" className={"fx-btn is-sm is-primary " + (d.direction === "in" ? "is-in" : "is-out")} onClick={() => onAct(d)}>{d.cheque ? "Çeke git" : d.bill ? "Ödeme yap" : d.direction === "in" ? "Tahsil edildi" : "Ödendi"}</button>
             {onCancel && d.installment && <button type="button" className="fx-icon-btn" onClick={() => onCancel(d)} aria-label="Vadeyi iptal et"><X className="w-4 h-4" /></button>}
           </span>
         </li>
@@ -216,7 +230,11 @@ function ReceivablesPane(props: FinanceModuleProps) {
       <section className="fx-panel">
         <header><h2><Briefcase className="w-4 h-4" /> Tahsilat bekleyen işler</h2>
           <div className="fx-head-tools"><div className="fx-search"><Search className="w-4 h-4" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Müşteri / iş ara" aria-label="Alacak ara" /></div>
-            <label className="fx-check"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Tamamlananlar</label></div></header>
+            <label className="fx-check"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Tamamlananlar</label>
+            <ExportMenu company={props.company} disabled={!receivables.jobs.length} build={() => ({ name: "alacaklar-" + props.today, title: "Alacaklar (tahsilat bekleyen işler)", subtitle: dateTR(props.today) + " itibarıyla", sheets: [
+              { name: "İşler", moneyCols: [4, 5, 6], rows: [["Müşteri", "İş", "Açıklama", "Onay tarihi", "Tutar", "Tahsil edilen", "Kalan", "Durum", "Son ödeme"], ...receivables.jobs.map((j) => [j.job.customerName, j.job.orderCode, j.job.projectTitle || "", j.job.date ? dateTR(j.job.date) : "", j.total, j.collected, j.remaining, j.done ? "Tamamlandı" : "Bekliyor", j.lastPaymentDate ? dateTR(j.lastPaymentDate) : ""])] },
+              { name: "Müşteri bakiyeleri", moneyCols: [1, 2, 3, 4], rows: [["Müşteri", "İş toplamı", "Tahsil edilen", "Kalan", "Avans"], ...[...receivables.balances.values()].map((c) => [c.name, c.work, c.collected, c.remaining, c.advance])] },
+            ], summary: [["Toplam alacak", tl(receivables.totalRemaining)], ["Açık iş", String(receivables.open.length)]] })} /></div></header>
         <p className="fx-hint">Onaylanan teklifler buraya otomatik düşer. Teklif onaydan çıkarılır veya silinirse işe bağlı ödemeler kaybolmaz; müşterinin bakiyesinde “fazla ödeme (avans)” olarak görünür.</p>
         {list.length ? <JobList items={list} onPay={(s) => props.onOpenMoney({ direction: "in", quoteId: s.job.id })} onStatement={(s) => props.onOpenStatement(s.customerKey)} onPlan={(s) => setPlan(s)} />
           : <Empty icon={CircleCheck} title={q ? "Eşleşen iş yok" : "Bekleyen tahsilat yok"} text={q ? "Aramayı değiştirip tekrar deneyin." : "Teklifleri onayladığınızda tahsilat takibi otomatik başlar."} />}
@@ -298,9 +316,10 @@ function LedgerPane(props: FinanceModuleProps) {
     try { const url = await props.receipts.url(e.attachmentPath); if (win) win.location.href = url; else window.location.href = url; }
     catch { win?.close(); props.showToast("Belge açılamadı; bağlantınızı kontrol edin."); }
   };
-  const rows = () => [["Tarih", "Tür", "Müşteri / Kime", "Açıklama", "Kategori", "Ödeme şekli", "Hesap", "İş", "Giren", "Çıkan", "KDV oranı", "İçindeki KDV", "Vade", "Durum"], ...list.map((e) => {
+  const printReceipt = (e: FinanceEntry) => openHtml("makbuz-" + (e.documentNo || e.date), receiptHtml({ companyName: props.company.name, companyLine: props.company.line, documentNo: e.documentType === "makbuz" ? e.documentNo || "" : "", date: e.date, payer: displayCustomerName(e, customersById) || "—", amount: e.amount, method: methodLabel(e.paymentMethod), description: e.description || e.category || "", jobRef: e.quoteCode || "" }));
+  const rows = () => [["Tarih", "Tür", "Müşteri / Kime", "Açıklama", "Kategori", "Ödeme şekli", "Hesap", "İş", "Giren", "Çıkan", "KDV oranı", "İçindeki KDV", "Vade", "Durum", "Belge"], ...list.map((e) => {
     const inc = isIncomingKind(String(e.kind));
-    return [e.date, KIND_LABELS[String(e.kind)] || e.kind, displayCustomerName(e, customersById), e.description || "", e.category || "", methodLabel(e.paymentMethod), accounts.find((a) => a.id === resolveAccountId(e, accounts, defaultAccountId))?.name || "", e.quoteCode || "", inc ? e.amount : "", inc ? "" : e.amount, e.vatRate == null ? "" : e.vatRate, e.vatRate == null ? "" : vatPart(e.amount, e.vatRate), e.dueDate || "", isRealized(e) ? "Gerçekleşti" : "Vadeli"];
+    return [dateTR(e.date), KIND_LABELS[String(e.kind)] || e.kind, displayCustomerName(e, customersById), e.description || "", e.category || "", methodLabel(e.paymentMethod), accounts.find((a) => a.id === resolveAccountId(e, accounts, defaultAccountId))?.name || "", e.quoteCode || "", inc ? e.amount : "", inc ? "" : e.amount, e.vatRate == null ? "" : e.vatRate, e.vatRate == null ? "" : vatPart(e.amount, e.vatRate), e.dueDate ? dateTR(e.dueDate) : "", isRealized(e) ? "Gerçekleşti" : "Vadeli", docLabel(e.documentType, e.documentNo)];
   })];
   return (
     <div className="fx-stack-lg">
@@ -321,9 +340,9 @@ function LedgerPane(props: FinanceModuleProps) {
           <Field label="Müşteri / kişi"><select className="fx-input" value={customerKey} onChange={(e) => setCustomerKey(e.target.value)}><option value="all">Hepsi</option>{customerOptions.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
           {activeFilterCount > 0 && <button type="button" className="fx-btn is-ghost is-sm" onClick={() => { setKind("all"); setCategory("all"); setAccountId("all"); setMethod("all"); setCustomerKey("all"); }}>Filtreleri temizle</button>}
         </div>}
-        <div className="fx-sumbar"><span>Giren <b className="is-in">{tl(sums.in)}</b></span><span>Çıkan <b className="is-out">{tl(sums.out)}</b></span><span>Fark <b>{tl(round2(sums.in - sums.out), { sign: true })}</b></span><span className="fx-sumbar-tools"><button type="button" className="fx-btn is-ghost is-sm" disabled={!list.length} onClick={() => exportExcel("hareketler-" + today, [{ name: "Hareketler", rows: rows() }])}><FileSpreadsheet className="w-4 h-4" /> Excel</button><button type="button" className="fx-btn is-ghost is-sm" disabled={!list.length} onClick={() => exportCsv("hareketler-" + today, rows())}><Download className="w-4 h-4" /> CSV</button></span></div>
+        <div className="fx-sumbar"><span>Giren <b className="is-in">{tl(sums.in)}</b></span><span>Çıkan <b className="is-out">{tl(sums.out)}</b></span><span>Fark <b>{tl(round2(sums.in - sums.out), { sign: true })}</b></span><span className="fx-sumbar-tools"><ExportMenu company={props.company} disabled={!list.length} build={() => ({ name: "hareketler-" + today, title: "Hareketler", subtitle: (dates.from ? dateTR(dates.from) : "Başlangıç") + " – " + (dates.to ? dateTR(dates.to) : dateTR(today)), sheets: [{ name: "Hareketler", rows: rows(), moneyCols: [8, 9, 11] }], summary: [["Giren", tl(sums.in)], ["Çıkan", tl(sums.out)], ["Fark", tl(round2(sums.in - sums.out))]] })} /></span></div>
         {list.length ? <ul className="fx-rows is-full">{list.slice(0, limit).map((e) => <EntryRow key={e.id} entry={e} name={displayCustomerName(e, customersById)} accounts={accounts}
-          onEdit={() => props.onOpenMoney({ direction: isIncomingKind(String(e.kind)) ? "in" : "out", entry: e })} onDelete={() => props.onDeleteEntry(e)} onReceipt={() => openReceipt(e)} />)}</ul>
+          onEdit={() => props.onOpenMoney({ direction: isIncomingKind(String(e.kind)) ? "in" : "out", entry: e })} onDelete={() => props.onDeleteEntry(e)} onReceipt={() => openReceipt(e)} onPrint={() => printReceipt(e)} locked={isLocked(e.date, props.lockedUntil)} />)}</ul>
           : <Empty icon={FileText} title={entries.length ? "Eşleşen hareket yok" : "Henüz hareket yok"} text={entries.length ? "Arama veya filtreleri değiştirin." : "“Para Geldi” veya “Para Çıktı” ile ilk kaydınızı ekleyin."} />}
         {list.length > limit && <button type="button" className="fx-btn is-ghost fx-more" onClick={() => setLimit(limit + 100)}>Daha fazla göster ({list.length - limit})</button>}
         <p className="fx-hint">Ödeme şekli bilinmeyen eski kayıtlar “{UNSPECIFIED_METHOD}” olarak gösterilir; dokunup düzenleyebilirsiniz.</p>
@@ -346,6 +365,11 @@ function AccountsPane(props: FinanceModuleProps) {
       <div className="fx-kpis"><div><small>Toplam (tüm hesaplar)</small><b>{tl(balances.total)}</b></div></div>
       <section className="fx-panel">
         <header><h2><Landmark className="w-4 h-4" /> Hesaplarım</h2><div className="fx-head-tools">
+          <ExportMenu company={props.company} compact build={() => ({ name: "kasa-banka-" + today, title: "Kasa ve banka hesapları", subtitle: dateTR(today) + " itibarıyla", sheets: [
+            { name: "Hesaplar", moneyCols: [2, 3], rows: [["Hesap", "Tür", "Açılış bakiyesi", "Güncel bakiye"], ...balances.rows.map(({ account, balance }) => [account.name, ACCOUNT_TYPE_LABELS[account.type], account.openingBalance, balance])] },
+            { name: "Virmanlar", moneyCols: [3], rows: [["Tarih", "Nereden", "Nereye", "Tutar", "Açıklama"], ...transfers.map((t) => [dateTR(t.date), name(t.fromAccountId), name(t.toAccountId), t.amount, t.description || ""])] },
+            { name: "Kasa sayımları", moneyCols: [2, 3, 4], rows: [["Tarih", "Kasa", "Olması gereken", "Sayılan", "Fark", "Not"], ...extras.cashCounts.filter((c) => !c.isDeleted).map((c) => [dateTR(c.date), name(c.accountId), c.expected, c.counted, c.difference, c.note || ""])] },
+          ], summary: [["Toplam", tl(balances.total)]] })} />
           <button type="button" className="fx-btn is-ghost is-sm" disabled={accounts.length < 2} onClick={() => setTransfer(true)}><ArrowLeftRight className="w-4 h-4" /> Hesaplar arası virman</button>
           <button type="button" className="fx-btn is-primary is-sm" onClick={() => setEditing("new")}><Plus className="w-4 h-4" /> Hesap ekle</button></div></header>
         <div className="fx-accounts">
@@ -359,6 +383,7 @@ function AccountsPane(props: FinanceModuleProps) {
         </div>
         <p className="fx-hint">Hesap seçilmeden girilmiş eski kayıtlar varsayılan nakit kasada gösterilir. Açılış bakiyesini hesaba dokunarak düzeltebilirsiniz.</p>
       </section>
+      <CashCountSection entries={props.entries} extras={extras} jobs={props.jobs} customers={props.customers} accounts={accounts} defaultAccountId={defaultAccountId} chequeAccountId={props.chequeAccountId} company={props.company} today={today} lockedUntil={props.lockedUntil} onOpenMoney={props.onOpenMoney} onSaveEntry={props.onSaveEntry} onUpdateExtras={props.onUpdateExtras} showToast={props.showToast} confirm={props.confirm} />
       <section className="fx-panel">
         <header><h2><ArrowLeftRight className="w-4 h-4" /> Virmanlar</h2></header>
         {transfers.length ? <ul className="fx-simple">{transfers.map((t) => <li key={t.id}><span>{dateTR(t.date)} • {name(t.fromAccountId)} → {name(t.toAccountId)}{t.description ? " • " + t.description : ""}</span><b>{tl(t.amount)}</b>
@@ -442,6 +467,7 @@ function DuesPane(props: FinanceModuleProps & { dues: DueItem[] }) {
       <section className="fx-panel">
         <header><h2><CalendarClock className="w-4 h-4" /> Vadeler</h2><div className="fx-head-tools">
           <Segmented label="Görünüm" value={view} onChange={(v) => setView(v as "list" | "calendar")} options={[{ value: "list", label: "Liste" }, { value: "calendar", label: "Takvim" }]} />
+          <ExportMenu company={props.company} compact disabled={!dues.length} build={() => ({ name: "vadeler-" + today, title: "Vadeler", subtitle: dateTR(today) + " itibarıyla", sheets: [{ name: "Vadeler", moneyCols: [4], rows: [["Vade", "Yön", "Kimden / kime", "Açıklama", "Tutar", "Durum", "Kaynak"], ...dues.map((d) => [dateTR(d.date), d.direction === "in" ? "Tahsil edilecek" : "Ödenecek", d.title, d.detail, d.amount, d.overdue ? "Gecikmiş" : "Bekliyor", d.source === "installment" ? "Taksit" : d.source === "cheque" ? "Çek/senet" : d.source === "bill" ? "Alış" : "Vadeli kayıt"])] }], summary: [["Beklenen tahsilat", tl(sumIn)], ["Yapılacak ödeme", tl(sumOut)], ["Geciken", String(overdue.length)]] })} />
           <button type="button" className="fx-btn is-primary is-sm" onClick={() => setPlan(true)}><Plus className="w-4 h-4" /> Vade planı</button></div></header>
         {view === "list" ? (dues.length ? <>
           {overdue.length > 0 && <><h3 className="fx-sub is-warn"><TriangleAlert className="w-4 h-4" /> Gecikmiş ({overdue.length})</h3><DueList items={overdue} today={today} onAct={act} onCancel={cancel} /></>}
@@ -508,6 +534,16 @@ function ReportsPane(props: FinanceModuleProps) {
   const flow = useMemo(() => cashFlow(entries, extras.installments, today, 6, 3), [entries, extras.installments, today]);
   const vat = useMemo(() => vatSummary(entries, monthRange(monthOf(today), 6)), [entries, today]);
   const jobs = [...receivables.jobs].sort((a, b) => b.total - a.total);
+  const catMonths = monthRange(monthOf(today), 6);
+  const matrix = useMemo(() => categoryMatrix(entries, catMonths), [entries, catMonths.join(",")]);
+  const reportSpec = () => ({ name: "muhasebe-raporu-" + today, title: "Kâr – zarar raporu", subtitle: (dates.from ? dateTR(dates.from) : "Başlangıç") + " – " + (dates.to ? dateTR(dates.to) : dateTR(today)), summary: [["Net gelir", tl(pl.revenue)], ["Giderler", tl(pl.expense)], [pl.net >= 0 ? "Net kâr" : "Net zarar", tl(pl.net)]] as Array<[string, string]>, sheets: [
+    { name: "Kâr-Zarar", moneyCols: [1], rows: [["Kalem", "Tutar"], ["Tahsilat ve gelirler", round2(pl.income + pl.adjIn)], ["İadeler", -round2(pl.refund + pl.adjOut)], ["Net gelir", pl.revenue], ["Giderler", -pl.expense], ["Net kâr / zarar", pl.net], ...cats.map((c) => ["Gider: " + c.category, -c.amount])] },
+    { name: "Aylık", moneyCols: [1, 2, 3, 4], rows: [["Ay", "Giren", "Çıkan", "Fark", "Kâr"], ...series.map((s) => [monthLabel(s.month, true), s.inflow, s.outflow, s.net, s.profit])] },
+    { name: "Nakit akışı", moneyCols: [1, 2, 3], rows: [["Ay", "Giren", "Çıkan", "Fark", "Durum"], ...flow.map((f) => [monthLabel(f.month, true), f.projected ? f.expectedIn : f.inflow, f.projected ? f.expectedOut : f.outflow, round2((f.projected ? f.expectedIn - f.expectedOut : f.inflow - f.outflow)), f.projected ? "Beklenen" : "Gerçekleşen"])] },
+    { name: "İş kârlılığı", moneyCols: [2, 3, 4, 5, 6], rows: [["İş", "Müşteri", "Tutar", "Tahsil edilen", "Kalan", "Maliyet", "Kâr", "Kâr %"], ...jobs.map((s) => [s.job.orderCode, s.job.customerName, s.total, s.collected, s.remaining, s.cost, s.profit, s.total ? round2((s.profit / s.total) * 100) : 0])] },
+    { name: "Gider kategorileri", moneyCols: catMonths.map((_, i) => i + 1).concat([catMonths.length + 1]), rows: [["Kategori", ...catMonths.map((m) => monthLabel(m, true)), "Toplam"], ...matrix.map((r) => [r.category, ...r.values, r.total])] },
+    ...(vatEnabled ? [{ name: "KDV", moneyCols: [1, 2, 3], rows: [["Ay", "Hesaplanan KDV", "İndirilecek KDV", "Fark"], ...vat.map((v) => [monthLabel(v.month, true), v.output, v.input, v.payable])] }] : []),
+  ] });
   const exportAll = () => exportExcel("muhasebe-raporu-" + today, [
     { name: "Kar-Zarar", rows: [["Dönem", (dates.from || "Başlangıç") + " – " + (dates.to || today)], ["Tahsilat ve gelirler", pl.income + pl.adjIn], ["İadeler", -pl.refund - pl.adjOut], ["Net gelir", pl.revenue], ["Giderler", -pl.expense], ["Net kâr / zarar", pl.net], [], ["Gider kategorisi", "Tutar"], ...cats.map((c) => [c.category, c.amount])] },
     { name: "Aylik", rows: [["Ay", "Giren", "Çıkan", "Fark", "Kâr"], ...series.map((s) => [monthLabel(s.month, true), s.inflow, s.outflow, s.net, s.profit])] },
@@ -518,7 +554,7 @@ function ReportsPane(props: FinanceModuleProps) {
     <div className="fx-stack-lg">
       <div className="fx-ledger-tools">
         <div className="fx-chips is-select is-scroll">{([["month", "Bu ay"], ["last", "Geçen ay"], ["year", "Bu yıl"], ["custom", "Tarih aralığı"]] as Array<[Range, string]>).map(([v, l]) => <button key={v} type="button" className={range === v ? "is-active" : ""} onClick={() => setRange(v)}>{l}</button>)}</div>
-        <button type="button" className="fx-btn is-ghost is-sm" onClick={exportAll}><FileSpreadsheet className="w-4 h-4" /> Excel raporu</button>
+        <ExportMenu company={props.company} label="Raporu indir" build={reportSpec} />
       </div>
       {range === "custom" && <div className="fx-grid2"><Field label="Başlangıç"><input className="fx-input" type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /></Field><Field label="Bitiş"><input className="fx-input" type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></Field></div>}
       <div className="fx-grid2 is-top">
@@ -543,6 +579,12 @@ function ReportsPane(props: FinanceModuleProps) {
         <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Ay</th><th className="n">Giren</th><th className="n">Çıkan</th><th className="n">Fark</th></tr></thead><tbody>
           {flow.map((f) => <tr key={f.month} className={f.projected ? "is-projected" : ""}><td>{monthLabel(f.month, true)}{f.projected ? " (beklenen)" : ""}</td><td className="n">{tl(f.projected ? f.expectedIn : f.inflow)}</td><td className="n">{tl(f.projected ? f.expectedOut : f.outflow)}</td><td className="n">{tl(f.projected ? f.expectedIn - f.expectedOut : f.net, { sign: true })}</td></tr>)}
         </tbody></table></div>
+      </section>
+      <section className="fx-panel">
+        <header><h2><TrendingDown className="w-4 h-4" /> Gider kategorileri (son 6 ay)</h2></header>
+        {matrix.length ? <div className="fx-table-wrap"><table className="fx-table is-matrix"><thead><tr><th>Kategori</th>{catMonths.map((m) => <th key={m} className="n">{monthLabel(m).split(" ")[0]}</th>)}<th className="n">Toplam</th></tr></thead><tbody>
+          {matrix.map((r) => <tr key={r.category}><td>{r.category}</td>{r.values.map((v, i) => <td key={i} className="n">{v ? tl(v) : "—"}</td>)}<td className="n"><b>{tl(r.total)}</b></td></tr>)}
+        </tbody></table></div> : <Empty icon={TrendingDown} title="Gider yok" text="Son 6 ayda kaydedilmiş gider bulunmuyor." />}
       </section>
       <section className="fx-panel">
         <header><h2><Briefcase className="w-4 h-4" /> İş kârlılığı</h2></header>
@@ -581,6 +623,14 @@ function SettingsPane(props: FinanceModuleProps) {
         {templates.length ? <ul className="fx-simple">{templates.map((t) => <li key={t.id} className={t.isActive ? "" : "is-muted"}><span><b>{t.name}</b><small>Her ayın {t.dayOfMonth}. günü • {t.category}{t.isActive ? "" : " • durduruldu"}</small></span><b>{tl(t.amount)}</b><button type="button" className="fx-icon-btn" aria-label="Düzenle" onClick={() => setEdit(t)}><Pencil className="w-4 h-4" /></button></li>)}</ul>
           : <Empty icon={Repeat} title="Tekrarlayan gider yok" text="Örneğin “Dükkan kirası – her ayın 5'i” ekleyin; unutmazsınız." />}
       </section>
+      <section className="fx-panel">
+        <header><h2><FileText className="w-4 h-4" /> Tahsilat makbuzu numarası</h2></header>
+        <p className="fx-hint">“Para Geldi” kayıtlarına otomatik makbuz numarası verilir (örn. {(props.receiptPrefix || "MKB") + "-" + today.slice(0, 4) + "-0001"}). Hareketler listesinden makbuzu yazdırabilir veya PDF olarak kaydedebilirsiniz.</p>
+        <Field label="Makbuz öneki"><input className="fx-input" value={props.receiptPrefix} maxLength={8} onChange={(e) => props.onUpdateSettings({ financeReceiptPrefix: e.target.value.toLocaleUpperCase("tr").replace(/[^A-Z0-9ĞÜŞİÖÇ]/g, "").slice(0, 8) })} placeholder="MKB" /></Field>
+      </section>
+      <PeriodLockCard lockedUntil={props.lockedUntil} today={today} confirm={props.confirm} onChange={(v) => { props.onUpdateSettings({ financeLockedUntil: v }); props.showToast(v ? dateTR(v) + " ve öncesi kilitlendi." : "Dönem kilidi kaldırıldı."); }} />
+      <ImportCard today={today} lockedUntil={props.lockedUntil} showToast={props.showToast} onImport={props.onImportEntries} />
+      <DataExportCard onExportAll={props.onExportAll} busy={props.exportBusy} />
       <section className="fx-panel">
         <header><h2><Eye className="w-4 h-4" /> Bilgi</h2></header>
         <ul className="fx-info">

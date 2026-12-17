@@ -120,6 +120,11 @@ export function financeFingerprint(row: Record<string, any>) {
     row.installment_id ?? null,
     row.attachment_path ?? null,
     row.recurring_id ?? null,
+    // 2. tur: cari, belge, çek bağlantısı
+    row.party_id ?? null,
+    row.document_type ?? null,
+    row.document_no ?? null,
+    row.cheque_id ?? null,
   ]);
 }
 

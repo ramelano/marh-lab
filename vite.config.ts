@@ -24,6 +24,17 @@ export default defineConfig(({ command }) => ({
   define: {
     __BUILD_ID__: JSON.stringify(command === "build" ? BUILD_ID : "dev"),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Değişmeyen kütüphaneler ayrı dosyada: tarayıcı önbelleği her sürümde yeniden indirmez, paralel yüklenir.
+        manualChunks: {
+          react: ["react", "react-dom", "react-dom/client"],
+          supabase: ["@supabase/supabase-js"],
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

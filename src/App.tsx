@@ -1,12 +1,23 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
 import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings, type AdminUiSettings } from "./AdminPanel";
 import "./admin.css";
 import "./admin-shadcn.css";
 import { buildBackup, parseBackup, mergeFinanceRestore, mergeExtrasRestore } from "./lib/backup";
-import { FinanceLockedCard, FinanceModule, StatementSheet, type FinanceTab } from "./finance/FinanceModule";
-import { MoneyDialog, type MoneyIntent } from "./finance/MoneyDialog";
-import { EMPTY_EXTRAS, accountBalances, activeAccounts, computeReceivables, defaultAccountId as defaultFinanceAccountId, depositEntriesToCreate, recurringToGenerate, todayTR, type FinanceEntry, type FinanceExtras } from "./finance/model";
+import type { FinanceTab } from "./finance/FinanceModule";
+import type { MoneyIntent } from "./finance/MoneyDialog";
+// Ön muhasebe ekranları ayrı parça (chunk) olarak yüklenir; ilk açılış ve giriş hızlanır.
+const FinanceModule = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.FinanceModule })));
+const FinanceLockedCard = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.FinanceLockedCard })));
+const StatementSheet = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.StatementSheet })));
+const MoneyDialog = lazy(() => import("./finance/MoneyDialog").then((m) => ({ default: m.MoneyDialog })));
+function FinanceChunkFallback({ overlay = false }: { overlay?: boolean }) {
+  return <div className={overlay ? "no-print fixed inset-0 z-[70] bg-black/60 flex items-center justify-center" : "max-w-[1440px] mx-auto px-3 sm:px-6 py-10 flex justify-center"} role="status" aria-live="polite"><span className="mh-spinner-row"><span className="mh-spinner" aria-hidden="true" />Ön muhasebe yükleniyor…</span></div>;
+}
+import { EMPTY_EXTRAS, accountBalances, activeAccounts, chequePortfolioId, computeReceivables, defaultAccountId as defaultFinanceAccountId, depositEntriesToCreate, isLocked, recurringToGenerate, todayTR, type FinanceEntry, type FinanceExtras } from "./finance/model";
+import type { MoneyExtra } from "./finance/MoneyDialog";
+import { ExportMenu } from "./finance/ExportMenu";
+import { buildFullExport } from "./finance/fullExport";
 import { EXTRA_TABLES, entryFromRow, extrasFromSnapshot, mergeCloudWithLocal } from "./finance/cloud";
 import { createReceiptApi } from "./finance/receipts";
 import "./finance/finance.css";
@@ -121,7 +132,7 @@ type MarhLabRoute = {
 
 const APP_HISTORY_KEY = "__marhlab_app_route";
 const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "settings"]);
-const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile", "sales-billing", "sales-demos", "sales-announcements", "security-logins", "security-alerts"]);
+const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile", "sales-billing", "sales-packages", "sales-demos", "sales-announcements", "security-logins", "security-alerts"]);
 
 function defaultMarhLabRoute(): MarhLabRoute {
   return { viewMode: "landing", memberTab: "home", adminSection: "overview", overlay: null, adminDrawer: false };
@@ -163,6 +174,15 @@ function serializeMarhLabRoute(route: MarhLabRoute) {
 // firm's own values come from its tenant row, tenant_settings and local settings.
 // NOTE: "username" is only the legacy localStorage key prefix used before multi-tenant login;
 // it is kept unchanged so devices of the original firm keep their exact restore path.
+const trDate = (value: unknown) => { const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "." + m[2] + "." + m[1] : String(value || ""); };
+const QUOTE_STATUS_LABELS: Record<string, string> = { pending: "Onay bekliyor", approved: "Onaylandı", archived: "Arşiv", rejected: "Reddedildi" };
+export function quoteExportRows(list: any[], total: (q: any) => number) {
+  return [["Teklif no", "Tarih", "Müşteri", "Telefon", "Proje", "Durum", "Tutar", "Aşama", "Kalem sayısı"], ...list.map((q) => [q.orderCode || "", trDate(q.date || q.createdAt), q.customerName || "", q.customerPhone || "", q.projectTitle || "", QUOTE_STATUS_LABELS[q.status] || q.status || "", Math.round((total(q) || 0) * 100) / 100, q.productionStage || "", Array.isArray(q.items) ? q.items.length : 0])];
+}
+export function customerExportRows(list: any[]) {
+  return [["Müşteri", "Telefon", "Adres", "Not", "Kayıt tarihi"], ...list.map((c) => [c.name || "", c.phone || "", (Array.isArray(c.addresses) ? c.addresses.join(" | ") : c.address || ""), c.notes || "", trDate(c.createdAt)])];
+}
+
 const DEFAULT_FIRM_SETTINGS = {
   username: "kondes_metal",
   companyName: "",
@@ -190,6 +210,9 @@ const DEFAULT_FIRM_SETTINGS = {
   // Ön muhasebe: KDV ayrı takip edilsin mi (varsayılan kapalı; tutarlar KDV dahil).
   financeVatEnabled: false,
   financeDefaultVatRate: 20,
+  // Dönem kapama (bu tarih dahil öncesi kilitli) ve tahsilat makbuzu öneki.
+  financeLockedUntil: "",
+  financeReceiptPrefix: "MKB",
   glassPricePerM2: 850,
   onboardingCompleted: false,
   cityDistrict: "",
@@ -1709,7 +1732,10 @@ function normalizeFinanceEntry(value: any) {
 function readFinanceExtras(prefix: string): FinanceExtras {
   const value = readStoredObject(prefix + "finance-extras") as any;
   const list = (key: string) => (Array.isArray(value?.[key]) ? value[key].filter((item: any) => item && typeof item === "object" && typeof item.id === "string") : []);
-  return { accounts: list("accounts"), transfers: list("transfers"), installments: list("installments"), recurring: list("recurring") };
+  return { accounts: list("accounts"), transfers: list("transfers"), installments: list("installments"), recurring: list("recurring"), parties: list("parties"), bills: list("bills"), cheques: list("cheques"), cashCounts: list("cashCounts") };
+}
+function readPlanFeatures(prefix: string): Record<string, boolean> | null {
+  try { const raw = window.localStorage.getItem(prefix + "plan-features"); const v = raw ? JSON.parse(raw) : null; return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 function readFinanceEnabled(prefix: string) {
   try { return window.localStorage.getItem(prefix + "finance-enabled") !== "false"; } catch { return true; }
@@ -1745,6 +1771,9 @@ function EmptyState({ icon: Icon, title, text, actionLabel, onAction, compact = 
 export default function App() {
   const [viewMode, setViewMode] = useState("landing");
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  // Girişten sonra bulut verileri gelene kadar tam ekran "Verileriniz yükleniyor" ekranı.
+  const [bootLoading, setBootLoading] = useState(false);
   const [adminSection, setAdminSection] = useState("overview");
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [loginUser, setLoginUser] = useState("");
@@ -2068,6 +2097,11 @@ export default function App() {
   // Ön muhasebe: ek kayıtlar (hesaplar, virmanlar, taksitler, tekrarlayan giderler) ve paket bayrağı.
   const [financeExtras, setFinanceExtras] = useState<FinanceExtras>(() => readFinanceExtras(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.`));
   const [financeEnabled, setFinanceEnabled] = useState(() => readFinanceEnabled(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.`));
+  // Paket özellikleri (tenant_features.features). Kayıt yoksa her şey açık sayılır (eski firmalar etkilenmez).
+  const [planFeatures, setPlanFeatures] = useState<Record<string, boolean> | null>(() => readPlanFeatures(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.`));
+  const hasFeature = (key: string) => !planFeatures || planFeatures[key] !== false;
+  const brandLogo = hasFeature("branding") ? firmSettings.logoUrl : "";
+  const [exportBusy, setExportBusy] = useState(false);
   const [financeTab, setFinanceTab] = useState<FinanceTab>("overview");
   const [moneyIntent, setMoneyIntent] = useState<MoneyIntent | null>(null);
   const [statementKey, setStatementKey] = useState("");
@@ -2089,6 +2123,13 @@ export default function App() {
   const [trash, setTrash] = useState(() => readStoredArray(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.trash`, [], normalizeTrashEntry));
   const [cuttingQuote, setCuttingQuote] = useState(null);
   const [tenantCloudReady, setTenantCloudReady] = useState(false);
+  useEffect(() => {
+    if (!bootLoading) return;
+    if (tenantCloudReady) { setBootLoading(false); return; }
+    // Bağlantı çok yavaşsa ekranı en geç 20 sn sonra kaldır; yerel kayıtlarla devam edilir.
+    const timer = window.setTimeout(() => setBootLoading(false), 20000);
+    return () => window.clearTimeout(timer);
+  }, [bootLoading, tenantCloudReady]);
   const draftBaselineRef = useRef(null);
   const skipSnapshotSyncRef = useRef(false);
   const supportReadOnlyRef = useRef(false);
@@ -2099,6 +2140,7 @@ export default function App() {
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.deleted-finance`, deletedFinanceIds); }, [deletedFinanceIds, firmSettings.username]);
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.finance-extras`, financeExtras); }, [financeExtras, firmSettings.username]);
   useEffect(() => { try { window.localStorage.setItem(`marhlab.tenant.${firmSettings.username}.finance-enabled`, financeEnabled ? "true" : "false"); } catch { /* storage kapalı */ } }, [financeEnabled, firmSettings.username]);
+  useEffect(() => { try { if (planFeatures) window.localStorage.setItem(`marhlab.tenant.${firmSettings.username}.plan-features`, JSON.stringify(planFeatures)); else window.localStorage.removeItem(`marhlab.tenant.${firmSettings.username}.plan-features`); } catch { /* storage kapalı */ } }, [planFeatures, firmSettings.username]);
 
   useEffect(() => {
     const onStatus = (event) => {
@@ -2205,6 +2247,7 @@ export default function App() {
         writeStoredValue(prefix + "trash", reconciledTrash);
         setFinanceCloudEnabled(snapshot.financeCloudEnabled);
         setFinanceEnabled((snapshot as any).financeEnabled !== false);
+        setPlanFeatures((snapshot as any).planFeatures || null);
         if (snapshot.financeCloudEnabled) {
           const storedDeletedFinanceIds = readStoredArray(prefix + "deleted-finance", [], (value) => String(value));
           const remoteDeletedFinanceIds = Array.isArray(snapshot.deletedFinanceIds) ? snapshot.deletedFinanceIds.map((value) => String(value)) : [];
@@ -2231,8 +2274,8 @@ export default function App() {
             const remoteExtras = extrasFromSnapshot(snapshot as any);
             const localExtras = readFinanceExtras(prefix);
             const mergeKey = (key: keyof FinanceExtras) => readOnlySupport ? (remoteExtras[key] as any[]) : mergeCloudWithLocal(remoteExtras[key] as any[], localExtras[key] as any[], { syncedIds: readSyncedExtraIds(tenant.id, key), queuedIds: readQueuedIds(EXTRA_TABLES[key], tenant.id) });
-            const reconciledExtras = { accounts: mergeKey("accounts"), transfers: mergeKey("transfers"), installments: mergeKey("installments"), recurring: mergeKey("recurring") } as FinanceExtras;
-            if (!readOnlySupport) rememberSyncedFinanceExtras(tenant.id, { accounts: (snapshot as any).financeAccounts, transfers: (snapshot as any).financeTransfers, installments: (snapshot as any).financeInstallments, recurring: (snapshot as any).financeRecurring });
+            const reconciledExtras = { accounts: mergeKey("accounts"), transfers: mergeKey("transfers"), installments: mergeKey("installments"), recurring: mergeKey("recurring"), parties: mergeKey("parties"), bills: mergeKey("bills"), cheques: mergeKey("cheques"), cashCounts: mergeKey("cashCounts") } as FinanceExtras;
+            if (!readOnlySupport) rememberSyncedFinanceExtras(tenant.id, { accounts: (snapshot as any).financeAccounts, transfers: (snapshot as any).financeTransfers, installments: (snapshot as any).financeInstallments, recurring: (snapshot as any).financeRecurring, parties: (snapshot as any).financeParties, bills: (snapshot as any).financeBills, cheques: (snapshot as any).financeCheques, cashCounts: (snapshot as any).financeCashCounts });
             setFinanceExtras(reconciledExtras);
             writeStoredValue(prefix + "finance-extras", reconciledExtras);
           }
@@ -2395,6 +2438,11 @@ export default function App() {
   }, [customers]);
 
   const pendingQuotes = useMemo(() => quotes.filter((q) => q.status === "pending"), [quotes]);
+  const quotesExportSpec = (list: any[], name: string, title: string) => {
+    const rows = quoteExportRows(list, quoteTotal);
+    return { name: name + "-" + todayTR(), title, subtitle: list.length + " teklif", sheets: [{ name: title.slice(0, 31), rows, moneyCols: [6] }], summary: [["Toplam", list.reduce((sum, q) => sum + (quoteTotal(q) || 0), 0).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺"]] as Array<[string, string]> };
+  };
+  const customersExportSpec = (list: any[]) => ({ name: "musteriler-" + todayTR(), title: "Müşteri listesi", subtitle: list.length + " müşteri", sheets: [{ name: "Müşteriler", rows: customerExportRows(list) }] });
   const approvedQuotes = useMemo(() => quotes.filter((q) => q.status === "approved"), [quotes]);
   // Ön muhasebe: tek kaynak. Onaylı teklifler "tahsilat bekleyen iş", giderler alacağı etkilemez.
   const allFinanceEntries = financeEntries as FinanceEntry[];
@@ -2403,6 +2451,8 @@ export default function App() {
   const financeCustomers = useMemo(() => customers.map((customer) => ({ id: String(customer.id), name: String(customer.name || "") })), [customers]);
   const receivables = useMemo(() => computeReceivables(financeJobs, allFinanceEntries, financeCustomers), [financeJobs, allFinanceEntries, financeCustomers]);
   const financeDefaultAccountId = defaultFinanceAccountId(firmSettings.username);
+  const financeChequeAccountId = chequePortfolioId(firmSettings.username);
+  const financeLockedUntil = String(firmSettings.financeLockedUntil || "");
   const financeAccounts = useMemo(() => activeAccounts(financeExtras), [financeExtras]);
   const financeBalances = useMemo(() => accountBalances(financeAccounts, allFinanceEntries, financeExtras.transfers, financeDefaultAccountId), [financeAccounts, allFinanceEntries, financeExtras.transfers, financeDefaultAccountId]);
   const overallReceivables = receivables.totalRemaining;
@@ -2445,7 +2495,7 @@ export default function App() {
     setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
     setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
     setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
-    setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
+    setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix)); setPlanFeatures(readPlanFeatures(prefix));
     setFinanceCloudEnabled(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2547,6 +2597,12 @@ export default function App() {
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
+    setLoginError("");
+    try { await handleLoginSubmitInner(); } finally { setLoginBusy(false); }
+  };
+  const handleLoginSubmitInner = async () => {
     const u = loginUser.trim();
     const p = loginPass.trim();
     if (u === "marhlab-admin") {
@@ -2614,9 +2670,10 @@ export default function App() {
       setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
       setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
       setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
-      setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
+      setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix)); setPlanFeatures(readPlanFeatures(prefix));
       setFinanceCloudEnabled(false);
       setLoginError("");
+      if (supabase && via === "auth") setBootLoading(true);
       navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
       // Changes that were refused while this device had no Supabase session: send them now.
       if (via === "auth") void retryFailedCloudJobs().catch(() => undefined);
@@ -2940,6 +2997,7 @@ export default function App() {
   };
 
   const deleteFinanceEntry = (entry) => {
+    if (isLocked(entry.date, financeLockedUntil)) { showToast("Bu kayıt kapanmış döneme ait; silmek için Ön Muhasebe › Ayarlar'dan dönem kilidini açın."); return; }
     const amountSummary = `₺${Number(entry.amount || 0).toLocaleString("tr-TR")}`;
     const dateSummary = entry.date || "Tarihsiz";
     const customerSummary = entry.customerName || "Genel hareket";
@@ -2954,14 +3012,26 @@ export default function App() {
         // Taksitten tahsil edilmiş kayıt silinirse taksit yeniden "açık" olur.
         if (entry.installmentId) setFinanceExtras((prev) => ({ ...prev, installments: prev.installments.map((item) => item.id === entry.installmentId && item.paidEntryId === entry.id ? { ...item, status: "open", paidEntryId: "", updatedAt: new Date().toISOString() } : item) }));
         if (entry.attachmentPath && financeReceipts) void financeReceipts.remove(entry.attachmentPath).catch(() => undefined);
+        // Portföydeki bir çekin giriş kaydı silinirse çek de listeden kalkar.
+        if (entry.chequeId) setFinanceExtras((prev) => ({ ...prev, cheques: prev.cheques.map((item) => item.id === entry.chequeId && item.entryId === entry.id ? { ...item, isDeleted: true, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } : item) }));
         showToast("Mali hareket silindi; kasa ve alacak yeniden hesaplandı.");
       },
     });
   };
 
   // Ön muhasebe: kayıt ekle/düzenle (Para Geldi / Para Çıktı formundan).
-  const saveFinanceRecord = (entry: FinanceEntry) => {
+  const saveFinanceRecord = (entry: FinanceEntry, extra?: MoneyExtra) => {
     const isNew = !financeEntries.some((item) => item.id === entry.id);
+    if (isLocked(entry.date, financeLockedUntil)) { showToast("Bu tarih kapanmış döneme ait; kayıt kaydedilmedi."); return; }
+    if (extra?.cheque) {
+      const cheque = extra.cheque;
+      setFinanceExtras((prev) => {
+        const accounts = cheque.direction === "in" && !prev.accounts.some((a) => a.id === financeChequeAccountId && !a.isDeleted)
+          ? [...prev.accounts.filter((a) => a.id !== financeChequeAccountId), { id: financeChequeAccountId, name: "Çek/Senet Portföyü", type: "other" as const, openingBalance: 0, sortOrder: 90, isArchived: false, isDeleted: false, updatedAt: new Date().toISOString() }]
+          : prev.accounts;
+        return { ...prev, accounts, cheques: prev.cheques.some((c) => c.id === cheque.id) ? prev.cheques.map((c) => (c.id === cheque.id ? cheque : c)) : [...prev.cheques, cheque] };
+      });
+    }
     setFinanceEntries((prev) => {
       const normalized = normalizeFinanceEntry(entry);
       return prev.some((item) => item.id === entry.id) ? prev.map((item) => item.id === entry.id ? normalized : item) : [normalized, ...prev];
@@ -2973,7 +3043,23 @@ export default function App() {
     showToast(isNew ? (incoming ? (job ? "Tahsilat kaydedildi; " + job.job.customerName + " alacağı güncellendi." : "Gelen para kaydedildi.") : "Çıkan para kaydedildi.") : "Kayıt güncellendi.");
   };
   const updateFinanceExtras = (fn: (prev: FinanceExtras) => FinanceExtras) => setFinanceExtras((prev) => fn(prev));
-  const updateFinanceSettings = (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number }) => setFirmSettings((prev) => ({ ...prev, ...patch }));
+  const updateFinanceSettings = (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number; financeLockedUntil?: string; financeReceiptPrefix?: string }) => setFirmSettings((prev) => ({ ...prev, ...patch }));
+  const importFinanceEntries = (list: FinanceEntry[]) => {
+    const existing = new Set(financeEntries.map((item) => String(item.id)));
+    const fresh = list.filter((item) => !existing.has(String(item.id))).map((item) => normalizeFinanceEntry({ ...item, accountId: item.accountId || financeDefaultAccountId }));
+    setFinanceEntries((prev) => [...fresh, ...prev]);
+    showToast(fresh.length + " kayıt içe aktarıldı.");
+  };
+  const exportAllData = async () => {
+    setExportBusy(true);
+    try {
+      const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
+      buildFullExport({ username: firmSettings.username, companyName: firmSettings.companyName || firmSettings.username, customers, quotes, quoteTotal, entries: allFinanceEntries, extras: financeExtras, receivables, customersList: financeCustomers, defaultAccountId: financeDefaultAccountId, today: todayDate, backup, includeFinance: financeEnabled });
+      showToast("Tüm verileriniz indirildi: Excel çalışma kitabı ve JSON yedeği.");
+    } catch (error) {
+      showToast("Dışa aktarma hazırlanamadı: " + (error instanceof Error ? error.message : "bilinmeyen hata"));
+    } finally { setExportBusy(false); }
+  };
   const openFinanceStatement = (key: string) => setStatementKey(key);
 
   // Varsayılan "Nakit Kasa" hesabı (deterministik kimlik: her cihazda aynı, çift oluşmaz).
@@ -4104,7 +4190,7 @@ export default function App() {
                     {/* Görsel 2 Formatında Renkli Kurumsal Önizleme Kartı */}
                     <div className="bg-white text-slate-900 rounded-xl p-4 shadow-inner space-y-3 text-xs relative overflow-hidden">
                       <DynamicFirmWatermark
-                        logoUrl={firmSettings.logoUrl}
+                        logoUrl={brandLogo}
                         watermarkText={firmSettings.watermarkText || firmSettings.companyName}
                       />
 
@@ -4131,9 +4217,9 @@ export default function App() {
 
                         <div className="flex items-center gap-2">
                           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 flex items-center justify-center font-black text-sm overflow-hidden shadow">
-                            {firmSettings.logoUrl ? (
+                            {brandLogo ? (
                               <img
-                                src={firmSettings.logoUrl}
+                                src={brandLogo}
                                 alt="Logo"
                                 className="w-full h-full object-contain bg-white p-0.5"
                               />
@@ -4237,6 +4323,8 @@ export default function App() {
                       Provizyonda Bekleyenler ({pendingQuotes.length} Kayıt)
                     </h2>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                  {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!pendingQuotes.length} build={() => quotesExportSpec(pendingQuotes, "bekleyen-teklifler", "Onay bekleyen teklifler")} />}
                   <button
                     type="button"
                     onClick={() => resetForNewQuote()}
@@ -4245,6 +4333,7 @@ export default function App() {
                     <Plus className="w-4 h-4" />
                     Yeni Teklif Oluştur
                   </button>
+                  </div>
                 </div>
 
                 {pendingQuotes.length === 0 ? (
@@ -4354,6 +4443,7 @@ export default function App() {
                       Onaylanan Teklifler ({approvedQuotes.length} Aktif İş)
                     </h2>
                   </div>
+                  {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!approvedQuotes.length} build={() => quotesExportSpec(approvedQuotes, "onaylanan-teklifler", "Onaylanan teklifler")} />}
                   <div className="flex flex-wrap gap-2">
                     <input value={approvedSearch} onChange={(e) => setApprovedSearch(e.target.value)} placeholder="Müşteri / teklif ara" className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
                     <select value={approvedStage} onChange={(e) => setApprovedStage(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Tümü</option><option>Üretimde</option><option>Montajda</option><option>Teslim Edildi</option></select>
@@ -4441,7 +4531,7 @@ export default function App() {
                                 ? <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><CheckCircle2 className="w-3.5 h-3.5" /> Tahsil edildi</span>
                                 : <button type="button" onClick={() => setMoneyIntent({ direction: "in", quoteId: String(q.id) })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold" title="Bu işe tahsilat / kapora ekle"><WalletCards className="w-3.5 h-3.5" /> Tahsilat ekle{jobStatusById.get(String(q.id)) ? " • kalan " + formatMoney(jobStatusById.get(String(q.id))!.remaining) : ""}</button>)}
                               <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp</a>
-                              <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button>
+                              {hasFeature("cut_list") ? <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button> : <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-500/10 border border-slate-500/30 text-slate-400 text-xs font-bold" title="Kesim listesi paketinizde yok"><Layers className="w-3.5 h-3.5" /> Kesim Listesi (paketinizde yok)</span>}
                             </div>
                             <select
                               value={q.productionStage || "Üretimde"}
@@ -4479,6 +4569,7 @@ export default function App() {
                       Müşteri Arşivi (A → Z Sıralı • {visibleCustomers.length} Kayıt)
                     </h2>
                   </div>
+                  {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!visibleCustomers.length} build={() => customersExportSpec(visibleCustomers)} />}
                   <div className="relative min-w-[240px]">
                     <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
                     <input value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Ad, telefon, adres veya ilçe ara" className="w-full rounded-xl bg-slate-950 border border-slate-700 py-2 pl-9 pr-3 text-xs text-white focus:border-amber-500 focus:outline-none" />
@@ -4540,7 +4631,7 @@ export default function App() {
               </div>
             )}
 
-            {memberTab === "accounting" && (financeEnabled ? (
+            {memberTab === "accounting" && <Suspense fallback={<FinanceChunkFallback />}>{financeEnabled ? (
               <FinanceModule
                 entries={allFinanceEntries} extras={financeExtras} jobs={financeJobs} customers={financeCustomers} receivables={receivables}
                 accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
@@ -4549,8 +4640,10 @@ export default function App() {
                 onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} onSaveEntry={(entry) => saveFinanceRecord(entry)}
                 onUpdateExtras={updateFinanceExtras} onUpdateSettings={updateFinanceSettings} onOpenStatement={openFinanceStatement}
                 showToast={showToast} confirm={(options) => setConfirmDialog(options)} tab={financeTab} onTabChange={setFinanceTab}
+                chequeAccountId={financeChequeAccountId} lockedUntil={financeLockedUntil} receiptPrefix={String(firmSettings.financeReceiptPrefix || "MKB")}
+                onImportEntries={importFinanceEntries} onExportAll={() => void exportAllData()} exportBusy={exportBusy}
               />
-            ) : <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6"><FinanceLockedCard /></div>)}
+            ) : <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6"><FinanceLockedCard /></div>}</Suspense>}
 
             {/* SEKME 5: AYARLAR */}
             {memberTab === "settings" && (
@@ -4874,7 +4967,7 @@ export default function App() {
             setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer)); setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
             setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry)); setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
             setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
-            setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
+            setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix)); setPlanFeatures(readPlanFeatures(prefix));
             navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
             void recordAdminAudit({ actor: "marhlab-admin", action: "login", module: "support_session", tenant_id: /^[0-9a-f-]{36}$/i.test(firm.id) ? firm.id : null, record_id: firm.id, details: `Yönetici teknik destek oturumu açtı: ${firm.companyName}.` });
           }}
@@ -4925,6 +5018,16 @@ export default function App() {
       {/* ==================================================================== */}
       {/* ÜYE GİRİŞ PENCERESİ                                                  */}
       {/* ==================================================================== */}
+      {bootLoading && viewMode === "member" && !tenantCloudReady && (
+        <div className="no-print mh-boot" role="status" aria-live="polite">
+          <div className="mh-boot-card">
+            <span className="mh-spinner is-lg" aria-hidden="true" />
+            <strong>Verileriniz yükleniyor…</strong>
+            <span>Teklifler, müşteriler ve muhasebe kayıtları buluttan eşitleniyor.</span>
+            <button type="button" onClick={() => setBootLoading(false)}>Beklemeden devam et</button>
+          </div>
+        </div>
+      )}
       {showLoginModal && (
         <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
@@ -4983,9 +5086,11 @@ export default function App() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition"
+                disabled={loginBusy}
+                aria-busy={loginBusy}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-80 disabled:cursor-wait text-slate-950 font-extrabold text-sm transition inline-flex items-center justify-center gap-2"
               >
-                Giriş Yap
+                {loginBusy ? <><span className="mh-spinner is-dark" aria-hidden="true" />Giriş yapılıyor…</> : "Giriş Yap"}
               </button>
             </form>
 
@@ -5004,6 +5109,7 @@ export default function App() {
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
       {/* ==================================================================== */}
+      <Suspense fallback={<FinanceChunkFallback overlay />}>
       {financeCustomer && viewMode === "member" && (financeEnabled ? (
         <StatementSheet customerKey={String(financeCustomer.name || "").trim().toLocaleLowerCase("tr")} jobs={financeJobs} entries={allFinanceEntries} customers={financeCustomers} receivables={receivables} accounts={financeAccounts}
           company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} today={todayDate}
@@ -5019,8 +5125,11 @@ export default function App() {
       {moneyIntent && viewMode === "member" && financeEnabled && (
         <MoneyDialog intent={moneyIntent} jobs={receivables.jobs} customers={financeCustomers} accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
           vatEnabled={Boolean(firmSettings.financeVatEnabled)} defaultVatRate={Number(firmSettings.financeDefaultVatRate ?? 20)} today={todayDate} receipts={financeReceipts}
-          onSave={saveFinanceRecord} onClose={() => setMoneyIntent(null)} showToast={showToast} />
+          onSave={saveFinanceRecord} onClose={() => setMoneyIntent(null)} showToast={showToast}
+          parties={financeExtras.parties} chequeAccountId={financeChequeAccountId} lockedUntil={financeLockedUntil} receiptPrefix={String(firmSettings.financeReceiptPrefix || "MKB")}
+          existingDocNos={allFinanceEntries.map((item) => item.documentNo || "")} />
       )}
+      </Suspense>
 
       {pdfQuote && pdfTotals && (
         <div className="print-modal-shell fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col">
@@ -5079,7 +5188,7 @@ export default function App() {
               <div className="a4-sheet relative w-[210mm] h-[288mm] bg-white text-slate-900 px-[11mm] py-[9mm] shadow-2xl flex flex-col justify-between overflow-hidden">
                 {pdfShowWatermark && (
                   <DynamicFirmWatermark
-                    logoUrl={firmSettings.logoUrl}
+                    logoUrl={brandLogo}
                     watermarkText={firmSettings.watermarkText || firmSettings.companyName}
                   />
                 )}
@@ -5110,9 +5219,9 @@ export default function App() {
 
                     <div className="flex items-center gap-2.5">
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 flex items-center justify-center overflow-hidden shadow-md border border-amber-300">
-                        {firmSettings.logoUrl ? (
+                        {brandLogo ? (
                           <img
-                            src={firmSettings.logoUrl}
+                            src={brandLogo}
                             alt={firmSettings.companyName}
                             className="w-full h-full object-contain bg-white p-1"
                           />
@@ -5357,7 +5466,7 @@ export default function App() {
                 <div className="a4-sheet a4-page-break relative w-[210mm] h-[288mm] bg-white text-slate-900 px-[11mm] py-[9mm] shadow-2xl flex flex-col justify-between overflow-hidden">
                   {pdfShowWatermark && (
                     <DynamicFirmWatermark
-                      logoUrl={firmSettings.logoUrl}
+                      logoUrl={brandLogo}
                       watermarkText={firmSettings.watermarkText || firmSettings.companyName}
                     />
                   )}

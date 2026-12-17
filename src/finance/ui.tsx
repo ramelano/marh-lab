@@ -1,5 +1,6 @@
 // Ön muhasebe arayüz yardımcıları (Liquid Glass ile uyumlu, Türkçe, mobil öncelikli).
 import React, { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 export function tl(value: number, opts: { sign?: boolean; compact?: boolean } = {}) {
@@ -41,7 +42,10 @@ export function Sheet({ title, subtitle, onClose, children, footer, wide = false
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [onClose]);
   const id = labelledBy || "fx-sheet-title";
-  return (
+  // Cam kartların backdrop-filter'ı position:fixed için yeni bir taşıyıcı oluşturur; sayfa her zaman
+  // görünüm alanına sabitlensin diye tema köküne (.lg-root) portal ile taşınır.
+  const host = typeof document !== "undefined" ? (document.querySelector(".lg-root") as HTMLElement | null) || document.body : null;
+  const node = (
     <div className="fx-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className={"fx-sheet" + (wide ? " is-wide" : "")} role="dialog" aria-modal="true" aria-labelledby={id}>
         <span className="fx-grabber" aria-hidden="true" />
@@ -54,6 +58,7 @@ export function Sheet({ title, subtitle, onClose, children, footer, wide = false
       </section>
     </div>
   );
+  return host ? createPortal(node, host) : node;
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label, scroll = false }: { value: T; options: Array<{ value: T; label: string; icon?: React.ComponentType<{ className?: string }>; badge?: number }>; onChange: (v: T) => void; label: string; scroll?: boolean }) {

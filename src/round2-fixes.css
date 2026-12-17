@@ -1,0 +1,146 @@
+/* Tur 2 düzeltmeleri: cam kutularda metin yerleşimi, admin kenar çubuğu, açık/koyu kontrast (WCAG AA ≥ 4.5:1).
+   liquid-glass.css'ten SONRA yüklenir. */
+
+/* ---------- Metin taşması: cam kutularda iç boşluk köşe yarıçapıyla orantılı, uzun metin sarar ---------- */
+.lg-root .admin-shell :is(.admin-card, .kpi-card, .summary-field, .ax-stat, .ax-firm-block, .admin-firm-card) { min-width: 0; overflow-wrap: anywhere; }
+.lg-root .admin-shell .summary-field { padding: 12px 14px !important; }
+.lg-root .admin-shell .summary-field :is(small, strong) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lg-root .admin-shell .summary-field strong { white-space: normal; line-height: 1.35; }
+.lg-root .admin-shell :is(.admin-chip, .ax-pill, .admin-badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-root .admin-shell .admin-card-head { flex-wrap: wrap; row-gap: 10px; }
+.lg-root .admin-shell .admin-card-head > div:first-child { min-width: min(100%, 220px); flex: 1 1 260px; }
+.lg-root .admin-shell .kpi-card { padding-inline: max(16px, calc(var(--admin-radius, 15px) * .9)) !important; }
+.fx-root :is(.fx-card, .fx-panel, .fx-kpis > div) { min-width: 0; overflow-wrap: anywhere; }
+.fx-root .fx-kpis > div { padding: 12px max(14px, 10px + 4px) !important; }
+
+/* ---------- Admin kenar çubuğu: profil alanı ---------- */
+.admin-shell .admin-profile { align-items: center; min-width: 0; }
+.admin-shell .admin-profile > .profile-settings-trigger { display: flex !important; flex: 1 1 auto !important; width: auto !important; height: auto !important; min-width: 0; align-items: center; justify-content: flex-start; gap: 9px; padding: 3px 4px !important; border: 0 !important; background: transparent !important; text-align: left; }
+.admin-shell .admin-profile .profile-avatar { flex: 0 0 32px; width: 32px; height: 32px; }
+.admin-shell .admin-profile .profile-copy { display: grid !important; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.admin-shell .admin-profile .profile-copy :is(strong, span) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-shell .admin-profile .profile-copy strong { font-size: 12.5px; }
+.admin-shell .admin-profile .profile-copy span { font-size: 11px; }
+
+@media (min-width: 901px) {
+  /* Daraltılmış ray: logo + aç/kapa düğmesi alt alta, profil yalnız avatar + çıkış, içerik ray genişliğine göre akar. */
+  .admin-shell.sidebar-collapsed .admin-brand { flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: auto; padding: 4px 0 !important; }
+  .admin-shell.sidebar-collapsed .admin-collapse { flex: 0 0 34px !important; width: 34px !important; height: 34px !important; margin: 0 !important; position: static !important; }
+  .admin-shell.sidebar-collapsed .admin-profile { flex-direction: column; justify-content: center; gap: 6px; padding: 6px !important; height: auto; }
+  .admin-shell.sidebar-collapsed .admin-profile > .profile-settings-trigger { display: flex !important; flex: 0 0 auto !important; justify-content: center; padding: 0 !important; }
+  .admin-shell.sidebar-collapsed .admin-profile .profile-copy { display: none !important; }
+  .admin-shell.sidebar-collapsed .admin-profile > button:last-child { flex: 0 0 34px; width: 34px; height: 34px; }
+  .admin-shell.sidebar-collapsed .admin-overview-link, .admin-shell.sidebar-collapsed .admin-nav-group-trigger { width: 48px; height: 44px; margin-inline: auto; }
+}
+
+/* ---------- Açık mod: sabit açık renkli metinleri koyu metne çevir ---------- */
+.lg-root.lg-light .admin-shell { color: var(--lg-text); }
+.lg-root.lg-light .admin-shell :is(.admin-chip) { color: #1e293b !important; border-color: rgb(15 23 42 / .16) !important; background: rgb(255 255 255 / .7) !important; }
+.lg-root.lg-light .admin-shell .admin-chip b { background: rgb(15 23 42 / .08) !important; color: #0f172a !important; }
+.lg-root.lg-light .admin-shell .admin-chip.active { color: #0b3a82 !important; background: rgb(10 132 255 / .16) !important; border-color: rgb(10 132 255 / .5) !important; }
+.lg-root.lg-light .admin-shell .firm-name-button :is(b, strong) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell .firm-name-button small { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .admin-connection-card :is(strong, .connection-title, small, span, p, div) { color: #1e293b !important; }
+.lg-root.lg-light .admin-shell .admin-connection-card :is(small, .connection-status-line, .connection-status-line *) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .admin-connection-card .connection-status-line b, .lg-root.lg-light .admin-shell .admin-connection-card .connection-status-line .ok { color: #047857 !important; }
+.lg-root.lg-light .admin-shell .admin-profile .profile-copy strong { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell .admin-profile .profile-copy span { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .admin-profile > button:last-child { color: #334155 !important; }
+
+/* Firma çekmecesi açık modda da açık yüzey + koyu metin */
+.lg-root.lg-light .admin-shell > .firm-summary-backdrop .firm-summary-modal { background: rgb(248 250 252 / .98) !important; border-color: rgb(15 23 42 / .12) !important; color: #0b1220 !important; box-shadow: -24px 0 80px rgb(30 41 82 / .25) !important; }
+.lg-root.lg-light .firm-summary-modal :is(h2, h3, strong, b, .summary-field strong, .firm-recent-activity b) { color: #0b1220 !important; }
+.lg-root.lg-light .firm-summary-modal :is(p, small, .summary-field small, .admin-eyebrow, .admin-field-note, .summary-privacy, .admin-empty, label) { color: #3c4859 !important; }
+.lg-root.lg-light .firm-summary-modal .summary-field { background: #fff !important; border-color: rgb(15 23 42 / .1) !important; }
+.lg-root.lg-light .firm-summary-modal :is(.firm-admin-actions, .ax-firm-block) { background: #fff !important; border-color: rgb(15 23 42 / .1) !important; }
+.lg-root.lg-light .firm-summary-modal input, .lg-root.lg-light .firm-summary-modal select { background: #fff !important; color: #0b1220 !important; border-color: rgb(15 23 42 / .2) !important; }
+.lg-root.lg-light .firm-summary-modal .admin-ghost { color: #0f172a !important; background: #f1f5f9 !important; border-color: rgb(15 23 42 / .16) !important; }
+
+/* ax-* (paketler, özellik bloğu) açık mod */
+.lg-root.lg-light .admin-shell :is(.ax-field, .ax-feature-state, .ax-feature-row small, .ax-package p, .ax-package footer small, .ax-matrix td small, .ax-feature-pick small) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell :is(.ax-feature-row b, .ax-feature-state b, .ax-firm-block h3, .ax-package li, .ax-package > header b, .ax-package-price, .ax-feature-pick label, .ax-feature-pick b) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell .ax-package { background: rgb(255 255 255 / .72) !important; border-color: rgb(15 23 42 / .12) !important; }
+.lg-root.lg-light .admin-shell .ax-package.is-featured { border-color: rgb(5 150 105 / .6) !important; }
+.lg-root.lg-light .admin-shell .ax-package-price.is-placeholder { color: #92400e !important; }
+.lg-root.lg-light .admin-shell .ax-package footer { border-top-color: rgb(15 23 42 / .1); }
+.lg-root.lg-light .admin-shell .ax-package li svg, .lg-root.lg-light .admin-shell .ax-matrix td.is-yes { color: #047857 !important; }
+.lg-root.lg-light .admin-shell .ax-matrix td.is-no { color: #94a3b8 !important; }
+.lg-root.lg-light .admin-shell .ax-feature-chips li { color: #475569 !important; background: rgb(15 23 42 / .04) !important; border-color: rgb(15 23 42 / .12) !important; }
+.lg-root.lg-light .admin-shell .ax-feature-chips li.is-on { color: #065f46 !important; background: rgb(16 185 129 / .12) !important; border-color: rgb(5 150 105 / .4) !important; }
+.lg-root.lg-light .admin-shell .ax-segment { background: rgb(15 23 42 / .05) !important; border-color: rgb(15 23 42 / .12) !important; }
+.lg-root.lg-light .admin-shell .ax-segment button { color: #334155 !important; }
+.lg-root.lg-light .admin-shell .ax-segment button.is-active { color: #fff !important; background: #047857 !important; }
+.lg-root.lg-light .admin-shell :is(.ax-field select, .ax-field input, .ax-field textarea) { background: #fff !important; color: #0b1220 !important; border-color: rgb(15 23 42 / .2) !important; }
+.lg-root.lg-light .admin-shell .ax-pill.is-paid { color: #065f46 !important; background: #d1fae5 !important; border-color: #a7f3d0 !important; }
+.lg-root.lg-light .admin-shell .ax-pill.is-overdue { color: #9f1239 !important; background: #ffe4e6 !important; border-color: #fecdd3 !important; }
+.lg-root.lg-light .admin-shell .ax-pill.is-due_soon { color: #92400e !important; background: #fef3c7 !important; border-color: #fde68a !important; }
+.lg-root.lg-light .admin-shell .ax-pill.is-upcoming, .lg-root.lg-light .admin-shell .ax-pill.is-new, .lg-root.lg-light .admin-shell .ax-pill.is-info { color: #075985 !important; background: #e0f2fe !important; border-color: #bae6fd !important; }
+
+/* Koyu modda soluk kalan ikincil metinler */
+.lg-root.lg-dark .admin-shell .admin-profile .profile-copy span { color: #b6c2cf !important; }
+.lg-root.lg-dark .admin-shell .admin-connection-card > small { color: #a9b6c3 !important; }
+
+/* ---------- Üye paneli açık mod: renkli tutarlar AA'ya çekilir ---------- */
+.lg-light .fx-root, .lg-light .fx-sheet { --fx-in: #047857; --fx-out: #be123c; --fx-warn: #92400e; }
+.lg-light .fx-tag.is-portfolio { color: #1e3a8a; }
+
+/* Birincil düğmeler ve logo rozetleri: beyaz metin için yeterince koyu mavi (≥ 4.5:1) */
+.lg-root .admin-shell :is(.admin-primary, .admin-mark, .profile-avatar) { background: linear-gradient(180deg, #1f6fe0, #0b55c4) !important; border-color: #0b55c4 !important; color: #fff !important; }
+.lg-root .admin-shell .admin-primary:hover { background: linear-gradient(180deg, #1a63cc, #0948aa) !important; }
+.lg-root .admin-shell .admin-mark img { background: #fff; }
+/* AdminExtras istatistik kartları ve modüller */
+.lg-root.lg-light .admin-shell .ax-stat { background: rgb(255 255 255 / .7) !important; border-color: rgb(15 23 42 / .1) !important; }
+.lg-root.lg-light .admin-shell :is(.ax-stat small, .ax-stat em, .ax-reasons, .ax-list-main small, .ax-empty p, .ax-bar small, .ax-mini-charts small) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell :is(.ax-stat b, .ax-list-main b, .ax-empty b) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell .ax-modules span { color: #475569 !important; border-color: rgb(15 23 42 / .14) !important; }
+.lg-root.lg-light .admin-shell .ax-modules span.is-on { color: #065f46 !important; background: #d1fae5 !important; border-color: #a7f3d0 !important; }
+.lg-root.lg-light .admin-shell .ax-health { color: #0b1220 !important; border-color: rgb(15 23 42 / .14) !important; background: rgb(255 255 255 / .8) !important; }
+.lg-root.lg-dark .admin-shell .ax-modules span { color: #a3b3aa !important; }
+.lg-root.lg-dark .admin-shell :is(.ax-stat small) { color: #b3c3ba !important; }
+.lg-root.lg-dark .admin-shell :is(.ax-stat em) { color: #a3b3aa !important; }
+.lg-root.lg-light .admin-shell .mini-firm-row :is(b, strong) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell .mini-firm-row :is(small, span:not(.firm-mini-mark)) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .admin-toolbar > span, .lg-root.lg-light .admin-shell .admin-toolbar small { color: #3c4859 !important; }
+.lg-root.lg-dark .admin-shell .admin-toolbar > span, .lg-root.lg-dark .admin-shell .admin-toolbar small { color: #b6c2cf !important; }
+
+
+/* Genel bakış KPI ve gösterge metinleri */
+.lg-root.lg-light .admin-shell .kpi-card :is(small, .kpi-top span, .kpi-indicator) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .kpi-card :is(strong, b, .kpi-value) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell :is(.ring-center strong, .ring-center b) { color: #0b1220 !important; }
+.lg-root.lg-light .admin-shell :is(.ring-center small, .ring-center span, .gauge-foot span, .gauge-foot small) { color: #3c4859 !important; }
+.lg-root.lg-light .admin-shell .gauge-foot :is(b.text-green, .text-green) { color: #047857 !important; }
+.lg-root.lg-dark .admin-shell .gauge-foot span { color: #b6c2cf !important; }
+
+
+/* Ön muhasebe yeşil/kırmızı eylem düğmeleri: beyaz metin ≥ 4.5:1 */
+.fx-big.is-in, .fx-btn.is-primary.is-in { background: linear-gradient(180deg, #0a8f63, #04704f) !important; color: #fff !important; }
+.fx-big.is-out, .fx-btn.is-primary.is-out { background: linear-gradient(180deg, #e11d48, #b3123a) !important; color: #fff !important; }
+.fx-btn.is-danger { color: #fb7185; }
+.lg-light .fx-btn.is-danger { color: #be123c; }
+
+
+/* Firma monogramı ve aktif üst menü: erişilebilir marka dolgusu (--brand / --brand-on ≥ 4.5:1) */
+.lg-root .lg-mark:not(:has(img)) { background: var(--brand, #0a84ff) !important; background-image: none !important; color: var(--brand-on, #0b1020) !important; }
+.lg-root .member-desktop-nav :is(button, a):is(.bg-amber-500, .bg-violet-500, .bg-sky-500, .bg-emerald-500, [aria-current="page"]) { background: var(--brand, #0a84ff) !important; background-image: none !important; color: var(--brand-on, #0b1020) !important; }
+.lg-root.lg-dark .member-mobile-dock-back, .lg-root.lg-dark .member-mobile-dock-back span { color: #d3dae6 !important; }
+.lg-root.lg-dark .fx-btn.is-danger { color: #fda4af; }
+.lg-root.lg-dark .admin-shell .admin-row-actions button { color: #f1f5f9 !important; }
+
+
+/* Kasa sayımı: banknot ızgarası sayfa içinde kalsın */
+.fx-sheet .fx-notes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 92px), 1fr)); }
+.fx-sheet .fx-notes label { min-width: 0; }
+.fx-sheet .fx-notes input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Paket özellik matrisi: mobilde kart görünümüne dönüşmesin (paket adları kayboluyordu); yatay kaydırılan gerçek tablo kalsın */
+@media (max-width: 900px) {
+  .admin-shell .ax-table-wrap:has(> .ax-matrix) { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--admin-border, rgba(255,255,255,.09)); border-radius: 14px; }
+  .admin-shell .ax-table.ax-matrix { display: table; width: max-content; min-width: 100%; }
+  .admin-shell .ax-table.ax-matrix thead { display: table-header-group; }
+  .admin-shell .ax-table.ax-matrix tbody { display: table-row-group; width: auto; }
+  .admin-shell .ax-table.ax-matrix tr { display: table-row; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+  .admin-shell .ax-table.ax-matrix :is(td, th) { display: table-cell; width: auto; padding: 8px 10px; text-align: center; white-space: nowrap; }
+  .admin-shell .ax-table.ax-matrix :is(td, th):first-child { position: sticky; left: 0; z-index: 1; min-width: 150px; max-width: 170px; white-space: normal; text-align: left; background: var(--lg-bg, #0b1020); }
+  .admin-shell .ax-table.ax-matrix td:first-child small { display: none; }
+}
