@@ -11,6 +11,8 @@ export type Insights = { tenants: Record<string, TenantInsight>; global: { tenan
 export type Branding = { tenant_id: string; brand_color: string; accent_preset: string; logo_url: string; has_logo: boolean };
 export type ConsentRow = { tenant_id: string; document: string; version: string; accepted_at: string; ip_address?: string | null };
 
+export type TenantFeatures = { tenant_id: string; finance_enabled: boolean; updated_at?: string };
+
 export const adminApi = {
   billing: async () => { const d = await invokeAdminEdge({ operation: "billing_overview" }); return { subscriptions: (d?.subscriptions || []) as Subscription[], payments: (d?.payments || []) as Payment[] }; },
   saveSubscription: (sub: Subscription) => invokeAdminEdge({ operation: "subscription_upsert", ...sub }),
@@ -29,4 +31,7 @@ export const adminApi = {
   consents: async () => ((await invokeAdminEdge({ operation: "consents_list" }))?.consents || []) as ConsentRow[],
   legal: async () => (await invokeAdminEdge({ operation: "legal_settings_get" }))?.legal as LegalInfo & { updated_at?: string },
   saveLegal: (legal: LegalInfo) => invokeAdminEdge({ operation: "legal_settings_set", legal }),
+  /** Firma bazlı paket özellikleri (ör. muhasebe modülü). Satırı olmayan firma "açık" sayılır. */
+  features: async () => ((await invokeAdminEdge({ operation: "features_list" }))?.features || []) as TenantFeatures[],
+  setFeatures: (tenantId: string, financeEnabled: boolean) => invokeAdminEdge({ operation: "tenant_features_set", tenant_id: tenantId, finance_enabled: financeEnabled }),
 };

@@ -3,7 +3,13 @@ import { supabase, isSupabaseConfigured } from "./lib/supabase";
 import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings, type AdminUiSettings } from "./AdminPanel";
 import "./admin.css";
 import "./admin-shadcn.css";
-import { buildBackup, parseBackup, mergeFinanceRestore } from "./lib/backup";
+import { buildBackup, parseBackup, mergeFinanceRestore, mergeExtrasRestore } from "./lib/backup";
+import { FinanceLockedCard, FinanceModule, StatementSheet, type FinanceTab } from "./finance/FinanceModule";
+import { MoneyDialog, type MoneyIntent } from "./finance/MoneyDialog";
+import { EMPTY_EXTRAS, accountBalances, activeAccounts, computeReceivables, defaultAccountId as defaultFinanceAccountId, depositEntriesToCreate, recurringToGenerate, todayTR, type FinanceEntry, type FinanceExtras } from "./finance/model";
+import { EXTRA_TABLES, entryFromRow, extrasFromSnapshot, mergeCloudWithLocal } from "./finance/cloud";
+import { createReceiptApi } from "./finance/receipts";
+import "./finance/finance.css";
 import { friendlyErrorMessage } from "./lib/friendly-error";
 import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
@@ -59,6 +65,10 @@ import {
   readQueuedRows,
   reportCloudAuthFailure,
   subscribeToAuthRequired,
+  readSyncedFinanceIds,
+  readQueuedIds,
+  readSyncedExtraIds,
+  rememberSyncedFinanceExtras,
 } from "./lib/cloud-sync";
 import {
   Plus,
@@ -177,6 +187,9 @@ const DEFAULT_FIRM_SETTINGS = {
   memberAccentTheme: "purple-orange",
   // Custom firm accent (#rrggbb). Synced to tenant_settings.brand_color so every device shows it.
   brandColor: "",
+  // Ön muhasebe: KDV ayrı takip edilsin mi (varsayılan kapalı; tutarlar KDV dahil).
+  financeVatEnabled: false,
+  financeDefaultVatRate: 20,
   glassPricePerM2: 850,
   onboardingCompleted: false,
   cityDistrict: "",
@@ -1688,7 +1701,18 @@ function auditDeviceType() {
 function normalizeFinanceEntry(value: any) {
   if (!value || typeof value !== "object" || Array.isArray(value)) reportAppDataIssue("Finans hareketi", new Error("Kayıt nesne biçiminde değil; güvenli finans alanları kullanıldı."));
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  return { ...source, id: String(source.id || `finance-${Date.now()}`), customerName: String(source.customerName || ""), kind: String(source.kind || "expense"), amount: Number.isFinite(Number(source.amount)) ? Number(source.amount) : 0, date: String(source.date || ""), paymentMethod: String(source.paymentMethod || "Nakit"), dueDate: String(source.dueDate || ""), isClosed: Boolean(source.isClosed), updatedAt: String(source.updatedAt || "") };
+  // paymentMethod "" = Belirtilmemiş (eski kayıtlarda ödeme şekli bilinmiyor; "Nakit" varsayılmaz).
+  const vat = source.vatRate === null || source.vatRate === undefined || source.vatRate === "" ? null : Number(source.vatRate);
+  return { ...source, id: String(source.id || `finance-${Date.now()}`), customerId: String(source.customerId || ""), customerName: String(source.customerName || ""), quoteCode: String(source.quoteCode || ""), quoteId: String(source.quoteId || ""), kind: String(source.kind || "expense"), amount: Number.isFinite(Number(source.amount)) ? Number(source.amount) : 0, date: String(source.date || ""), paymentMethod: String(source.paymentMethod ?? ""), dueDate: String(source.dueDate || ""), isClosed: Boolean(source.isClosed), description: String(source.description || ""), category: String(source.category || ""), accountId: String(source.accountId || ""), vatRate: Number.isFinite(vat) ? vat : null, installmentId: String(source.installmentId || ""), attachmentPath: String(source.attachmentPath || ""), recurringId: String(source.recurringId || ""), updatedAt: String(source.updatedAt || "") };
+}
+
+function readFinanceExtras(prefix: string): FinanceExtras {
+  const value = readStoredObject(prefix + "finance-extras") as any;
+  const list = (key: string) => (Array.isArray(value?.[key]) ? value[key].filter((item: any) => item && typeof item === "object" && typeof item.id === "string") : []);
+  return { accounts: list("accounts"), transfers: list("transfers"), installments: list("installments"), recurring: list("recurring") };
+}
+function readFinanceEnabled(prefix: string) {
+  try { return window.localStorage.getItem(prefix + "finance-enabled") !== "false"; } catch { return true; }
 }
 
 function normalizeTrashEntry(value: any) {
@@ -2041,6 +2065,12 @@ export default function App() {
   const [financeEntries, setFinanceEntries] = useState(() => readStoredArray(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.finance`, [], normalizeFinanceEntry));
   const [deletedFinanceIds, setDeletedFinanceIds] = useState(() => readStoredArray(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.deleted-finance`, [], (value) => String(value)));
   const [financeCloudEnabled, setFinanceCloudEnabled] = useState(false);
+  // Ön muhasebe: ek kayıtlar (hesaplar, virmanlar, taksitler, tekrarlayan giderler) ve paket bayrağı.
+  const [financeExtras, setFinanceExtras] = useState<FinanceExtras>(() => readFinanceExtras(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.`));
+  const [financeEnabled, setFinanceEnabled] = useState(() => readFinanceEnabled(`marhlab.tenant.${DEFAULT_FIRM_SETTINGS.username}.`));
+  const [financeTab, setFinanceTab] = useState<FinanceTab>("overview");
+  const [moneyIntent, setMoneyIntent] = useState<MoneyIntent | null>(null);
+  const [statementKey, setStatementKey] = useState("");
   const [financeAmount, setFinanceAmount] = useState("");
   const [financeKind, setFinanceKind] = useState("income");
   const [financeDate, setFinanceDate] = useState(new Date().toISOString().slice(0, 10));
@@ -2067,6 +2097,8 @@ export default function App() {
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.trash`, trash); }, [trash, firmSettings.username]);
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.finance`, financeEntries); }, [financeEntries, firmSettings.username]);
   useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.deleted-finance`, deletedFinanceIds); }, [deletedFinanceIds, firmSettings.username]);
+  useEffect(() => { writeStoredValue(`marhlab.tenant.${firmSettings.username}.finance-extras`, financeExtras); }, [financeExtras, firmSettings.username]);
+  useEffect(() => { try { window.localStorage.setItem(`marhlab.tenant.${firmSettings.username}.finance-enabled`, financeEnabled ? "true" : "false"); } catch { /* storage kapalı */ } }, [financeEnabled, firmSettings.username]);
 
   useEffect(() => {
     const onStatus = (event) => {
@@ -2172,38 +2204,38 @@ export default function App() {
         writeStoredValue(prefix + "quotes", reconciledQuotes);
         writeStoredValue(prefix + "trash", reconciledTrash);
         setFinanceCloudEnabled(snapshot.financeCloudEnabled);
+        setFinanceEnabled((snapshot as any).financeEnabled !== false);
         if (snapshot.financeCloudEnabled) {
           const storedDeletedFinanceIds = readStoredArray(prefix + "deleted-finance", [], (value) => String(value));
           const remoteDeletedFinanceIds = Array.isArray(snapshot.deletedFinanceIds) ? snapshot.deletedFinanceIds.map((value) => String(value)) : [];
           const deletedFinanceIdSet = new Set([...deletedFinanceIds, ...storedDeletedFinanceIds, ...remoteDeletedFinanceIds]);
-          const mergedFinance = new Map<string, any>();
           const cloudFinanceEntries = (Array.isArray(snapshot.financeEntries) ? snapshot.financeEntries : []).flatMap((entry, index) => {
             if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
               reportAppDataIssue(`Bulut finans satırı ${index + 1}`, new Error("Kayıt nesne biçiminde değil; bu satır atlandı."));
               return [];
             }
-            return [normalizeFinanceEntry({
-              id: entry.id,
-              customerId: entry.customer_id || "",
-              customerName: entry.customer_name || "",
-              quoteCode: entry.quote_code || "",
-              kind: entry.kind,
-              amount: entry.amount,
-              date: entry.transaction_date,
-              dueDate: entry.due_date,
-              description: entry.description || "",
-              isClosed: entry.is_closed,
-              updatedAt: entry.updated_at,
-            })];
+            return [normalizeFinanceEntry(entryFromRow(entry))];
           });
-          cloudFinanceEntries.forEach((entry) => mergedFinance.set(entry.id, entry));
+          // Kuyruk koruması: henüz buluta ulaşmamış yerel kayıtlar ve kuyruktaki değişiklikler kaybolmaz.
+          const localFinance = readStoredArray(prefix + "finance", [], normalizeFinanceEntry);
+          const reconciledFinance = readOnlySupport ? cloudFinanceEntries.filter((entry) => !deletedFinanceIdSet.has(entry.id)) : mergeCloudWithLocal(cloudFinanceEntries, localFinance, { syncedIds: readSyncedFinanceIds(tenant.id), queuedIds: readQueuedIds("financial_transactions", tenant.id), deletedIds: deletedFinanceIdSet });
           setDeletedFinanceIds([...deletedFinanceIdSet]);
-          markTombstonesSent(tenant.id, remoteDeletedFinanceIds);
-          rememberSyncedFinanceRows(tenant.id, Array.isArray(snapshot.financeEntries) ? snapshot.financeEntries : []);
-          const reconciledFinance = [...mergedFinance.values()].filter((entry) => !deletedFinanceIdSet.has(entry.id));
+          if (!readOnlySupport) {
+            markTombstonesSent(tenant.id, remoteDeletedFinanceIds);
+            rememberSyncedFinanceRows(tenant.id, Array.isArray(snapshot.financeEntries) ? snapshot.financeEntries : []);
+          }
           setFinanceEntries(reconciledFinance);
           writeStoredValue(prefix + "finance", reconciledFinance);
           writeStoredValue(prefix + "deleted-finance", [...deletedFinanceIdSet]);
+          if ((snapshot as any).financeExtrasSupported) {
+            const remoteExtras = extrasFromSnapshot(snapshot as any);
+            const localExtras = readFinanceExtras(prefix);
+            const mergeKey = (key: keyof FinanceExtras) => readOnlySupport ? (remoteExtras[key] as any[]) : mergeCloudWithLocal(remoteExtras[key] as any[], localExtras[key] as any[], { syncedIds: readSyncedExtraIds(tenant.id, key), queuedIds: readQueuedIds(EXTRA_TABLES[key], tenant.id) });
+            const reconciledExtras = { accounts: mergeKey("accounts"), transfers: mergeKey("transfers"), installments: mergeKey("installments"), recurring: mergeKey("recurring") } as FinanceExtras;
+            if (!readOnlySupport) rememberSyncedFinanceExtras(tenant.id, { accounts: (snapshot as any).financeAccounts, transfers: (snapshot as any).financeTransfers, installments: (snapshot as any).financeInstallments, recurring: (snapshot as any).financeRecurring });
+            setFinanceExtras(reconciledExtras);
+            writeStoredValue(prefix + "finance-extras", reconciledExtras);
+          }
           markTenantStorageSynchronized(username, {
             customerIds: reconciledCustomers.map((item) => item.id),
             quoteIds: reconciledQuotes.map((item) => item.id),
@@ -2230,10 +2262,10 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => {
-      void syncTenantSnapshot(cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds, readFinanceDeletionTimes(firmSettings.username));
+      void syncTenantSnapshot(cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds, readFinanceDeletionTimes(firmSettings.username), financeExtras);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [viewMode, tenantCloudReady, cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds]);
+  }, [viewMode, tenantCloudReady, cloudTenantId, firmSettings, customers, quotes, trash, financeEntries, financeCloudEnabled, deletedFinanceIds, financeExtras]);
 
   const activeSeriesObj = useMemo(
     () => SYSTEM_SERIES.find((s) => s.id === selectedSeriesId) || SYSTEM_SERIES[0],
@@ -2364,40 +2396,21 @@ export default function App() {
 
   const pendingQuotes = useMemo(() => quotes.filter((q) => q.status === "pending"), [quotes]);
   const approvedQuotes = useMemo(() => quotes.filter((q) => q.status === "approved"), [quotes]);
-  const allFinanceEntries = useMemo(() => {
-    const entries = [...financeEntries];
-    for (const quote of approvedQuotes) {
-      const legacyDeposit = Number(quote.deposit || 0);
-      const id = `legacy-deposit-${quote.id}`;
-      if (legacyDeposit > 0 && !entries.some((entry) => entry.id === id)) entries.push({
-        id, customerName: quote.customerName, quoteCode: quote.orderCode, kind: "income",
-        amount: legacyDeposit, date: quote.date || new Date().toISOString().slice(0, 10), description: "Eski teklif kapora kaydı",
-      });
-    }
-    return entries;
-  }, [financeEntries, approvedQuotes]);
-  const signedFinanceAmount = (entry) => ["income", "adjustment_in"].includes(entry.kind) ? Number(entry.amount || 0) : -Number(entry.amount || 0);
-  const approvedCustomerWork = (name) => approvedQuotes.filter((quote) => quote.customerName === name).reduce((sum, quote) => sum + quoteTotal(quote), 0);
-  const isCashRealized = (entry) => !entry.dueDate || entry.isClosed;
-  const cashFinanceEntries = useMemo(() => allFinanceEntries.filter(isCashRealized), [allFinanceEntries]);
-  const customerNetPayments = (name) => cashFinanceEntries.filter((entry) => entry.customerName === name).reduce((sum, entry) => sum + signedFinanceAmount(entry), 0);
-  const customerReceivable = (name) => Math.max(0, approvedCustomerWork(name) - customerNetPayments(name));
-  const totalReceived = cashFinanceEntries.filter((entry) => ["income", "adjustment_in"].includes(entry.kind)).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-  const totalOutgoings = cashFinanceEntries.filter((entry) => ["expense", "refund", "adjustment_out"].includes(entry.kind)).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-  const overallReceivables = [...new Set<string>(approvedQuotes.map((quote) => String(quote.customerName)))].reduce<number>((sum, name) => sum + customerReceivable(name), 0);
-  const netCash = totalReceived - totalOutgoings;
+  // Ön muhasebe: tek kaynak. Onaylı teklifler "tahsilat bekleyen iş", giderler alacağı etkilemez.
+  const allFinanceEntries = financeEntries as FinanceEntry[];
+  const todayDate = todayTR();
+  const financeJobs = useMemo(() => approvedQuotes.map((quote) => ({ id: String(quote.id), orderCode: String(quote.orderCode || ""), customerName: String(quote.customerName || ""), total: quoteTotal(quote), date: quote.date, projectTitle: quote.projectTitle || "" })), [approvedQuotes]);
+  const financeCustomers = useMemo(() => customers.map((customer) => ({ id: String(customer.id), name: String(customer.name || "") })), [customers]);
+  const receivables = useMemo(() => computeReceivables(financeJobs, allFinanceEntries, financeCustomers), [financeJobs, allFinanceEntries, financeCustomers]);
+  const financeDefaultAccountId = defaultFinanceAccountId(firmSettings.username);
+  const financeAccounts = useMemo(() => activeAccounts(financeExtras), [financeExtras]);
+  const financeBalances = useMemo(() => accountBalances(financeAccounts, allFinanceEntries, financeExtras.transfers, financeDefaultAccountId), [financeAccounts, allFinanceEntries, financeExtras.transfers, financeDefaultAccountId]);
+  const overallReceivables = receivables.totalRemaining;
+  const netCash = financeBalances.total;
+  const jobStatusById = useMemo(() => new Map(receivables.jobs.map((item) => [item.job.id, item])), [receivables]);
   // "Bugün / Bu ay" bakış kartı: yalnız cihazdaki teklif ve mali hareketlerden hesaplanır.
   const homeGlance = useMemo(() => summarizeHome(quotes.map((q) => ({ ...q, total: quoteTotal(q) })), allFinanceEntries), [quotes, allFinanceEntries]);
-
-  const todayDate = new Date().toISOString().slice(0, 10);
-  const datedOpenEntries = allFinanceEntries.filter((entry) => entry.dueDate && !entry.isClosed).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
-  const overdueEntries = datedOpenEntries.filter((entry) => entry.dueDate < todayDate);
-  const upcomingDueEntries = datedOpenEntries.filter((entry) => entry.dueDate >= todayDate);
-  const filteredLedger = allFinanceEntries.filter((entry) =>
-    (ledgerTypeFilter === "all" || entry.kind === ledgerTypeFilter) &&
-    (ledgerCustomerFilter === "all" || entry.customerName === ledgerCustomerFilter) &&
-    (!ledgerDateFilter || entry.date === ledgerDateFilter)
-  ).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const financeReceipts = useMemo(() => (financeCloudEnabled && cloudTenantId && !adminSupportFirm ? createReceiptApi(cloudTenantId) : null), [financeCloudEnabled, cloudTenantId, adminSupportFirm]);
   const visibleCustomers = sortedCustomers.filter((customer) =>
     `${customer.name} ${customer.phone || ""} ${customer.city || ""} ${customer.district || ""} ${customer.address || ""} ${(Array.isArray(customer.addresses) ? customer.addresses : []).join(" ")}`.toLocaleLowerCase("tr").includes(customerSearch.toLocaleLowerCase("tr"))
   );
@@ -2432,6 +2445,7 @@ export default function App() {
     setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
     setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
     setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
+    setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
     setFinanceCloudEnabled(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2600,6 +2614,7 @@ export default function App() {
       setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry));
       setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
       setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
+      setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
       setFinanceCloudEnabled(false);
       setLoginError("");
       navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
@@ -2779,7 +2794,7 @@ export default function App() {
 
   const whatsappHref = (q) => `https://wa.me/${(q.customerPhone || "").replace(/\D/g, "").replace(/^0/, "90")}?text=${encodeURIComponent(`${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`)}`;
   const exportBackup = () => {
-    const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username) });
+    const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const stamp = new Date().toISOString().slice(0, 10);
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${firmSettings.username}-marhlab-yedek-${stamp}.json`; a.click(); URL.revokeObjectURL(a.href);
@@ -2804,6 +2819,7 @@ export default function App() {
           setDeletedFinanceIds(merged.deletedFinanceIds);
           if (merged.financeEntries) setFinanceEntries(merged.financeEntries.map(normalizeFinanceEntry));
         }
+        if (data.financeExtras) setFinanceExtras((prev) => mergeExtrasRestore(prev, data.financeExtras) as FinanceExtras);
         showToast(data.version >= 2
           ? `Yedek içe aktarıldı (muhasebe dahil${skipped ? `; silinmiş ${skipped} hareket atlandı` : ""}).`
           : "Eski biçimli yedek içe aktarıldı; muhasebe kayıtları değiştirilmedi.");
@@ -2932,18 +2948,55 @@ export default function App() {
       message: `${dateSummary} • ${customerSummary} • ${amountSummary} tutarındaki ${entry.description || "mali hareket"} silinsin mi? Kasa ve alacak bakiyesi yeniden hesaplanacaktır.`,
       confirmLabel: "Evet, Hareketi Sil",
       onConfirm: () => {
-        if (String(entry.id).startsWith("legacy-deposit-")) {
-          const quoteId = String(entry.id).replace("legacy-deposit-", "");
-          setQuotes((prev) => prev.map((quote) => quote.id === quoteId ? { ...quote, deposit: 0 } : quote));
-        } else {
-          setFinanceEntries((prev) => prev.filter((item) => item.id !== entry.id));
-          setDeletedFinanceIds((prev) => prev.includes(entry.id) ? prev : [...prev, entry.id]);
-          recordFinanceDeletion(firmSettings.username, String(entry.id));
-        }
+        setFinanceEntries((prev) => prev.filter((item) => item.id !== entry.id));
+        setDeletedFinanceIds((prev) => prev.includes(entry.id) ? prev : [...prev, entry.id]);
+        recordFinanceDeletion(firmSettings.username, String(entry.id));
+        // Taksitten tahsil edilmiş kayıt silinirse taksit yeniden "açık" olur.
+        if (entry.installmentId) setFinanceExtras((prev) => ({ ...prev, installments: prev.installments.map((item) => item.id === entry.installmentId && item.paidEntryId === entry.id ? { ...item, status: "open", paidEntryId: "", updatedAt: new Date().toISOString() } : item) }));
+        if (entry.attachmentPath && financeReceipts) void financeReceipts.remove(entry.attachmentPath).catch(() => undefined);
         showToast("Mali hareket silindi; kasa ve alacak yeniden hesaplandı.");
       },
     });
   };
+
+  // Ön muhasebe: kayıt ekle/düzenle (Para Geldi / Para Çıktı formundan).
+  const saveFinanceRecord = (entry: FinanceEntry) => {
+    const isNew = !financeEntries.some((item) => item.id === entry.id);
+    setFinanceEntries((prev) => {
+      const normalized = normalizeFinanceEntry(entry);
+      return prev.some((item) => item.id === entry.id) ? prev.map((item) => item.id === entry.id ? normalized : item) : [normalized, ...prev];
+    });
+    if (entry.installmentId) setFinanceExtras((prev) => ({ ...prev, installments: prev.installments.map((item) => item.id === entry.installmentId && item.status === "open" ? { ...item, status: "paid", paidEntryId: entry.id, updatedAt: new Date().toISOString() } : item) }));
+    setMoneyIntent(null);
+    const job = entry.quoteId ? jobStatusById.get(entry.quoteId) : undefined;
+    const incoming = entry.kind === "income" || entry.kind === "adjustment_in";
+    showToast(isNew ? (incoming ? (job ? "Tahsilat kaydedildi; " + job.job.customerName + " alacağı güncellendi." : "Gelen para kaydedildi.") : "Çıkan para kaydedildi.") : "Kayıt güncellendi.");
+  };
+  const updateFinanceExtras = (fn: (prev: FinanceExtras) => FinanceExtras) => setFinanceExtras((prev) => fn(prev));
+  const updateFinanceSettings = (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number }) => setFirmSettings((prev) => ({ ...prev, ...patch }));
+  const openFinanceStatement = (key: string) => setStatementKey(key);
+
+  // Varsayılan "Nakit Kasa" hesabı (deterministik kimlik: her cihazda aynı, çift oluşmaz).
+  useEffect(() => {
+    if (viewMode !== "member" || !financeEnabled || supportReadOnlyRef.current) return;
+    if (supabase && !tenantCloudReady) return;
+    if (financeExtras.accounts.some((account) => account.id === financeDefaultAccountId)) return;
+    setFinanceExtras((prev) => prev.accounts.some((account) => account.id === financeDefaultAccountId) ? prev : { ...prev, accounts: [{ id: financeDefaultAccountId, name: "Nakit Kasa", type: "cash", openingBalance: 0, sortOrder: 0, isArchived: false, isDeleted: false, updatedAt: new Date().toISOString() }, ...prev.accounts] });
+  }, [viewMode, financeEnabled, tenantCloudReady, financeExtras.accounts, financeDefaultAccountId]);
+
+  // Tekrarlayan giderler ve eski cihaz-içi kapora alanları: idempotent (deterministik kimlik + silme kaydı).
+  useEffect(() => {
+    if (viewMode !== "member" || !financeEnabled || supportReadOnlyRef.current) return;
+    if (supabase && !tenantCloudReady) return;
+    const existing = new Set(financeEntries.map((entry) => String(entry.id)));
+    const deleted = new Set(deletedFinanceIds.map(String));
+    const created = [
+      ...recurringToGenerate(financeExtras.recurring, todayDate, existing, deleted),
+      ...depositEntriesToCreate(quotes.filter((quote) => Number(quote.deposit || 0) > 0), existing, deleted, todayDate),
+    ];
+    if (created.length) setFinanceEntries((prev) => [...created.filter((entry) => !prev.some((item) => item.id === entry.id)).map(normalizeFinanceEntry), ...prev]);
+    if (quotes.some((quote) => Number(quote.deposit || 0) > 0)) setQuotes((prev) => prev.map((quote) => Number(quote.deposit || 0) > 0 ? { ...quote, deposit: 0 } : quote));
+  }, [viewMode, financeEnabled, tenantCloudReady, financeExtras.recurring, quotes, financeEntries, deletedFinanceIds, todayDate]);
 
   const handleLogoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -3097,7 +3150,7 @@ export default function App() {
 
       {/* ÖZEL ONAY MODALI */}
       {confirmDialog && (
-        <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="no-print fixed inset-0 z-[170] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
@@ -3300,9 +3353,9 @@ export default function App() {
                       <button type="button" onClick={() => requestMemberNavigation("archive")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "archive" ? "bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Users className="w-3.5 h-3.5" /> Müşteri Arşivi
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("accounting")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "accounting" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <WalletCards className="w-3.5 h-3.5" /> Genel Muhasebe
-                      </button>
+                      {financeEnabled && <button type="button" onClick={() => requestMemberNavigation("accounting")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "accounting" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                        <WalletCards className="w-3.5 h-3.5" /> Ön Muhasebe
+                      </button>}
                       <button type="button" onClick={() => requestMemberNavigation("settings")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "settings" ? "bg-violet-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Settings className="w-3.5 h-3.5" /> Ayarlar
                       </button>
@@ -3357,7 +3410,7 @@ export default function App() {
                 { tab: "new", label: "Yeni Teklif", icon: Plus },
                 { tab: "archive", label: "Müşteriler", icon: Users },
                 { tab: "accounting", label: "Muhasebe", icon: WalletCards },
-              ].map(({ tab, label, icon: TabIcon, count }) => {
+              ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: TabIcon, count }) => {
                 if (tab === "new") return (
                   <button key={tab} type="button" className="lg-tab-fab" aria-label="Yeni teklif oluştur" onClick={() => resetForNewQuote()}>
                     <span className="lg-tab-fab-orb"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
@@ -3374,7 +3427,7 @@ export default function App() {
             </nav>
 
             {/* Masaüstü/tablet: ana ekranlarda yüzen "Yeni Teklif" cam düğmesi */}
-            {["home", "archive", "accounting", "pending", "approved"].includes(memberTab) && (
+            {["home", "archive", "pending", "approved"].includes(memberTab) && (
               <button type="button" className="lg-fab no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
                 <Plus className="w-5 h-5" aria-hidden="true" /> <span>Yeni Teklif</span>
               </button>
@@ -3391,9 +3444,9 @@ export default function App() {
                   { tab: "pending", label: "Bekleyenler", icon: Clock, count: pendingQuotes.length },
                   { tab: "approved", label: "Onaylananlar", icon: CheckCircle2, count: approvedQuotes.length },
                   { tab: "archive", label: "Müşteri Arşivi", icon: Users },
-                  { tab: "accounting", label: "Genel Muhasebe", icon: WalletCards },
+                  { tab: "accounting", label: "Ön Muhasebe", icon: WalletCards },
                   { tab: "settings", label: "Ayarlar", icon: Settings },
-                ].map(({ tab, label, icon: Icon, count }) => (
+                ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: Icon, count }) => (
                   <button key={tab} type="button" className={`member-mobile-dock-item ${memberTab === tab ? "is-active" : ""}`} onClick={() => navigateFromMobileDock(tab)}>
                     <Icon className="w-4 h-4" />
                     <span>{label}</span>
@@ -3440,8 +3493,8 @@ export default function App() {
                   ) : (
                     <div className="lg-glance-stats">
                       <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bekleyen teklif</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Bu ay tahsilat</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Açık alacak</span><b>{formatMoney(overallReceivables)}</b><em>{approvedQuotes.length} aktif iş</em></button>
+                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Bu ay tahsilat</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>}
+                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Açık alacak</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>}
                       <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bu ay teklif</span><b>{homeGlance.monthQuoteCount}</b><em>Bugün {homeGlance.todayQuoteCount}</em></button>
                     </div>
                   )}
@@ -3466,11 +3519,11 @@ export default function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {[
                     { tab: "studio", title: "Yeni Teklif Oluştur", description: "Ölçü, maliyet, CAD ve tek sayfa A4 PDF teklifinizi hazırlayın.", summary: `${pendingQuotes.length} bekleyen • ${approvedQuotes.length} onaylı teklif`, icon: Plus, tone: "amber", action: () => resetForNewQuote() },
-                    { tab: "accounting", title: "Genel Muhasebe", description: "Kasa, tahsilat, gider/ödeme ve müşteri alacaklarını yönetin.", summary: `Kasa ${formatMoney(netCash)} • Alacak ${formatMoney(overallReceivables)}`, icon: WalletCards, tone: "emerald", action: () => requestMemberNavigation("accounting") },
-                    { tab: "archive", title: "Müşteri Arşivi", description: "Müşteri rehberine ulaşın, arayın ve müşteri bazlı mali işlemleri açın.", summary: `${customers.length} müşteri • ${allFinanceEntries.length} mali hareket`, icon: Users, tone: "sky", action: () => requestMemberNavigation("archive") },
+                    { tab: "accounting", title: "Ön Muhasebe", description: financeEnabled ? "Para geldi / çıktı, kasa ve banka, tahsilat bekleyen işler, vadeler ve raporlar." : "Bu özellik paketinizde yok.", summary: financeEnabled ? `Kasa ${formatMoney(netCash)} • Alacak ${formatMoney(overallReceivables)}` : "Paketinizi yükselterek açabilirsiniz", icon: financeEnabled ? WalletCards : Lock, tone: "emerald", action: () => requestMemberNavigation("accounting") },
+                    { tab: "archive", title: "Müşteri Arşivi", description: "Müşteri rehberine ulaşın, arayın ve müşteri bazlı mali işlemleri açın.", summary: financeEnabled ? `${customers.length} müşteri • ${allFinanceEntries.length} mali hareket` : `${customers.length} müşteri`, icon: Users, tone: "sky", action: () => requestMemberNavigation("archive") },
                     { tab: "settings", title: "Ayarlar", description: "Firma bilgileri, tarifeler, numaralandırma ve eşitleme ayarları.", summary: syncState === "synced" ? "Bulut eşitlendi" : syncState === "queued" ? "Senkron kuyruğunda" : syncState === "error" ? "Senkron hatası" : "Yerel çalışma modu", icon: Settings, tone: "violet", action: () => requestMemberNavigation("settings") },
                     { tab: "pending", title: "Provizyonda Bekleyenler", description: `${pendingQuotes.length} bekleyen teklif; düzenleyin, onaylayın veya çöp kutusuna taşıyın.`, summary: `${pendingQuotes.length} kayıt bekliyor`, icon: Clock, tone: "amber", action: () => requestMemberNavigation("pending") },
-                    { tab: "approved", title: "Onaylananlar", description: `${approvedQuotes.length} aktif iş; üretim, montaj, tahsilat ve kesim listesini takip edin.`, summary: `${approvedQuotes.length} aktif iş • Alacak ${formatMoney(overallReceivables)}`, icon: CheckCircle2, tone: "emerald", action: () => requestMemberNavigation("approved") },
+                    { tab: "approved", title: "Onaylananlar", description: `${approvedQuotes.length} aktif iş; üretim, montaj, tahsilat ve kesim listesini takip edin.`, summary: financeEnabled ? `${approvedQuotes.length} aktif iş • Alacak ${formatMoney(overallReceivables)}` : `${approvedQuotes.length} aktif iş`, icon: CheckCircle2, tone: "emerald", action: () => requestMemberNavigation("approved") },
                   ].map(({ title, description, summary, icon: Icon, tone, action }) => {
                     const toneClasses = {
                       amber: "border-amber-500/30 hover:border-amber-400/70 hover:bg-amber-500/10 text-amber-300 bg-amber-500/10",
@@ -4308,7 +4361,7 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {[['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)], ['Tahsil Edilen', approvedQuotes.reduce((a,q)=>a+Number(q.deposit || 0),0)], ['Kalan Alacak', approvedQuotes.reduce((a,q)=>a+Math.max(0,quoteTotal(q)-Number(q.deposit || 0)),0)]].map(([label,value]) => <div key={label} className="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div className="text-[11px] font-bold text-slate-400 uppercase">{label}</div><div className="text-xl font-black text-emerald-400 mt-1">₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
+                  {(financeEnabled ? [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)], ['Tahsil Edilen', receivables.jobs.reduce((a,item)=>a+item.collected,0)], ['Kalan Alacak', receivables.totalRemaining]] : [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)]]).map(([label,value]) => <div key={label} className="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div className="text-[11px] font-bold text-slate-400 uppercase">{label}</div><div className="text-xl font-black text-emerald-400 mt-1">₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
                 </div>
 
                 {approvedQuotes.length === 0 ? (
@@ -4384,7 +4437,9 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                              <NumericInput min="0" value={q.deposit || 0} onChange={(value) => setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, deposit: value } : x))} placeholder="Kapora ₺" className="w-24 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white" />
+                              {financeEnabled && (jobStatusById.get(String(q.id))?.done
+                                ? <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><CheckCircle2 className="w-3.5 h-3.5" /> Tahsil edildi</span>
+                                : <button type="button" onClick={() => setMoneyIntent({ direction: "in", quoteId: String(q.id) })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold" title="Bu işe tahsilat / kapora ekle"><WalletCards className="w-3.5 h-3.5" /> Tahsilat ekle{jobStatusById.get(String(q.id)) ? " • kalan " + formatMoney(jobStatusById.get(String(q.id))!.remaining) : ""}</button>)}
                               <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp</a>
                               <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button>
                             </div>
@@ -4485,78 +4540,17 @@ export default function App() {
               </div>
             )}
 
-            {memberTab === "accounting" && (
-              <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 space-y-4">
-                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">KASA, TAHSİLAT &amp; MÜŞTERİ ALACAKLARI</span>
-                    <h2 className="text-lg font-bold text-white">Genel Muhasebe</h2>
-                    <p className="text-xs text-slate-400 mt-1">Onaylı teklifler ve müşteri mali hareketleri bu özetlere anında yansır.</p>
-                  </div>
-                </div>
-                {!financeCloudEnabled && isSupabaseConfigured && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-                    Muhasebe kayıtları şu an yalnızca bu cihazda saklanıyor; bulut eşitlemesi hazır olunca otomatik aktarılacak.<details className="mt-1 text-amber-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary>Bulut muhasebe tablosuna erişilemedi (bağlantı yok ya da <code>supabase/member-finance.sql</code> kurulumu yapılmadı).</details>
-                  </div>
-                )}
-                {overdueEntries.length > 0 && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100"><div className="font-extrabold">Gecikmiş Ödeme</div><div className="mt-1 text-xs text-rose-200">{overdueEntries.length} açık vadeli kayıt • Toplam ₺{overdueEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0).toLocaleString("tr-TR")} • Tahsil/kapat işlemi bekliyor</div></div>}
-                {upcomingDueEntries.length > 0 && <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 px-4 py-3"><div className="text-xs font-bold text-sky-200">Yaklaşan Tarihler &amp; Vadeler</div><div className="mt-2 flex flex-wrap gap-2">{upcomingDueEntries.slice(0, 8).map((entry) => <div key={entry.id} className="rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[11px] text-slate-200"><span className="font-bold">{entry.dueDate}</span> · <span className={signedFinanceAmount(entry) >= 0 ? "text-emerald-300" : "text-rose-300"}>{signedFinanceAmount(entry) >= 0 ? "Gelen" : "Giden"}</span> · {entry.customerName || "Genel"} · {entry.paymentMethod || "Nakit"} · ₺{Number(entry.amount).toLocaleString("tr-TR")}</div>)}</div></div>}
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                  {[
-                    ["Kasa / Net Nakit Durumu", netCash, "income"],
-                    ["Toplam Tahsilat (Giren)", totalReceived, "income"],
-                    ["Toplam Gider / İade & Ödeme", totalOutgoings, "expense"],
-                    ["Toplam Müşteri Alacağı", overallReceivables, "receivable"],
-                  ].map(([label, value, type]) => (
-                    <div key={label} className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                      <div className="text-[11px] font-bold text-slate-400 uppercase">{label}</div>
-                      <div className={`text-xl font-black mt-1 ${type === "expense" ? "text-rose-300" : type === "receivable" ? "text-amber-300" : "text-emerald-400"}`}>₺{Number(value).toLocaleString("tr-TR")}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-                  <h3 className="text-sm font-bold text-amber-400">Genel Gider / Tahsilat / Düzeltme Ekle</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    <div className="space-y-1"><select value={ledgerCustomerName} onChange={(e) => setLedgerCustomerName(e.target.value)} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option value="">Müşteri seçin (isteğe bağlı)</option>{sortedCustomers.map((customer) => <option key={customer.id} value={customer.name}>{customer.name}</option>)}</select>{ledgerCustomerName && <div className="text-[10px] text-amber-200">Kalan alacak: ₺{customerReceivable(ledgerCustomerName).toLocaleString("tr-TR")}</div>}</div>
-                    <select value={ledgerKind === "income" ? "income" : "expense"} onChange={(e) => setLedgerKind(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option value="income">Gelen (giren)</option><option value="expense">Giden (çıkan)</option></select>
-                    <input type="number" min="0.01" step="0.01" value={ledgerAmount} onChange={(e) => setLedgerAmount(e.target.value)} placeholder="Tutar (₺)" className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
-                    <select value={ledgerPaymentMethod} onChange={(e) => setLedgerPaymentMethod(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Nakit</option><option>Havale/EFT</option><option>Kredi Kartı</option><option>Çek</option><option>Senet</option></select>
-                    <label className="space-y-1"><span className="block text-[10px] text-slate-400">İşlem Tarihi</span><input type="date" value={ledgerDate} onChange={(e) => setLedgerDate(e.target.value)} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></label>
-                    <div className="space-y-1"><label className={`block text-[10px] ${["Çek", "Senet"].includes(ledgerPaymentMethod) ? "font-bold text-amber-300" : "text-slate-400"}`}>{["Çek", "Senet"].includes(ledgerPaymentMethod) ? "Son Ödeme / Vade Tarihi (önemli)" : "Son Ödeme / Vade Tarihi (isteğe bağlı)"}</label><input type="date" value={ledgerDueDate} onChange={(e) => setLedgerDueDate(e.target.value)} className={`w-full rounded-xl bg-slate-950 border px-3 py-2 text-xs text-white ${["Çek", "Senet"].includes(ledgerPaymentMethod) ? "border-amber-500/60" : "border-slate-700"}`} />{["Çek", "Senet"].includes(ledgerPaymentMethod) && <div className="flex gap-1">{[30, 60, 90].map((days) => <button key={days} type="button" onClick={() => { const date = new Date(`${ledgerDate}T12:00:00`); date.setDate(date.getDate() + days); setLedgerDueDate(date.toISOString().slice(0, 10)); }} className="rounded border border-amber-500/30 px-1.5 py-0.5 text-[9px] text-amber-200">+{days} gün</button>)}</div>}</div>
-                    <input value={ledgerDescription} onChange={(e) => setLedgerDescription(e.target.value)} placeholder="Açıklama" className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
-                    <button type="button" onClick={saveGeneralLedgerEntry} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950">Hareketi Kaydet</button>
-                  </div>
-                </div>
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-                  <div className="ledger-heading flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-white">Muhasebe Hareket Defteri</h3><div className="ledger-filters flex flex-wrap gap-2">
-                    <select value={ledgerTypeFilter} onChange={(e) => setLedgerTypeFilter(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white"><option value="all">Tüm hareketler</option><option value="income">Tahsilat</option><option value="expense">Gider / Ödeme</option><option value="refund">İade</option><option value="adjustment_in">Düzeltme (giren)</option><option value="adjustment_out">Düzeltme (çıkan)</option></select>
-                    <select value={ledgerCustomerFilter} onChange={(e) => setLedgerCustomerFilter(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white"><option value="all">Tüm müşteriler</option>{[...new Set(allFinanceEntries.map((entry) => entry.customerName).filter(Boolean))].map((name) => <option key={name} value={name}>{name}</option>)}</select>
-                    <input type="date" value={ledgerDateFilter} onChange={(e) => setLedgerDateFilter(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white" />
-                  </div></div>
-                  <div className="ledger-table-wrap overflow-x-auto"><table className="w-full min-w-[980px] text-xs"><thead><tr className="border-b border-slate-700 text-left text-slate-400"><th className="p-2">Tarih</th><th className="p-2">Tür</th><th className="p-2">Müşteri</th><th className="p-2">Ödeme Yöntemi</th><th className="p-2">Vade</th><th className="p-2">Teklif</th><th className="p-2">Açıklama</th><th className="p-2 text-right">Tutar</th><th className="p-2" /></tr></thead><tbody>
-                    {filteredLedger.map((entry) => <tr key={entry.id} className="border-b border-slate-800"><td className="p-2 text-slate-300">{entry.date || "—"}</td><td className="p-2 text-slate-200">{{ income: "Tahsilat", expense: "Gider / Ödeme", refund: "İade", adjustment_in: "Düzeltme (giren)", adjustment_out: "Düzeltme (çıkan)" }[entry.kind] || entry.kind}</td><td className="p-2 text-slate-300">{entry.customerName || "Genel"}</td><td className="p-2 text-slate-400">{entry.paymentMethod || "Nakit"}</td><td className={`p-2 ${entry.dueDate && entry.dueDate < todayDate && !entry.isClosed ? "font-bold text-rose-300" : "text-slate-400"}`}>{entry.dueDate || "—"}{entry.isClosed && <span className="ml-1 text-emerald-300">• Kapalı</span>}</td><td className="p-2 text-slate-400">{entry.quoteCode || "—"}</td><td className="p-2 text-slate-400">{entry.description}</td><td className={`p-2 text-right font-bold ${signedFinanceAmount(entry) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{signedFinanceAmount(entry) >= 0 ? "+" : "−"}₺{Number(entry.amount).toLocaleString("tr-TR")}</td><td className="p-2 text-right whitespace-nowrap">{entry.dueDate && !entry.isClosed && <button type="button" title="Tahsil edildi / kapatıldı olarak işaretle" onClick={() => closeFinanceEntry(entry)} className="mr-1 rounded-lg px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">Kapat</button>}<button type="button" title="Hareketi sil" onClick={() => deleteFinanceEntry(entry)} className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button></td></tr>)}
-                    {!filteredLedger.length && <tr><td colSpan={9} className="p-6 text-center text-slate-500">{allFinanceEntries.length ? "Filtrelere uygun mali hareket bulunamadı." : "Henüz mali hareket yok. İlk tahsilat veya gideri yukarıdaki formdan ekleyin."}</td></tr>}
-                  </tbody></table></div>
-                  <div className="ledger-mobile-list">
-                    {filteredLedger.map((entry) => {
-                      const isIncoming = ["income", "adjustment_in"].includes(entry.kind);
-                      const kindLabel = { income: "Tahsilat", expense: "Gider / Ödeme", refund: "İade", adjustment_in: "Düzeltme (giren)", adjustment_out: "Düzeltme (çıkan)" }[entry.kind] || entry.kind;
-                      return <article key={entry.id} className="ledger-mobile-card">
-                        <div className="ledger-mobile-card-top">
-                          <div><strong>{entry.date || "Tarihsiz"}</strong><span>{kindLabel}</span></div>
-                          <b className={isIncoming ? "is-incoming" : "is-outgoing"}>{isIncoming ? "+" : "−"}₺{Number(entry.amount || 0).toLocaleString("tr-TR")}</b>
-                        </div>
-                        <div className="ledger-mobile-card-meta"><span>{entry.customerName || "Genel"}</span><span>{entry.paymentMethod || "Nakit"}</span>{entry.quoteCode && <span>{entry.quoteCode}</span>}</div>
-                        {entry.description && <p>{entry.description}</p>}
-                        {entry.dueDate && <div className={entry.isClosed ? "ledger-mobile-due is-closed" : entry.dueDate < todayDate ? "ledger-mobile-due is-overdue" : "ledger-mobile-due"}>{entry.isClosed ? `Kapalı • ${entry.dueDate}` : `Vade: ${entry.dueDate}`}</div>}
-                        <div className="ledger-mobile-card-actions">{entry.dueDate && !entry.isClosed && <button type="button" onClick={() => closeFinanceEntry(entry)}>Kapat</button>}<button type="button" onClick={() => deleteFinanceEntry(entry)} className="is-delete">Sil</button></div>
-                      </article>;
-                    })}
-                    {!filteredLedger.length && <div className="ledger-mobile-empty">{allFinanceEntries.length ? "Filtrelere uygun mali hareket bulunamadı." : "Henüz mali hareket yok. İlk tahsilat veya gideri yukarıdaki formdan ekleyin."}</div>}
-                  </div>
-                </div>
-              </div>
-            )}
+            {memberTab === "accounting" && (financeEnabled ? (
+              <FinanceModule
+                entries={allFinanceEntries} extras={financeExtras} jobs={financeJobs} customers={financeCustomers} receivables={receivables}
+                accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
+                company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }}
+                vatEnabled={Boolean(firmSettings.financeVatEnabled)} defaultVatRate={Number(firmSettings.financeDefaultVatRate ?? 20)} today={todayDate} receipts={financeReceipts}
+                onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} onSaveEntry={(entry) => saveFinanceRecord(entry)}
+                onUpdateExtras={updateFinanceExtras} onUpdateSettings={updateFinanceSettings} onOpenStatement={openFinanceStatement}
+                showToast={showToast} confirm={(options) => setConfirmDialog(options)} tab={financeTab} onTabChange={setFinanceTab}
+              />
+            ) : <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6"><FinanceLockedCard /></div>)}
 
             {/* SEKME 5: AYARLAR */}
             {memberTab === "settings" && (
@@ -4880,6 +4874,7 @@ export default function App() {
             setCustomers(readStoredArray(prefix + "customers", [], normalizeCustomer)); setQuotes(readStoredArray(prefix + "quotes", [], normalizeQuote));
             setTrash(readStoredArray(prefix + "trash", [], normalizeTrashEntry)); setFinanceEntries(readStoredArray(prefix + "finance", [], normalizeFinanceEntry));
             setDeletedFinanceIds(readStoredArray(prefix + "deleted-finance", [], (value) => String(value)));
+            setFinanceExtras(readFinanceExtras(prefix)); setFinanceEnabled(readFinanceEnabled(prefix));
             navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
             void recordAdminAudit({ actor: "marhlab-admin", action: "login", module: "support_session", tenant_id: /^[0-9a-f-]{36}$/i.test(firm.id) ? firm.id : null, record_id: firm.id, details: `Yönetici teknik destek oturumu açtı: ${firm.companyName}.` });
           }}
@@ -4914,7 +4909,7 @@ export default function App() {
             if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new Error("Firma bulutta bulunamadı.");
             const snapshot = await fetchTenantSnapshotAsAdmin(tenantId);
             if (!snapshot) throw new Error("Firma verisi alınamadı.");
-            const backup = buildBackup({ firmSettings: { ...(snapshot.settings || {}), username: firm.username, companyName: firm.companyName }, customers: snapshot.customers || [], quotes: snapshot.quotes || [], trash: [], financeEntries: snapshot.financeEntries || [], deletedFinanceIds: snapshot.deletedFinanceIds || [] });
+            const backup = buildBackup({ financeExtras: extrasFromSnapshot(snapshot as any), firmSettings: { ...(snapshot.settings || {}), username: firm.username, companyName: firm.companyName }, customers: snapshot.customers || [], quotes: snapshot.quotes || [], trash: [], financeEntries: (snapshot.financeEntries || []).map((row: any) => entryFromRow(row)), deletedFinanceIds: snapshot.deletedFinanceIds || [] });
             const stamp = new Date().toISOString().slice(0, 10);
             const url = URL.createObjectURL(new Blob([JSON.stringify({ ...backup, tenant: { username: firm.username, companyName: firm.companyName } }, null, 2)], { type: "application/json;charset=utf-8" }));
             const anchor = document.createElement("a");
@@ -5009,33 +5004,22 @@ export default function App() {
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
       {/* ==================================================================== */}
-      {financeCustomer && viewMode === "member" && (
-        <div className="no-print fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onClick={closeOverlay}>
-          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl p-4 sm:p-6 space-y-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">MÜŞTERİ CARİ HESABI</div><h2 className="text-lg font-extrabold text-white">{financeCustomer.name} — Mali İşlemler</h2><p className="text-xs text-slate-400 mt-1">Teklif ve her mali hareket Genel Muhasebe ile birlikte güncellenir.</p></div><button type="button" onClick={closeOverlay} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800"><X className="w-4 h-4" /></button></div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {[["Toplam Onaylı İş", approvedCustomerWork(financeCustomer.name)], ["Bugüne Kadarki Net Ödeme", customerNetPayments(financeCustomer.name)], ["Kalan Alacak", customerReceivable(financeCustomer.name)]].map(([label, value], index) => <div key={label} className="rounded-xl bg-slate-950 border border-slate-800 p-3"><div className="text-[10px] font-bold uppercase text-slate-400">{label}</div><div className={`text-lg font-black mt-1 ${index === 2 ? "text-amber-300" : "text-emerald-300"}`}>₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-              <h3 className="text-sm font-bold text-white">Tahsilat / İade / Düzeltme Ekle</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-                <select value={financeKind} onChange={(e) => setFinanceKind(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white"><option value="income">Tahsilat (giren)</option><option value="refund">İade / Ödeme (çıkan)</option><option value="adjustment_in">Düzeltme (giren)</option><option value="adjustment_out">Düzeltme (çıkan)</option></select>
-                <input type="number" min="0.01" step="0.01" value={financeAmount} onChange={(e) => setFinanceAmount(e.target.value)} placeholder="Tutar ₺" className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white" />
-                <input type="date" value={financeDate} onChange={(e) => setFinanceDate(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white" />
-                <input value={financeQuoteCode} onChange={(e) => setFinanceQuoteCode(e.target.value)} placeholder="Sipariş kodu (isteğe bağlı)" className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white" />
-                <input value={financeDescription} onChange={(e) => setFinanceDescription(e.target.value)} placeholder="Açıklama" className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white" />
-                <button type="button" onClick={saveCustomerFinance} className="rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950">Hareketi Kaydet</button>
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800 overflow-hidden">
-              <div className="px-3 py-2 bg-slate-950 text-xs font-bold text-slate-200">Mali Hareket Geçmişi</div>
-              <div className="max-h-64 overflow-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr className="border-y border-slate-800 text-left text-slate-400"><th className="p-2">Tarih</th><th className="p-2">Tür / Açıklama</th><th className="p-2">Teklif</th><th className="p-2 text-right">Tutar</th><th className="p-2" /></tr></thead><tbody>
-                {allFinanceEntries.filter((entry) => entry.customerName === financeCustomer.name).sort((a, b) => String(b.date).localeCompare(String(a.date))).map((entry) => <tr key={entry.id} className="border-b border-slate-800"><td className="p-2 text-slate-300">{entry.date || "—"}</td><td className="p-2"><div className="text-slate-200">{{ income: "Tahsilat", expense: "Ödeme", refund: "İade", adjustment_in: "Düzeltme (giren)", adjustment_out: "Düzeltme (çıkan)" }[entry.kind] || entry.kind}</div><div className="text-[10px] text-slate-500">{entry.description}</div></td><td className="p-2 text-slate-400">{entry.quoteCode || "—"}</td><td className={`p-2 text-right font-bold ${signedFinanceAmount(entry) > 0 ? "text-emerald-300" : "text-rose-300"}`}>{signedFinanceAmount(entry) > 0 ? "+" : "−"}₺{Number(entry.amount).toLocaleString("tr-TR")}</td><td className="p-2 text-right"><button type="button" onClick={() => deleteFinanceEntry(entry)} title="Bu hareketi sil" className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button></td></tr>)}
-                {!allFinanceEntries.some((entry) => entry.customerName === financeCustomer.name) && <tr><td colSpan={5} className="p-5 text-center text-slate-500">Bu müşteri için mali hareket bulunmuyor.</td></tr>}
-              </tbody></table></div>
-            </div>
-          </div>
-        </div>
+      {financeCustomer && viewMode === "member" && (financeEnabled ? (
+        <StatementSheet customerKey={String(financeCustomer.name || "").trim().toLocaleLowerCase("tr")} jobs={financeJobs} entries={allFinanceEntries} customers={financeCustomers} receivables={receivables} accounts={financeAccounts}
+          company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} today={todayDate}
+          onClose={closeOverlay} onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} />
+      ) : (
+        <div className="no-print fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3" onClick={closeOverlay}><div onClick={(event) => event.stopPropagation()} className="w-full max-w-lg"><FinanceLockedCard /></div></div>
+      ))}
+      {statementKey && viewMode === "member" && financeEnabled && (
+        <StatementSheet customerKey={statementKey} jobs={financeJobs} entries={allFinanceEntries} customers={financeCustomers} receivables={receivables} accounts={financeAccounts}
+          company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} today={todayDate}
+          onClose={() => setStatementKey("")} onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} />
+      )}
+      {moneyIntent && viewMode === "member" && financeEnabled && (
+        <MoneyDialog intent={moneyIntent} jobs={receivables.jobs} customers={financeCustomers} accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
+          vatEnabled={Boolean(firmSettings.financeVatEnabled)} defaultVatRate={Number(firmSettings.financeDefaultVatRate ?? 20)} today={todayDate} receipts={financeReceipts}
+          onSave={saveFinanceRecord} onClose={() => setMoneyIntent(null)} showToast={showToast} />
       )}
 
       {pdfQuote && pdfTotals && (

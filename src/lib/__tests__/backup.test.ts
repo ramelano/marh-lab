@@ -17,7 +17,7 @@ describe("backup", () => {
     expect(json.version).toBe(BACKUP_VERSION);
     expect(json.firmSettings.password).toBeUndefined();
     const parsed = parseBackup(json);
-    expect(parsed.version).toBe(2);
+    expect(parsed.version).toBe(BACKUP_VERSION);
     expect(parsed.customers).toEqual(sample.customers);
     expect(parsed.quotes).toEqual(sample.quotes);
     expect(parsed.financeEntries).toEqual(sample.financeEntries);

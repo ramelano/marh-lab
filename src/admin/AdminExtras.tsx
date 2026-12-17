@@ -1,7 +1,7 @@
 // Admin panel: sales (billing, demo inbox, announcements), security (login history, alerts,
 // session revoke), usage insights and legal settings. Data comes only from the admin edge function.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, Ban, Bell, CalendarClock, Check, CheckCircle2, CircleDollarSign, Download, FileSpreadsheet, Inbox, KeyRound, LogOut, Megaphone, MessageCircle, Palette, Phone, Plus, RefreshCw, Scale, Send, ShieldAlert, ShieldCheck, Trash2, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
+import { Activity, AlertTriangle, Ban, Bell, CalendarClock, Check, CheckCircle2, CircleDollarSign, Download, FileSpreadsheet, Inbox, KeyRound, Layers, LogOut, Megaphone, MessageCircle, Palette, Phone, Plus, RefreshCw, Scale, Send, ShieldAlert, ShieldCheck, Trash2, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
 import { adminApi, type Announcement, type Branding, type ConsentRow, type DemoRequest, type Insights } from "../lib/admin-api";
 import { formatTry, nextPaymentDraft, paymentStatus, reminderMessage, STATUS_LABELS, summarizeBilling, todayIso, whatsappUrl, type Payment, type Subscription } from "../lib/billing";
 import { countThisWeek, growthByMonth, healthScore, inactiveFirms, lastDays, lastWeeks, lastWeeksFromDays, moduleName, HEALTH_MODULES } from "../lib/health";
@@ -381,12 +381,38 @@ function RevokeDialog({ firm, onClose, onDone }: { firm: ExtrasFirm; onClose: ()
 }
 
 // ------------------------------------------------------------------ firm drawer
+/** Paket özellikleri: muhasebe modülü firma bazında açılıp kapatılır. Kapatmak veriyi silmez, yalnızca gizler. */
+function FeaturesBlock({ firm, features, showToast, onSaved }: { firm: ExtrasFirm; features: { finance_enabled: boolean } | null; showToast: Toast; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const enabled = features ? features.finance_enabled !== false : true;
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await adminApi.setFeatures(firm.id, !enabled);
+      showToast(firm.companyName + ": Muhasebe modülü " + (!enabled ? "açıldı." : "kapatıldı (kayıtlar silinmedi, yalnızca gizlendi)."));
+      onSaved();
+    } catch (error) { showToast(error instanceof Error ? error.message : "Özellik kaydedilemedi."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="ax-firm-block">
+      <header><h3><Layers size={15} />Paket özellikleri</h3></header>
+      {features === null ? <p className="admin-field-note">Özellik bilgisi okunamadı (sunucu güncel değil olabilir).</p> : (
+        <label className="ax-feature-row">
+          <span><b>Muhasebe modülü</b><small>Kasa/banka, tahsilat bekleyen işler, vadeler, raporlar ve cari ekstre. Kapatıldığında firma panelinde gizlenir; kayıtlar silinmez, açınca geri gelir.</small></span>
+          <button type="button" role="switch" aria-checked={enabled} disabled={busy} className={"ax-switch" + (enabled ? " is-on" : "")} onClick={toggle}><i /></button>
+        </label>
+      )}
+    </section>
+  );
+}
+
 export function FirmExtras({ firm, showToast, onResetPassword }: { firm: ExtrasFirm; showToast: Toast; onResetPassword?: () => void }) {
   const cloud = isUuid(firm.id);
   const data = useLoad(async () => {
     if (!cloud) return null;
-    const [insights, events, branding, consents] = await Promise.all([adminApi.insights(), adminApi.loginEvents(firm.id, 50), adminApi.branding(), adminApi.consents()]);
-    return { insight: insights.tenants[firm.id], events, branding: branding.find((b) => b.tenant_id === firm.id), consent: consents.find((c) => c.tenant_id === firm.id) };
+    const [insights, events, branding, consents, features] = await Promise.all([adminApi.insights(), adminApi.loginEvents(firm.id, 50), adminApi.branding(), adminApi.consents(), adminApi.features().catch(() => null)]);
+    return { insight: insights.tenants[firm.id], events, branding: branding.find((b) => b.tenant_id === firm.id), consent: consents.find((c) => c.tenant_id === firm.id), features: features === null ? null : (features.find((f) => f.tenant_id === firm.id) || { tenant_id: firm.id, finance_enabled: true }) };
   }, [firm.id]);
   const [revoke, setRevoke] = useState(false);
   if (!cloud) return <div className="ax-firm-extras"><p className="admin-field-note">Bu firma buluta kaydedildikten sonra kullanım, giriş geçmişi ve marka ayarları burada görünür.</p></div>;
@@ -416,6 +442,7 @@ export function FirmExtras({ firm, showToast, onResetPassword }: { firm: ExtrasF
         {alerts.length > 0 && <ul className="ax-alerts is-compact">{alerts.slice(0, 3).map((a, i) => <li key={i} className={"is-" + a.severity}><span className="ax-alert-ic">{a.severity === "danger" ? <ShieldAlert size={15} /> : <AlertTriangle size={15} />}</span><div className="ax-list-main"><b>{a.title}</b><small>{dt(a.at)} · {a.detail}</small></div></li>)}</ul>}
         {data.data?.events.length ? <LoginTable compact events={data.data.events.slice(0, 8)} /> : <p className="admin-field-note">Henüz giriş kaydı yok.</p>}
       </section>
+      <FeaturesBlock firm={firm} features={data.data?.features ?? null} showToast={showToast} onSaved={data.reload} />
       <BrandingBlock firm={firm} branding={data.data?.branding} showToast={showToast} onSaved={data.reload} />
       <section className="ax-firm-block">
         <header><h3><Scale size={15} />Sözleşme onayı</h3></header>

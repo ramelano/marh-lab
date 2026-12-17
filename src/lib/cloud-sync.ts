@@ -1,6 +1,8 @@
 import { supabase } from "./supabase";
 import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
 import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
+import { type FinanceExtras } from "../finance/model";
+import { EXTRA_TABLES, type ExtraKey, accountToRow, entryToRow, installmentToRow, isUuidLike, recurringToRow, rowPrint, transferToRow } from "../finance/cloud";
 import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isAuthRejection, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, queuedRowsFor, recordFailure } from "./sync-utils";
 
 const QUEUE_KEY = "marhlab.supabase.pending.v1";
@@ -558,7 +560,8 @@ export async function fetchTenantSnapshotAsAdmin(tenantId: string) {
   const data = await invokeAudit({ operation: "tenant_snapshot", tenant_id: tenantId });
   const snapshot = data?.snapshot;
   if (!snapshot) return null;
-  return { ...snapshot, financeCloudEnabled: true };
+  const financeEnabled = snapshot.financeEnabled !== false;
+  return { ...snapshot, financeEnabled, financeExtrasSupported: Array.isArray(snapshot.financeAccounts), financeCloudEnabled: financeEnabled };
 }
 
 export function settingsToCloud(tenantId: string, settings: any) {
@@ -579,6 +582,9 @@ export function settingsToCloud(tenantId: string, settings: any) {
     // Per-firm branding (tenant_settings.brand_color / accent_preset): the firm sees it on every device.
     brand_color: /^#[0-9a-f]{6}$/i.test(String(settings.brandColor || "")) ? String(settings.brandColor).toLowerCase() : "",
     accent_preset: /^[a-z0-9-]{1,40}$/.test(String(settings.memberAccentTheme || "")) ? String(settings.memberAccentTheme) : null,
+    // Ön muhasebe: KDV takibi isteğe bağlı (varsayılan kapalı).
+    finance_vat_enabled: Boolean(settings.financeVatEnabled),
+    finance_default_vat_rate: Number.isFinite(Number(settings.financeDefaultVatRate)) ? Math.min(100, Math.max(0, Number(settings.financeDefaultVatRate))) : 20,
     updated_at: new Date().toISOString(),
   };
 }
@@ -601,6 +607,8 @@ export function settingsFromCloud(row: any, fallback: any) {
     cityTariffs: row.city_tariffs ?? fallback.cityTariffs,
     brandColor: typeof row.brand_color === "string" ? row.brand_color : fallback.brandColor,
     memberAccentTheme: typeof row.accent_preset === "string" && row.accent_preset ? row.accent_preset : fallback.memberAccentTheme,
+    financeVatEnabled: typeof row.finance_vat_enabled === "boolean" ? row.finance_vat_enabled : Boolean(fallback.financeVatEnabled),
+    financeDefaultVatRate: row.finance_default_vat_rate != null && Number.isFinite(Number(row.finance_default_vat_rate)) ? Number(row.finance_default_vat_rate) : (fallback.financeDefaultVatRate ?? 20),
   };
 }
 
@@ -774,7 +782,44 @@ export function rememberSyncedFinanceRows(tenantId: string, rows: any[]) {
   writeSyncMap(tenantId, "finance-fp", map);
 }
 
-export async function syncTenantSnapshot(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], financeEntries: any[] = [], financeCloudEnabled = false, deletedFinanceIds: string[] = [], deletedFinanceAt: Record<string, string> = {}) {
+/** Finance rows the cloud has confirmed (fingerprint map); used to protect unsynced local rows on load. */
+export function readSyncedFinanceIds(tenantId: string) {
+  return new Set(Object.keys(readSyncMap(tenantId, "finance-fp")));
+}
+/** Ids of rows still waiting in the pending/failed queue for a table. */
+export function readQueuedIds(table: string, tenantId: string) {
+  return new Set(readQueuedRows(table, tenantId).map((row) => String(row.id)));
+}
+export function readSyncedExtraIds(tenantId: string, key: ExtraKey) {
+  return new Set(Object.keys(readSyncMap(tenantId, "fx-" + key + "-fp")));
+}
+/** After a cloud load: remember the cloud copies of the extra finance tables. */
+export function rememberSyncedFinanceExtras(tenantId: string, rows: Partial<Record<ExtraKey, any[]>>) {
+  if (!tenantId) return;
+  (Object.keys(rows) as ExtraKey[]).forEach((key) => {
+    const map: Record<string, string> = {};
+    (rows[key] || []).forEach((row: any) => { if (row && row.id) map[String(row.id)] = rowPrint(normalizeExtraRow(key, row)); });
+    writeSyncMap(tenantId, "fx-" + key + "-fp", map);
+  });
+}
+const EXTRA_COLUMNS: Record<ExtraKey, string[]> = {
+  accounts: ["id", "tenant_id", "name", "account_type", "opening_balance", "sort_order", "is_archived", "is_deleted", "deleted_at", "updated_at"],
+  transfers: ["id", "tenant_id", "from_account_id", "to_account_id", "amount", "transfer_date", "description", "is_deleted", "deleted_at", "updated_at"],
+  installments: ["id", "tenant_id", "quote_id", "quote_code", "customer_id", "customer_name", "direction", "amount", "due_date", "description", "status", "paid_entry_id", "is_deleted", "deleted_at", "updated_at"],
+  recurring: ["id", "tenant_id", "name", "category", "amount", "account_id", "payment_method", "day_of_month", "start_period", "is_active", "is_deleted", "deleted_at", "updated_at"],
+};
+function normalizeExtraRow(key: ExtraKey, row: Record<string, any>) {
+  const out: Record<string, unknown> = {};
+  for (const column of EXTRA_COLUMNS[key]) {
+    let value = row[column] ?? null;
+    if (["opening_balance", "amount", "sort_order", "day_of_month"].includes(column) && value !== null) value = Number(value);
+    if (column === "deleted_at" && value) value = "set";
+    out[column] = value;
+  }
+  return out;
+}
+
+export async function syncTenantSnapshot(tenantId: string, settings: any, customers: CustomerRecord[], quotes: QuoteRecord[], trash: any[], financeEntries: any[] = [], financeCloudEnabled = false, deletedFinanceIds: string[] = [], deletedFinanceAt: Record<string, string> = {}, financeExtras: FinanceExtras | null = null) {
   if (!supabase) { publishSyncStatus("local"); return; }
   const nowIso = new Date().toISOString();
   // One read per table (instead of one query per quote) to map legacy local ids.
@@ -824,26 +869,54 @@ export async function syncTenantSnapshot(tenantId: string, settings: any, custom
       writeSyncSet(tenantId, "tombstones-sent", sent);
     }
   }
+  // Kimlik çözümleme: müşteri önce kendi bulut kimliğiyle, yoksa adıyla; teklif önce kimliği, yoksa koduyla.
+  let syncedCustomerIds: Map<string, string> | null = null;
+  let syncedCustomerIdSet = new Set<string>();
+  const quoteIdByCode = new Map<string, string>(quoteIndex.byKey);
+  const quoteIdSet = new Set<string>(quoteIndex.ids);
+  planned.quoteRows.forEach((row: any) => { if (row?.id) { quoteIdSet.add(String(row.id)); const key = String(row.order_code || "").toLocaleLowerCase("tr"); if (key && !quoteIdByCode.has(key)) quoteIdByCode.set(key, String(row.id)); } });
+  const ensureCustomerIds = async () => {
+    if (syncedCustomerIds) return syncedCustomerIds;
+    const { data: syncedCustomers } = await supabase!.from("customers").select("id,name").eq("tenant_id", tenantId);
+    syncedCustomerIds = new Map((syncedCustomers || []).map((row: any) => [String(row.name).toLocaleLowerCase("tr"), row.id]));
+    cloudCustomers.forEach((row: any) => { if (!syncedCustomerIds!.has(String(row.name).toLocaleLowerCase("tr"))) syncedCustomerIds!.set(String(row.name).toLocaleLowerCase("tr"), row.id); });
+    syncedCustomerIdSet = new Set([...(syncedCustomers || []).map((row: any) => String(row.id)), ...cloudCustomers.map((row: any) => String(row.id))]);
+    return syncedCustomerIds;
+  };
+  const refsFor = async (item: { customerId?: string; customerName?: string; quoteId?: string; quoteCode?: string }) => {
+    const byName = await ensureCustomerIds();
+    const customerId = isUuidLike(item.customerId) && syncedCustomerIdSet.has(item.customerId) ? item.customerId : (byName.get(String(item.customerName || "").toLocaleLowerCase("tr")) || null);
+    const quoteId = isUuidLike(item.quoteId) && quoteIdSet.has(item.quoteId) ? item.quoteId : (item.quoteCode ? quoteIdByCode.get(String(item.quoteCode).toLocaleLowerCase("tr")) || null : null);
+    return { customerId, quoteId };
+  };
+  if (financeCloudEnabled && financeExtras) {
+    // Hesaplar önce: hareketler bu hesaplara başvurur.
+    const order: ExtraKey[] = ["accounts", "recurring", "transfers", "installments"];
+    for (const key of order) {
+      const items: any[] = (financeExtras as any)[key] || [];
+      if (!items.length) continue;
+      const rows: Record<string, unknown>[] = [];
+      for (const item of items) {
+        if (key === "accounts") rows.push(accountToRow(tenantId, item));
+        else if (key === "transfers") rows.push(transferToRow(tenantId, item));
+        else if (key === "recurring") rows.push(recurringToRow(tenantId, item));
+        else rows.push(installmentToRow(tenantId, item, await refsFor(item)));
+      }
+      const fps = readSyncMap(tenantId, "fx-" + key + "-fp");
+      const changed = rows.filter((row) => fps[String(row.id)] !== rowPrint(normalizeExtraRow(key, row as Record<string, any>)));
+      if (changed.length && await queueUpsert(EXTRA_TABLES[key], changed, "id", false)) {
+        changed.forEach((row) => { fps[String(row.id)] = rowPrint(normalizeExtraRow(key, row as Record<string, any>)); });
+        writeSyncMap(tenantId, "fx-" + key + "-fp", fps);
+      }
+    }
+  }
   if (financeCloudEnabled && financeEntries.length) {
     const deleted = new Set(deletedFinanceIds.map(String));
-    const { data: syncedCustomers } = await supabase.from("customers").select("id,name").eq("tenant_id", tenantId);
-    const syncedCustomerIds = new Map((syncedCustomers || []).map((row: any) => [String(row.name).toLocaleLowerCase("tr"), row.id]));
-    cloudCustomers.forEach((row: any) => { if (!syncedCustomerIds.has(String(row.name).toLocaleLowerCase("tr"))) syncedCustomerIds.set(String(row.name).toLocaleLowerCase("tr"), row.id); });
-    const rows = financeEntries.filter((entry) => !deleted.has(String(entry.id))).map((entry) => ({
-      id: entry.id,
-      tenant_id: tenantId,
-      customer_id: syncedCustomerIds.get(String(entry.customerName || "").toLocaleLowerCase("tr")) || null,
-      customer_name: entry.customerName || "",
-      quote_code: entry.quoteCode || null,
-      kind: entry.kind,
-      amount: Number(entry.amount || 0),
-      transaction_date: entry.date,
-      due_date: entry.dueDate || null,
-      is_closed: Boolean(entry.isClosed),
-      description: entry.description || "",
-      // Keep the row's own modification time instead of stamping every row on every sync.
-      updated_at: entry.updatedAt || new Date().toISOString(),
-    }));
+    const rows: Record<string, any>[] = [];
+    for (const entry of financeEntries) {
+      if (deleted.has(String(entry.id)) || !isUuidLike(entry.id)) continue;
+      rows.push(entryToRow(tenantId, entry, await refsFor(entry)));
+    }
     const fingerprints = readSyncMap(tenantId, "finance-fp");
     const changed = changedFinanceRows(rows, fingerprints);
     if (changed.length) {
@@ -883,12 +956,32 @@ export async function fetchTenantSnapshot(tenantId: string) {
   const missingTombstoneTable = tombstoneResult.error && ["PGRST205", "42P01"].includes(tombstoneResult.error.code || "");
   if (financeResult.error && !missingFinanceTable) throw financeResult.error;
   if (tombstoneResult.error && !missingTombstoneTable) throw tombstoneResult.error;
+  // Ön muhasebe ek tabloları ve paket bayrağı. Tablo yoksa (eski şema) null döner; bayrak satırı yoksa açık sayılır.
+  const optional = async (table: string, order: string) => {
+    const result = await supabase!.from(table).select("*").eq("tenant_id", tenantId).order(order, { ascending: true });
+    if (result.error) { if (["PGRST205", "42P01"].includes(result.error.code || "")) return null; throw result.error; }
+    return result.data || [];
+  };
+  const [features, financeAccounts, financeTransfers, financeInstallments, financeRecurring] = await Promise.all([
+    optional("tenant_features", "tenant_id"),
+    optional("finance_accounts", "created_at"),
+    optional("finance_transfers", "transfer_date"),
+    optional("finance_installments", "due_date"),
+    optional("finance_recurring", "created_at"),
+  ]);
+  const financeEnabled = features && features.length ? (features[0] as any).finance_enabled !== false : true;
   return {
     settings: settingsResult.data,
     customers: customersResult.data || [],
     quotes: quotesResult.data || [],
     financeEntries: financeResult.data || [],
-    financeCloudEnabled: !missingFinanceTable,
+    financeCloudEnabled: !missingFinanceTable && financeEnabled,
+    financeEnabled,
+    financeExtrasSupported: financeAccounts !== null,
+    financeAccounts: financeAccounts || [],
+    financeTransfers: financeTransfers || [],
+    financeInstallments: financeInstallments || [],
+    financeRecurring: financeRecurring || [],
     deletedFinanceIds: (tombstoneResult.data || []).map((row: any) => String(row.id)),
   };
 }

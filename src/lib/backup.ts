@@ -1,7 +1,11 @@
-// JSON backup format. Version 2 adds finance data; version 1 files (no
-// "version" field) are still accepted.
+// JSON backup format. Version 2 adds finance data, version 3 adds the
+// ön muhasebe extras (kasa/banka hesapları, virmanlar, taksitler, tekrarlayan
+// giderler). Version 1 files (no "version" field) are still accepted.
 
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
+
+export type BackupFinanceExtras = { accounts: any[]; transfers: any[]; installments: any[]; recurring: any[] };
+const EXTRA_KEYS = ["accounts", "transfers", "installments", "recurring"] as const;
 
 export type BackupInput = {
   firmSettings: Record<string, any>;
@@ -11,6 +15,7 @@ export type BackupInput = {
   financeEntries: any[];
   deletedFinanceIds: string[];
   deletedFinanceAt?: Record<string, string>;
+  financeExtras?: BackupFinanceExtras | null;
 };
 
 export type ParsedBackup = {
@@ -22,6 +27,7 @@ export type ParsedBackup = {
   financeEntries?: any[];
   deletedFinanceIds?: string[];
   deletedFinanceAt?: Record<string, string>;
+  financeExtras?: BackupFinanceExtras;
   warnings: string[];
 };
 
@@ -44,6 +50,12 @@ export function buildBackup(input: BackupInput, now = new Date()) {
     financeEntries: input.financeEntries || [],
     deletedFinanceIds: [...new Set((input.deletedFinanceIds || []).map(String))],
     deletedFinanceAt: input.deletedFinanceAt || {},
+    financeExtras: {
+      accounts: input.financeExtras?.accounts || [],
+      transfers: input.financeExtras?.transfers || [],
+      installments: input.financeExtras?.installments || [],
+      recurring: input.financeExtras?.recurring || [],
+    },
   };
 }
 
@@ -64,8 +76,21 @@ export function parseBackup(raw: unknown): ParsedBackup {
   const deletedFinanceAt = data.deletedFinanceAt && typeof data.deletedFinanceAt === "object" && !Array.isArray(data.deletedFinanceAt)
     ? Object.fromEntries(Object.entries(data.deletedFinanceAt).filter(([, v]) => typeof v === "string")) as Record<string, string>
     : undefined;
+  let financeExtras: BackupFinanceExtras | undefined;
+  if (data.financeExtras !== undefined) {
+    if (data.financeExtras && typeof data.financeExtras === "object" && !Array.isArray(data.financeExtras)) {
+      financeExtras = { accounts: [], transfers: [], installments: [], recurring: [] };
+      for (const key of EXTRA_KEYS) {
+        const list = data.financeExtras[key];
+        if (list === undefined) continue;
+        if (Array.isArray(list)) financeExtras[key] = list.filter((item: any) => item && typeof item === "object" && typeof item.id === "string");
+        else warnings.push(key + " listesi dizi değil; atlandı.");
+      }
+    } else warnings.push("Ön muhasebe ek verisi nesne değil; atlandı.");
+  }
   return {
     version,
+    financeExtras,
     firmSettings,
     customers: listField(data, "customers", "Müşteri", warnings),
     quotes: listField(data, "quotes", "Teklif", warnings),
@@ -86,4 +111,19 @@ export function mergeFinanceRestore(currentDeleted: string[], backup: ParsedBack
   if (!backup.financeEntries) return { financeEntries: undefined, deletedFinanceIds: [...deleted], skipped: 0 };
   const entries = backup.financeEntries.filter((entry) => entry && !deleted.has(String(entry.id)));
   return { financeEntries: entries, deletedFinanceIds: [...deleted], skipped: backup.financeEntries.length - entries.length };
+}
+
+/** Ek muhasebe listelerini kimliğe göre birleştirir; aynı kayıtta daha yeni updatedAt kazanır. */
+export function mergeExtrasRestore(current: BackupFinanceExtras, backup: BackupFinanceExtras | undefined): BackupFinanceExtras {
+  if (!backup) return current;
+  const out = { ...current } as BackupFinanceExtras;
+  for (const key of EXTRA_KEYS) {
+    const map = new Map<string, any>((current[key] || []).map((item: any) => [String(item.id), item]));
+    for (const item of backup[key] || []) {
+      const existing = map.get(String(item.id));
+      if (!existing || String(item.updatedAt || "") > String(existing.updatedAt || "")) map.set(String(item.id), item);
+    }
+    out[key] = [...map.values()];
+  }
+  return out;
 }

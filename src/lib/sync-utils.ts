@@ -111,6 +111,15 @@ export function financeFingerprint(row: Record<string, any>) {
     row.due_date ?? null,
     Boolean(row.is_closed),
     String(row.description ?? ""),
+    // Ön muhasebe alanları (finance_pro migration)
+    row.payment_method ?? null,
+    row.category ?? null,
+    row.quote_id ?? null,
+    row.account_id ?? null,
+    row.vat_rate == null ? null : Number(row.vat_rate),
+    row.installment_id ?? null,
+    row.attachment_path ?? null,
+    row.recurring_id ?? null,
   ]);
 }
 
