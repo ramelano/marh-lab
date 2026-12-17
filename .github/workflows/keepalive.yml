@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Query Supabase REST API
+      - name: Ping Supabase (auth health + REST)
         env:
           SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -24,13 +24,35 @@ jobs:
             echo "::error::VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY secrets are missing"
             exit 1
           fi
-          code=$(curl -sS -o /tmp/body.txt -w "%{http_code}" --max-time 30 \
+          BASE="${SUPABASE_URL%/}"
+
+          # Step A: auth health endpoint (needs no table grants).
+          health=$(curl -sS -o /tmp/health.txt -w "%{http_code}" --max-time 30 --retry 2 --retry-delay 5 \
             -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-            "${SUPABASE_URL%/}/rest/v1/tenants?select=id&limit=1")
-          echo "HTTP ${code}"
-          if [ "${code}" != "200" ]; then
-            echo "::error::Keep-alive query failed (HTTP ${code}). Project may be paused or key invalid."
-            head -c 300 /tmp/body.txt; echo
+            "${BASE}/auth/v1/health" || true)
+          [ -n "${health}" ] || health="000"
+          echo "Health HTTP ${health}"
+          if [ "${health}" != "200" ]; then
+            echo "::error::Auth health check failed (HTTP ${health}). Project may be paused or unreachable."
+            head -c 300 /tmp/health.txt 2>/dev/null || true; echo
             exit 1
           fi
+
+          # Step B: REST query. Since Phase 2, anon has no table grants, so HTTP 401 with
+          # code 42501 (permission denied) is expected; the request still reaches Postgres.
+          code=$(curl -sS -o /tmp/body.txt -w "%{http_code}" --max-time 30 --retry 2 --retry-delay 5 \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${BASE}/rest/v1/tenants?select=id&limit=1" || true)
+          [ -n "${code}" ] || code="000"
+          echo "Tenants HTTP ${code}"
+          if [ "${code}" = "200" ]; then
+            echo "Tenants query returned 200."
+          elif [ "${code}" = "401" ] && grep -q "42501" /tmp/body.txt; then
+            echo "Tenants query returned expected 401/42501 (anon has no table grants after Phase 2)."
+          else
+            echo "::error::Keep-alive query failed (HTTP ${code}). Project may be paused or key invalid."
+            head -c 300 /tmp/body.txt 2>/dev/null || true; echo
+            exit 1
+          fi
+          echo "Keep-alive OK."
