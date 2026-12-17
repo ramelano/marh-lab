@@ -740,3 +740,8 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
 @media print { .lg-root .lg-fab, .lg-root .lg-tab-fab { display: none !important; } }
 /* Toast sits under the floating header capsule on phones. */
 @media (max-width: 639px) { .lg-root .lg-toast { top: calc(max(10px, env(safe-area-inset-top)) + 72px) !important; } }
+
+/* Admin firm drawer and dialogs: opaque enough that the list behind stays unreadable. */
+.lg-root .admin-shell :is(.firm-summary-modal, .admin-confirm) {
+  background: linear-gradient(155deg, rgba(255,255,255,.09), rgba(255,255,255,.02) 60%), rgba(13, 17, 40, .93) !important;
+}

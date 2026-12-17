@@ -45,6 +45,7 @@ import {
   subscribeToTenantMutations,
   fetchTenantForLegacyLogin,
   fetchTenantSnapshotAsAdmin,
+  setAdminTenantPassword,
   rememberSyncedTenantRows,
   hasAdminAuditSession,
   readQueuedRows,
@@ -4824,6 +4825,30 @@ export default function App() {
           firmSummaries={adminFirmSummaries}
           syncState={syncState}
           syncMessage={syncMessage}
+          onRefreshFirms={() => { void refreshAdminFirmSummaries(); }}
+          onSetPassword={async (username, password) => {
+            if (!hasAdminAuditSession()) throw new Error("Admin oturumu bulunamadı veya süresi doldu; yeniden admin girişi yapın.");
+            await setAdminTenantPassword(username, password);
+            void refreshAdminFirmSummaries();
+          }}
+          onExportFirmBackup={async (firm) => {
+            if (!hasAdminAuditSession()) throw new Error("Admin oturumu bulunamadı veya süresi doldu; yeniden admin girişi yapın.");
+            const remote = await fetchAdminTenants();
+            const row = (Array.isArray(remote) ? remote : []).find((item: any) => String(item.username || "").toLowerCase() === firm.username.toLowerCase());
+            const tenantId = String(row?.id || firm.id || "");
+            if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new Error("Firma bulutta bulunamadı.");
+            const snapshot = await fetchTenantSnapshotAsAdmin(tenantId);
+            if (!snapshot) throw new Error("Firma verisi alınamadı.");
+            const backup = buildBackup({ firmSettings: { ...(snapshot.settings || {}), username: firm.username, companyName: firm.companyName }, customers: snapshot.customers || [], quotes: snapshot.quotes || [], trash: [], financeEntries: snapshot.financeEntries || [], deletedFinanceIds: snapshot.deletedFinanceIds || [] });
+            const stamp = new Date().toISOString().slice(0, 10);
+            const url = URL.createObjectURL(new Blob([JSON.stringify({ ...backup, tenant: { username: firm.username, companyName: firm.companyName } }, null, 2)], { type: "application/json;charset=utf-8" }));
+            const anchor = document.createElement("a");
+            anchor.href = url; anchor.download = "marh-lab-yedek-" + firm.username + "-" + stamp + ".json";
+            document.body.appendChild(anchor); anchor.click(); anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 0);
+            void recordAdminAudit({ actor: "marhlab-admin", action: "export", module: "backup", tenant_id: tenantId, record_id: tenantId, details: firm.companyName + " firma yedeği (JSON) yönetici tarafından indirildi." });
+            showToast(firm.companyName + " yedeği indirildi.");
+          }}
         />
       )}
 

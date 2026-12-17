@@ -396,6 +396,8 @@ export function tenantFromCloud(row: any) {
     plan: row.plan || "Starter (1 Aylık)",
     expiresAt: row.expires_at || "",
     isActive: row.is_active !== false,
+    // tenants_list (admin edge) reports whether the firm has a Supabase Auth login.
+    ...(typeof row.has_login === "boolean" ? { hasLogin: row.has_login } : {}),
   };
 }
 
@@ -540,6 +542,13 @@ export async function persistTenants(firms: any[]): Promise<PersistTenantsResult
   if (AUTH_MODE === "strict") return { via: "none", passwordSetFor: [] };
   await queueUpsert("tenants", firms.map(tenantToCloud), "username");
   return { via: "anon", passwordSetFor: [] };
+}
+
+/** Admin: sets or resets a firm's login password in Supabase Auth (never stored in the tenants table). */
+export async function setAdminTenantPassword(username: string, password: string) {
+  const data = await invokeAudit({ operation: "tenant_set_password", username: String(username || "").trim().toLowerCase(), password });
+  if (!data?.ok) throw new Error(data?.detail || "Firma şifresi ayarlanamadı.");
+  return true;
 }
 
 /** Admin support mode: read a firm's data through the edge function (service role). */

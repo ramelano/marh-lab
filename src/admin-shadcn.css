@@ -181,3 +181,73 @@
 @media (max-width: 700px) {
   .admin-shell > .firm-summary-backdrop .firm-summary-modal { width: 100% !important; border-radius: 20px 0 0 20px !important; }
 }
+
+/* ---- Admin panel completion (mobile drawer, settings labels, firm tools) ---- */
+@media (max-width: 900px) {
+  .admin-shell .admin-sidebar,
+  .admin-shell.sidebar-collapsed .admin-sidebar { position: fixed !important; flex: none; }
+  .admin-shell .admin-main { width: 100%; min-width: 0; flex: 1 1 auto; }
+}
+.admin-shell .profile-settings-card label,
+.admin-shell .admin-dialog-form label { display: grid; gap: 6px; min-width: 0; color: var(--admin-muted, #9aa8bb); font-size: 12px; font-weight: 600; }
+.admin-shell .profile-settings-card :is(input:not([type="file"]), select) { width: 100%; min-height: 40px; }
+.admin-shell .profile-identity-grid { grid-template-columns: minmax(0, 1fr); max-width: 520px; }
+.admin-shell .profile-brand-grid { display: grid; gap: 12px; }
+
+.admin-shell .admin-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.admin-shell .admin-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: #dbe4f5; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.admin-shell .admin-chip b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: 11px; text-align: center; }
+.admin-shell .admin-chip.active { color: #fff; border-color: rgb(var(--brand-rgb, 10 132 255) / .7); background: rgb(var(--brand-rgb, 10 132 255) / .28); box-shadow: inset 1px 1px 0 rgba(255,255,255,.35); }
+.admin-shell .admin-badge.warn { background: rgba(251, 191, 36, .16); color: #fcd34d; border: 1px solid rgba(251, 191, 36, .35); }
+.admin-shell td .admin-badge.warn, .admin-shell td .admin-badge + .admin-badge { display: inline-flex; margin-top: 5px; margin-right: 4px; }
+
+.admin-shell .admin-password-field { display: flex; align-items: center; gap: 6px; }
+.admin-shell .admin-password-field input { flex: 1; min-width: 0; }
+.admin-shell .admin-password-field .icon-ghost { width: 38px; height: 38px; flex: none; }
+.admin-shell .admin-generate { white-space: nowrap; min-height: 38px; }
+.admin-shell .admin-field-error { color: #fda4af; font-size: 11.5px; font-weight: 600; }
+.admin-shell .admin-field-note { color: #a9b6cf; font-size: 11.5px; }
+.admin-shell .admin-form-hint { margin: -4px 0 12px; color: #b9c5dc; font-size: 12.5px; }
+.admin-shell .admin-firm-form label { display: grid; gap: 5px; }
+.admin-shell input[readonly] { opacity: .7; cursor: not-allowed; }
+.admin-shell .admin-empty-firms { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 16px; }
+
+.admin-shell .admin-firm-cards { display: none; }
+@media (max-width: 760px) {
+  .admin-shell .member-table { display: none; }
+  .admin-shell .admin-table-wrap { overflow: visible; }
+  .admin-shell .admin-firm-cards { display: grid; gap: 10px; }
+  .admin-shell .admin-firm-card { display: grid; gap: 8px; padding: 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); }
+  .admin-shell .admin-firm-card .firm-name-button { text-align: left; }
+  .admin-shell .admin-firm-card .firm-name-button b { font-size: 15px; }
+  .admin-shell .admin-firm-card-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+  .admin-shell .admin-firm-card-meta { color: #b9c5dc; font-size: 12px; }
+  .admin-shell .admin-firm-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .admin-shell .admin-firm-card-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px; width: auto; font-size: 12px; font-weight: 700; }
+  .admin-shell .admin-filter-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .admin-shell .admin-chip { flex: none; min-height: 40px; }
+}
+
+.admin-shell .admin-dialog-icon { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; margin-bottom: 10px; background: rgb(var(--brand-rgb, 10 132 255) / .22); color: #9fd0ff; }
+.admin-shell .admin-dialog-icon.ok { background: rgba(52, 211, 153, .18); color: #6ee7b7; }
+.admin-shell .admin-password-dialog, .admin-shell .admin-credentials-dialog { width: min(460px, calc(100vw - 28px)); text-align: left; }
+.admin-shell .admin-dialog-form { display: grid; gap: 10px; margin: 12px 0; }
+.admin-shell .admin-dialog-form .admin-generate { justify-self: start; }
+.admin-shell .admin-credentials { display: grid; gap: 8px; margin: 12px 0; }
+.admin-shell .admin-credentials > div { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.admin-shell .admin-credentials dt { color: #a9b6cf; font-size: 12px; }
+.admin-shell .admin-credentials dd { margin: 0; font-weight: 700; word-break: break-all; text-align: right; }
+.admin-shell .admin-credentials code { font-size: 15px; letter-spacing: .04em; }
+.admin-shell .admin-credentials-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.admin-shell .admin-credentials-actions > * { flex: 1 1 160px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; text-decoration: none; }
+.admin-shell .firm-account-row { margin-top: 10px; }
+.admin-shell .firm-account-row .admin-ghost { display: inline-flex; align-items: center; gap: 6px; }
+.admin-shell .audit-firm { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: rgb(var(--brand-rgb, 10 132 255) / .18); font-size: 11px; }
+.admin-shell .admin-load-more { display: flex; justify-content: center; padding: 14px 0 4px; }
+.admin-shell .admin-row-actions button { min-width: 34px; min-height: 34px; }
+.admin-shell .admin-firm-card .firm-name-button { display: grid; gap: 2px; }
+.admin-shell .admin-firm-card .firm-name-button small { display: block; }
+@media (max-width: 560px) {
+  .admin-shell .admin-firm-form .admin-form-grid > label:has(.admin-password-field) { grid-column: 1 / -1; }
+}
+.admin-shell :is(.admin-confirm, .admin-password-dialog, .admin-credentials-dialog) { max-height: calc(100dvh - 32px); overflow-y: auto; }
