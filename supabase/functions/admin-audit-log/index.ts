@@ -297,8 +297,14 @@ async function tenantSnapshot(service: ReturnType<typeof serviceClient>, tenantI
     optional("finance_recurring", "created_at"),
     optional("tenant_features", "tenant_id"),
   ]);
+  const [financeParties, financeBills, financeCheques, financeCashCounts] = await Promise.all([
+    optional("finance_parties", "created_at"),
+    optional("finance_bills", "bill_date"),
+    optional("finance_cheques", "due_date"),
+    optional("finance_cash_counts", "count_date"),
+  ]);
   const financeEnabled = features.length ? features[0].finance_enabled !== false : true;
-  return { settings: settings.data, customers: customers.data || [], quotes: quotes.data || [], financeEntries: finance.data || [], deletedFinanceIds: (tombstones.data || []).map((row: { id: string }) => row.id), financeAccounts, financeTransfers, financeInstallments, financeRecurring, financeEnabled };
+  return { settings: settings.data, customers: customers.data || [], quotes: quotes.data || [], financeEntries: finance.data || [], deletedFinanceIds: (tombstones.data || []).map((row: { id: string }) => row.id), financeAccounts, financeTransfers, financeInstallments, financeRecurring, financeParties, financeBills, financeCheques, financeCashCounts, features: features[0] || null, financeEnabled };
 }
 
 function redact(value: unknown): unknown {
