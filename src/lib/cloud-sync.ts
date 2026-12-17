@@ -413,6 +413,8 @@ export function tenantToCloud(firm: any) {
     plan: firm.plan || "Starter (1 Aylık)",
     expires_at: firm.expiresAt || null,
     is_active: firm.isActive !== false,
+    // Only used by the edge function when the firm is created (prefills sample settings).
+    ...(firm.starterTemplate === true ? { starter_template: true } : {}),
   };
 }
 
@@ -540,7 +542,7 @@ export async function persistTenants(firms: any[]): Promise<PersistTenantsResult
     }
   }
   if (AUTH_MODE === "strict") return { via: "none", passwordSetFor: [] };
-  await queueUpsert("tenants", firms.map(tenantToCloud), "username");
+  await queueUpsert("tenants", firms.map((firm) => { const { starter_template: _starter, ...row } = tenantToCloud(firm) as Record<string, unknown>; return row; }), "username");
   return { via: "anon", passwordSetFor: [] };
 }
 
@@ -574,6 +576,9 @@ export function settingsToCloud(tenantId: string, settings: any) {
     logo_url: settings.logoUrl || "",
     watermark_text: settings.watermarkText || "",
     city_tariffs: settings.cityTariffs || [],
+    // Per-firm branding (tenant_settings.brand_color / accent_preset): the firm sees it on every device.
+    brand_color: /^#[0-9a-f]{6}$/i.test(String(settings.brandColor || "")) ? String(settings.brandColor).toLowerCase() : "",
+    accent_preset: /^[a-z0-9-]{1,40}$/.test(String(settings.memberAccentTheme || "")) ? String(settings.memberAccentTheme) : null,
     updated_at: new Date().toISOString(),
   };
 }
@@ -594,6 +599,8 @@ export function settingsFromCloud(row: any, fallback: any) {
     logoUrl: row.logo_url ?? fallback.logoUrl,
     watermarkText: row.watermark_text ?? fallback.watermarkText,
     cityTariffs: row.city_tariffs ?? fallback.cityTariffs,
+    brandColor: typeof row.brand_color === "string" ? row.brand_color : fallback.brandColor,
+    memberAccentTheme: typeof row.accent_preset === "string" && row.accent_preset ? row.accent_preset : fallback.memberAccentTheme,
   };
 }
 
@@ -884,4 +891,9 @@ export async function fetchTenantSnapshot(tenantId: string) {
     financeCloudEnabled: !missingFinanceTable,
     deletedFinanceIds: (tombstoneResult.data || []).map((row: any) => String(row.id)),
   };
+}
+
+/** Admin session call to the admin-audit-log edge function (used by lib/admin-api). */
+export function invokeAdminEdge(body: Record<string, unknown>) {
+  return invokeAudit(body);
 }
