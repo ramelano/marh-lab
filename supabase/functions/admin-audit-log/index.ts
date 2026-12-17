@@ -2,9 +2,11 @@
 // Changes vs. the deployed v4: constant-time admin credential check, rate limits on
 // authenticate and track_visit, no third-party IP lookup (ipwho.is removed; only
 // platform geo headers are used), and service-role tenant administration
-// (tenants_list, tenants_upsert, tenant_set_password, tenant_snapshot) so the
+// (tenants_list, tenants_upsert, tenant_set_password, tenant_snapshot; sales/security/legal
+// operations live in extras.ts) so the
 // browser never needs table access with the anon key.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { applyStarterTemplate, handleAdmin, handleMember, handlePublic, type Ctx } from "./extras.ts";
 
 const allowedOrigins = new Set([
   "https://ramelano.github.io",
@@ -176,7 +178,7 @@ function tenantEmail(username: string) {
 }
 
 function cleanText(value: unknown, max: number) {
-  return typeof value === "string" ? value.replace(/[ -]/g, "").trim().slice(0, max) : "";
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "";
 }
 
 async function listTenants(service: ReturnType<typeof serviceClient>) {
@@ -248,6 +250,7 @@ async function upsertTenants(service: ReturnType<typeof serviceClient>, input: u
     };
     const existing = await service.from("tenants").select("id,username,auth_user_id,is_active").eq("username", username).maybeSingle();
     if (existing.error && existing.error.code !== "42703") throw dbFailure(existing.error, "tenants_upsert");
+    let starterApplied = false;
     let tenant = existing.data as { id: string; username: string; auth_user_id?: string | null; is_active?: boolean | null } | null;
     if (tenant) {
       const { error } = await service.from("tenants").update(row).eq("id", tenant.id);
@@ -258,6 +261,7 @@ async function upsertTenants(service: ReturnType<typeof serviceClient>, input: u
       const { data, error } = await service.from("tenants").insert({ id, ...row, password: "" }).select("id,username").single();
       if (error) throw dbFailure(error, "tenants_upsert");
       tenant = { ...(data as { id: string; username: string }), auth_user_id: null };
+      if (item.starter_template === true) starterApplied = await applyStarterTemplate(service, tenant.id);
     }
     let passwordSet = false;
     const password = typeof item.password === "string" ? item.password : "";
@@ -265,7 +269,7 @@ async function upsertTenants(service: ReturnType<typeof serviceClient>, input: u
     else if (tenant.auth_user_id && (tenant.is_active !== false) !== (row.is_active !== false)) {
       await service.auth.admin.updateUserById(tenant.auth_user_id, { ban_duration: row.is_active === false ? "876000h" : "none" });
     }
-    results.push({ username, id: tenant.id, ok: true, password_set: passwordSet });
+    results.push({ username, id: tenant.id, ok: true, password_set: passwordSet, starter_template: starterApplied });
   }
   return results;
 }
@@ -547,8 +551,19 @@ Deno.serve(async (req) => {
       return json(req, { ok: true });
     }
 
+    // deno-lint-ignore no-explicit-any
+    const extraCtx = (svc: any): Ctx => ({ service: svc, req, json: (value: unknown, status = 200) => json(req, value, status), fail, dbFailure, clientIp: () => clientIp(req), clientKey: () => clientKey(req), rateLimit: (bucket: string, windowSeconds: number, max: number) => rateLimit(svc, bucket, windowSeconds, max), location: () => requestLocation(req), adminActor: configuredUsername });
+    if (["legal_info", "demo_request", "login_failed"].includes(operation) || operation.startsWith("member_")) {
+      const publicService = serviceClient();
+      const handled = (await handlePublic(operation, body, extraCtx(publicService))) || (await handleMember(operation, body, extraCtx(publicService)));
+      if (handled) return handled;
+    }
+
     const service = serviceClient();
     if (!(await validSession(req, service))) return json(req, { ok: false, error: "admin_session_required", detail: "Geçerli admin audit oturumu gerekli." }, 401);
+    const extraHandled = await handleAdmin(operation, body, extraCtx(service));
+    if (extraHandled) return extraHandled;
+
     if (operation === "tenants_list") {
       return json(req, { ok: true, tenants: await listTenants(service) });
     }

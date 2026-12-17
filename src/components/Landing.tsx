@@ -6,8 +6,9 @@ import {
   Plus, RefreshCw, Ruler, Send, Smartphone, Sparkles, Users, WalletCards,
 } from "lucide-react";
 import { PRODUCT_BRAND, firmInitials, salesWhatsAppUrl } from "../lib/brand";
+import { openDemoDialog } from "./DemoRequestDialog";
+import { LegalLinks, useLegalInfo } from "./LegalPage";
 
-const DEMO_MSG = "Merhaba " + PRODUCT_BRAND.name + " cam balkon teklif yazılımı için ücretsiz demo talep etmek istiyorum.";
 const INFO_MSG = "Merhaba " + PRODUCT_BRAND.name + " cam balkon programı hakkında bilgi almak istiyorum.";
 
 const STEPS = [
@@ -29,15 +30,15 @@ const FAQ = [
   { q: "Teklifte kendi logom ve firma bilgilerim olur mu?", a: "Evet. Logo, firma adı, iletişim bilgileri ve uygulama içi marka renginiz ayarlardan girilir. PDF antetinde sizin firmanız görünür." },
   { q: "Hangi sistemleri hesaplıyor?", a: "Katlanır, giyotin (motorlu dahil), sürme, ısıcamlı ve köşe dönüşlü cam balkon sistemleri. Birim fiyat, profil kg fiyatı, KDV ve kâr oranı firmanıza göre ayarlanır." },
   { q: "Verilerim başka firmalarla karışır mı?", a: "Hayır. Her firmanın müşteri, teklif ve muhasebe kayıtları ayrı tutulur ve yalnızca kendi firma hesabınızla erişilir." },
-  { q: "Nasıl hesap açarım?", a: "Yeni hesaplar demo görüşmesinden sonra tarafımızdan açılır. \"Ücretsiz Demo İste\" düğmesiyle WhatsApp'tan yazmanız yeterli." },
+  { q: "Nasıl hesap açarım?", a: "Yeni hesaplar demo görüşmesinden sonra tarafımızdan açılır. \"Ücretsiz Demo İste\" düğmesindeki kısa formu doldurmanız yeterli; dilerseniz ardından WhatsApp'tan da yazabilirsiniz." },
 ];
 
 function DemoButton({ className = "", children = "Ücretsiz Demo İste" }: { className?: string; children?: React.ReactNode }) {
   return (
-    <a className={"lp-btn lp-btn-primary " + className} href={salesWhatsAppUrl(DEMO_MSG)} target="_blank" rel="noreferrer">
+    <button type="button" className={"lp-btn lp-btn-primary " + className} onClick={openDemoDialog}>
       <MessageCircle className="w-[18px] h-[18px]" aria-hidden="true" />
       <span>{children}</span>
-    </a>
+    </button>
   );
 }
 
@@ -100,6 +101,7 @@ function PhoneMock() {
 
 export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () => void; logoUrl?: string; showcase?: React.ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const legal = useLegalInfo();
 
   // Scroll-reveal: yalnız JS çalışınca gizler; IntersectionObserver yoksa hepsi görünür kalır.
   useEffect(() => {
@@ -301,7 +303,7 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
         <section className="lp-section">
           <div className="lp-final lg-glass" data-reveal>
             <h2 className="lp-h2">Bir sonraki teklifinizi {PRODUCT_BRAND.name} ile hazırlayın.</h2>
-            <p className="lp-sub">Demo için WhatsApp'tan yazın, size kendi firma bilgilerinizle bir örnek teklif hazırlayalım.</p>
+            <p className="lp-sub">Kısa demo formunu doldurun ya da WhatsApp'tan yazın; size kendi firma bilgilerinizle bir örnek teklif hazırlayalım.</p>
             <div className="lp-cta-row lp-center">
               <DemoButton className="lp-btn-lg" />
               <LoginButton onLogin={onLogin} className="lp-btn-lg" />
@@ -311,7 +313,8 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
       </main>
 
       <footer className="lp-footer">
-        <span>{PRODUCT_BRAND.name} • Cam balkon teklif, CAD ve muhasebe yazılımı</span>
+        <span>{legal.service_name || PRODUCT_BRAND.name} • Cam balkon teklif, CAD ve muhasebe yazılımı</span>
+        <LegalLinks className="lp-footer-legal" />
         <span>Görsellerdeki firma ve rakamlar örnektir.</span>
       </footer>
 

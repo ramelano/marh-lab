@@ -12,6 +12,14 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmIni
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
 import Landing from "./components/Landing";
+import LegalPage, { LegalLinks } from "./components/LegalPage";
+import CookieBanner from "./components/CookieBanner";
+import DemoRequestDialog, { OPEN_DEMO_EVENT, openDemoDialog } from "./components/DemoRequestDialog";
+import { MemberAnnouncements, TermsGate } from "./components/MemberExtras";
+import { parseLegalHash, TERMS_VERSION, type LegalDoc } from "./config/legal";
+import { analyticsAllowed, CONSENT_EVENT } from "./lib/consent";
+import { acceptTerms, dismissAnnouncement, memberBootstrap, recordMemberEvent, reportLoginFailed, type MemberAnnouncement } from "./lib/member-api";
+import "./extras.css";
 import "./landing.css";
 import {
   customerFromCloud,
@@ -103,7 +111,7 @@ type MarhLabRoute = {
 
 const APP_HISTORY_KEY = "__marhlab_app_route";
 const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "settings"]);
-const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile"]);
+const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile", "sales-billing", "sales-demos", "sales-announcements", "security-logins", "security-alerts"]);
 
 function defaultMarhLabRoute(): MarhLabRoute {
   return { viewMode: "landing", memberTab: "home", adminSection: "overview", overlay: null, adminDrawer: false };
@@ -167,7 +175,7 @@ const DEFAULT_FIRM_SETTINGS = {
   showClassicSignatures: false,
   memberTheme: "dark",
   memberAccentTheme: "purple-orange",
-  // Custom firm accent (#rrggbb). UI-side only for now: stored with the local settings, not in tenant_settings.
+  // Custom firm accent (#rrggbb). Synced to tenant_settings.brand_color so every device shows it.
   brandColor: "",
   glassPricePerM2: 850,
   onboardingCompleted: false,
@@ -1737,6 +1745,24 @@ export default function App() {
     setMobileMemberMenuOpen(route.overlay === "member-menu");
     window.setTimeout(() => { historyApplyingRef.current = false; }, 0);
   };
+  const [legalDoc, setLegalDoc] = useState<LegalDoc | null>(() => (typeof window === "undefined" ? null : parseLegalHash(window.location.hash)));
+  useEffect(() => {
+    const onHash = () => setLegalDoc(parseLegalHash(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const [demoDialogOpen, setDemoDialogOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => setDemoDialogOpen(true);
+    window.addEventListener(OPEN_DEMO_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DEMO_EVENT, onOpen);
+  }, []);
+  const closeLegal = () => {
+    const state = window.history.state as { [APP_HISTORY_KEY]?: boolean } | null;
+    setLegalDoc(null);
+    if (state === null && window.history.length > 1) { window.history.back(); return; }
+    window.history.replaceState({ [APP_HISTORY_KEY]: true, route: routeRef.current }, "", serializeMarhLabRoute(routeRef.current));
+  };
   const navigateRoute = (patch: Partial<MarhLabRoute>, payload?: any) => {
     const next = { ...routeRef.current, ...patch };
     if (routeKey(next) === routeKey(routeRef.current)) return;
@@ -1745,9 +1771,13 @@ export default function App() {
   };
   useEffect(() => {
     const initial = parseMarhLabRoute(window.location);
-    window.history.replaceState({ [APP_HISTORY_KEY]: true, route: initial }, "", serializeMarhLabRoute(initial));
+    const initialLegal = parseLegalHash(window.location.hash);
+    window.history.replaceState({ [APP_HISTORY_KEY]: true, route: initial }, "", initialLegal ? window.location.hash : serializeMarhLabRoute(initial));
     applyRoute(initial);
     const onPopState = (event: PopStateEvent) => {
+      const legal = parseLegalHash(window.location.hash);
+      setLegalDoc(legal);
+      if (legal) return;
       const state = event.state as { [APP_HISTORY_KEY]?: boolean; route?: MarhLabRoute; payload?: any } | null;
       const route = state?.[APP_HISTORY_KEY] && state.route ? state.route : parseMarhLabRoute(window.location);
       applyRoute(route, state?.payload);
@@ -1772,7 +1802,15 @@ export default function App() {
       }
     } catch { /* storage kapalı olabilir */ }
   }, []);
+  const [analyticsConsent, setAnalyticsConsent] = useState(() => analyticsAllowed());
   useEffect(() => {
+    const onConsent = () => setAnalyticsConsent(analyticsAllowed());
+    window.addEventListener(CONSENT_EVENT, onConsent);
+    return () => window.removeEventListener(CONSENT_EVENT, onConsent);
+  }, []);
+  useEffect(() => {
+    // KVKK: anonim ziyaret sayımı yalnızca çerez/depolama bildiriminde "Kabul et" seçildikten sonra çalışır.
+    if (!analyticsConsent) return;
     if (viewMode !== "landing" || typeof window === "undefined" || ["localhost", "127.0.0.1"].includes(window.location.hostname)) return;
     try {
       const sentKey = "marhlab.site-visit.sent.v1";
@@ -1789,7 +1827,7 @@ export default function App() {
     } catch {
       // Private mode/sessionStorage kapalıysa analytics ziyaretçi takibini atlar.
     }
-  }, [viewMode]);
+  }, [viewMode, analyticsConsent]);
 
   const [showcaseIndex, setShowcaseIndex] = useState(0);
   const [showcasePlaying, setShowcasePlaying] = useState(true);
@@ -2409,6 +2447,36 @@ export default function App() {
     navigateRoute({ viewMode: "landing", adminDrawer: false, overlay: "login" });
   };
 
+  // Firma oturumu: giriş geçmişi (oturum sürdürme), sözleşme onayı ve duyurular edge function üzerinden.
+  const loginEventSentRef = useRef(false);
+  const [memberGate, setMemberGate] = useState<{ status: "idle" | "loading" | "ok" | "needs_terms"; previous?: string | null; busy?: boolean; error?: string }>({ status: "idle" });
+  const [memberNotices, setMemberNotices] = useState<MemberAnnouncement[]>([]);
+  useEffect(() => {
+    if (viewMode !== "member" || adminSupportFirm || !supabase || AUTH_MODE !== "strict" || readAppSession()?.via !== "auth") return;
+    let cancelled = false;
+    if (!loginEventSentRef.current) { loginEventSentRef.current = true; void Promise.resolve(recordMemberEvent("session_resume")).catch(() => undefined); }
+    setMemberGate((prev) => (prev.status === "idle" ? { status: "loading" } : prev));
+    void memberBootstrap().then((data) => {
+      if (cancelled) return;
+      setMemberNotices(data.announcements || []);
+      setMemberGate(data.consent?.version === TERMS_VERSION ? { status: "ok" } : { status: "needs_terms", previous: data.consent?.version || null });
+    }).catch(() => {
+      // Çevrimdışı / geçici hata: çalışmayı engelleme, bir sonraki açılışta tekrar sorulur.
+      if (!cancelled) setMemberGate({ status: "ok" });
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, adminSupportFirm, activeTenantUsername]);
+  const acceptCurrentTerms = async () => {
+    setMemberGate((prev) => ({ ...prev, busy: true, error: undefined }));
+    try { await acceptTerms(TERMS_VERSION); setMemberGate({ status: "ok" }); }
+    catch (error) { setMemberGate((prev) => ({ ...prev, busy: false, error: "Onay kaydedilemedi: " + (error instanceof Error ? error.message : String(error)) })); }
+  };
+  const dismissNotice = (id: string) => {
+    setMemberNotices((prev) => prev.filter((item) => item.id !== id));
+    void Promise.resolve(dismissAnnouncement(id)).catch(() => undefined);
+  };
+
   // Route gate: member pages need a signed-in firm, admin pages an admin session.
   useEffect(() => {
     if (!routeAllowed(viewMode, { tenantSession: readAppSession(), adminSession: hasAdminAuditSession(), supportSession: Boolean(adminSupportFirm) })) {
@@ -2537,6 +2605,7 @@ export default function App() {
       navigateRoute({ viewMode: "member", memberTab: "home", adminDrawer: false, overlay: null });
       // Changes that were refused while this device had no Supabase session: send them now.
       if (via === "auth") void retryFailedCloudJobs().catch(() => undefined);
+      if (via === "auth") { loginEventSentRef.current = true; void Promise.resolve(recordMemberEvent("login_success")).catch(() => undefined); }
       void recordAdminAudit({ actor: normalized, action: "login", module: "authentication", tenant_id: firm.id || null, record_id: firm.id, details: `${firm.companyName} firma oturumu açıldı.` });
       const onboarding = normalizeSettings({ ...DEFAULT_FIRM_SETTINGS, username: normalized, companyName: firm.companyName, ownerName: firm.ownerName || "", phone: firm.phone || "", address: firm.address || "", ...storedSettings });
       setOnboardingForm({ companyName: onboarding.companyName || "", logoUrl: onboarding.logoUrl || "", ownerName: onboarding.ownerName || "", phone: onboarding.phone || "", email: onboarding.email || "", cityDistrict: onboarding.cityDistrict || firm.city || "", address: onboarding.address || "" });
@@ -2544,6 +2613,7 @@ export default function App() {
       return;
     }
     setLoginError("Kullanıcı adı veya şifre hatalı.");
+    if (supabase && u) void Promise.resolve(reportLoginFailed(u)).catch(() => undefined);
   };
 
   const resetForNewQuote = (prefillCustomer = null) => {
@@ -3061,7 +3131,11 @@ export default function App() {
         </div>
       )}
 
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); clearAppSession(); void signOutTenant(); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {viewMode === "member" && !adminSupportFirm && memberGate.status === "needs_terms" && <TermsGate busy={Boolean(memberGate.busy)} error={memberGate.error} previousVersion={memberGate.previous} onAccept={() => { void acceptCurrentTerms(); }} onLogout={() => navigateRoute({ overlay: "logout" })} />}
+      {demoDialogOpen && <DemoRequestDialog onClose={() => setDemoDialogOpen(false)} />}
+      {legalDoc && <LegalPage doc={legalDoc} onClose={closeLegal} />}
+      {viewMode !== "admin" && <CookieBanner />}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); const wasSupport = Boolean(adminSupportFirm); clearAppSession(); void (wasSupport ? Promise.resolve() : Promise.resolve(recordMemberEvent("logout")).catch(() => undefined)).finally(() => { void signOutTenant(); }); loginEventSentRef.current = false; setMemberGate({ status: "idle" }); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
       {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
@@ -3336,6 +3410,7 @@ export default function App() {
 
             {memberTab === "home" && (
               <section className="max-w-[1440px] mx-auto px-3 sm:px-6 py-7 space-y-5">
+                {!adminSupportFirm && memberNotices.length > 0 && <MemberAnnouncements items={memberNotices} onDismiss={dismissNotice} />}
                 <div className="bg-slate-900/90 border border-sky-500/25 rounded-2xl p-5 sm:p-7 shadow-xl">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
@@ -4921,20 +4996,14 @@ export default function App() {
 
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
               <button type="button" onClick={closeOverlay} className="text-slate-400 hover:text-white hover:underline">Tanıtım sayfası</button>
-              <a
-                href={salesWhatsAppUrl(`Merhaba ${PRODUCT_BRAND.name} cam balkon yazılımı için demo talep etmek istiyorum.`)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-amber-400 hover:underline font-bold"
-              >
-                Demo İste →
-              </a>
+              <button type="button" onClick={() => { closeOverlay(); openDemoDialog(); }} className="text-amber-400 hover:underline font-bold">Demo İste →</button>
             </div>
           </div>
         </div>
       )}
 
-      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{Math.round(Number(it.widthCm) * 10 / Math.max(1,it.panels)) - 20} × {Number(it.heightCm) * 10 - 40} mm × {it.panels} adet</td><td className="p-2 text-amber-300">Üst/alt: {Number(it.widthCm)*10} mm • Dikme: {Number(it.heightCm)*10} mm</td></tr>)}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu (3 mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=[{name:"Kasa üst / alt",lengths:[w,w]},{name:"Kasa yan dikme",lengths:[h,h]},{name:"Kanat dikey kayıt",lengths:Array(n*2).fill(Math.max(0,h-80))},{name:"Baza",lengths:[w]}];return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCuts(pl.lengths);return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; profil sistemine göre kanal/bağlantı payları ve gerçek testere kerfi atölyede kontrol edilmelidir.</p></div><button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
+      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div>
+            <LegalLinks compact className="mx-login-legal" /><div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{Math.round(Number(it.widthCm) * 10 / Math.max(1,it.panels)) - 20} × {Number(it.heightCm) * 10 - 40} mm × {it.panels} adet</td><td className="p-2 text-amber-300">Üst/alt: {Number(it.widthCm)*10} mm • Dikme: {Number(it.heightCm)*10} mm</td></tr>)}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu (3 mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=[{name:"Kasa üst / alt",lengths:[w,w]},{name:"Kasa yan dikme",lengths:[h,h]},{name:"Kanat dikey kayıt",lengths:Array(n*2).fill(Math.max(0,h-80))},{name:"Baza",lengths:[w]}];return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCuts(pl.lengths);return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; profil sistemine göre kanal/bağlantı payları ve gerçek testere kerfi atölyede kontrol edilmelidir.</p></div><button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
