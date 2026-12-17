@@ -245,6 +245,20 @@ export async function handleAdmin(op: string, body: Record<string, unknown>, ctx
     await auditAdmin(ctx, "Firma markası güncellendi.", "branding", tenantId, { brand_color: patch.brand_color, accent_preset: patch.accent_preset });
     return ctx.json({ ok: true });
   }
+  if (op === "features_list") {
+    const result = await s.from("tenant_features").select("tenant_id,finance_enabled,updated_at");
+    if (result.error && ["PGRST205", "42P01"].includes(String(result.error.code || ""))) return ctx.json({ ok: true, features: [] });
+    if (result.error) return ctx.json({ ok: false, error: "features_list_failed" }, 500);
+    return ctx.json({ ok: true, features: result.data || [] });
+  }
+  if (op === "tenant_features_set") {
+    const tenantId = typeof body.tenant_id === "string" && /^[0-9a-f-]{36}$/i.test(body.tenant_id) ? body.tenant_id : "";
+    if (!tenantId || typeof body.finance_enabled !== "boolean") return ctx.json({ ok: false, error: "invalid_features" }, 400);
+    const row = { tenant_id: tenantId, finance_enabled: body.finance_enabled, updated_at: new Date().toISOString() };
+    await must(ctx, "features_set", s.from("tenant_features").upsert(row, { onConflict: "tenant_id" }));
+    await auditAdmin(ctx, body.finance_enabled ? "Muhasebe modülü açıldı." : "Muhasebe modülü kapatıldı (veriler korunur).", "features", tenantId, { finance_enabled: body.finance_enabled });
+    return ctx.json({ ok: true, features: row });
+  }
   if (op === "branding_list") {
     const rows = await must<any[]>(ctx, "branding_list", s.from("tenant_settings").select("tenant_id,brand_color,accent_preset,logo_url"));
     return ctx.json({ ok: true, branding: (rows || []).map((row: any) => ({ tenant_id: row.tenant_id, brand_color: row.brand_color || "", accent_preset: row.accent_preset || "", logo_url: /^https:\/\//i.test(row.logo_url || "") ? row.logo_url : "", has_logo: Boolean(row.logo_url) })) });
