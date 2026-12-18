@@ -9,7 +9,7 @@ import { detectSuspicious, loginEventLabel, type LoginEvent, type SecurityAlert 
 import { buildXlsx, downloadBytes, toCsv, XLSX_MIME } from "../lib/xlsx";
 import { DEMO_STATUS_LABELS } from "../lib/demo-request";
 import { expiryStatus } from "../lib/admin-firms";
-import { ACCENT_PRESETS, normalizeHexColor } from "../lib/brand";
+import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, normalizeHexColor } from "../lib/brand";
 import { DEFAULT_PACKAGES, FEATURE_KEYS, FEATURE_LABELS, effectiveFinance, planIdFromName, priceText, type PlanFeatures, type PlanPackage } from "../lib/plans";
 import type { TenantFeatures } from "../lib/admin-api";
 import { LEGAL_DEFAULTS, LEGAL_PLACEHOLDERS, LOGIN_LOG_RETENTION_DAYS, TERMS_VERSION, type LegalInfo } from "../config/legal";
@@ -553,7 +553,7 @@ function BrandingBlock({ firm, branding, showToast, onSaved }: { firm: ExtrasFir
   const [busy, setBusy] = useState(false);
   useEffect(() => { setColor(branding?.brand_color || ""); setPreset(branding?.accent_preset || ""); setLogo(branding?.logo_url || ""); }, [branding?.brand_color, branding?.accent_preset, branding?.logo_url]);
   const logoInvalid = Boolean(logo) && !/^https:\/\//i.test(logo);
-  const preview = normalizeHexColor(color) || ACCENT_PRESETS[preset]?.color || ACCENT_PRESETS["purple-orange"].color;
+  const preview = normalizeHexColor(color) || ACCENT_PRESETS[preset]?.color || ACCENT_PRESETS[DEFAULT_ACCENT_ID].color;
   return (
     <section className="ax-firm-block">
       <header><h3><Palette size={15} />Firma markası</h3><span className="ax-brand-preview" style={{ background: preview }} aria-label={"Önizleme rengi " + preview} /></header>

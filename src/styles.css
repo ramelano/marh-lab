@@ -1583,7 +1583,7 @@ body {
 /* Member light theme and accent palettes now live in liquid-glass.css (palette remap on .lg-root). */
 
 /* Logged-in member mobile shell only; desktop and landing remain unchanged. */
-.lg-root { --member-accent: var(--brand, #f59e0b); }
+.lg-root { --member-accent: var(--brand, #0a84ff); }
 
 .member-mobile-shell {
   width: 100%;

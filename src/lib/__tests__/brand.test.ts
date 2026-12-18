@@ -28,8 +28,8 @@ describe("brand helpers", () => {
   it("resolves the firm accent (custom > preset > default)", () => {
     expect(resolveFirmAccent({ brandColor: "#123456", memberAccentTheme: "blue" })).toBe("#123456");
     expect(resolveFirmAccent({ brandColor: "nope", memberAccentTheme: "emerald" })).toBe(ACCENT_PRESETS.emerald.color);
-    expect(resolveFirmAccent({})).toBe(ACCENT_PRESETS["purple-orange"].color);
-    expect(resolveFirmAccent(null)).toBe(ACCENT_PRESETS["purple-orange"].color);
+    expect(resolveFirmAccent({})).toBe(ACCENT_PRESETS.blue.color);
+    expect(resolveFirmAccent(null)).toBe(ACCENT_PRESETS.blue.color);
   });
 
   it("builds css vars with a safe fallback", () => {

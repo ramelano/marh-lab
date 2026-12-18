@@ -1,0 +1,91 @@
+/* Member workspace chrome uses the same glass language as the admin panel.
+   Accent fills stay on --brand, so a custom firm color still replaces the default blue.
+   A4 sheets and print are not restyled here. */
+
+[data-lg-view="member"] .member-mobile-shell {
+  --member-accent: var(--brand, #0a84ff);
+}
+
+/* Top bar matches the admin topbar capsule (30px), not a full pill. */
+[data-lg-view="member"] .member-header-card.lg-nav {
+  border-radius: 30px !important;
+  box-shadow: var(--lg-bevel), var(--lg-shadow-lg) !important;
+}
+
+/* Section labels follow the admin eyebrow: tracked, brand-tinted, one accent. */
+[data-lg-view="member"] .member-mobile-shell .uppercase[class*="tracking-"] {
+  letter-spacing: .14em;
+  font-weight: 800;
+  color: color-mix(in oklab, var(--brand-text-dark, var(--brand)) 82%, white);
+}
+[data-lg-view="member"].lg-light .member-mobile-shell .uppercase[class*="tracking-"] {
+  color: var(--brand-text-light, var(--brand));
+}
+
+/* Active nav is one glass pill, same recipe as the admin sidebar. */
+[data-lg-view="member"] .member-desktop-nav button.is-active,
+[data-lg-view="member"] .member-mobile-dock-item.is-active {
+  background: linear-gradient(180deg, rgb(255 255 255 / .22), rgb(255 255 255 / .05)), rgb(var(--brand-rgb) / .22) !important;
+  color: var(--lg-text) !important;
+  border-color: transparent !important;
+  box-shadow: var(--lg-bevel) !important;
+  border-radius: 999px !important;
+}
+[data-lg-view="member"] .member-desktop-nav button.is-active > span.rounded-full {
+  background: rgb(255 255 255 / .22) !important;
+  color: inherit !important;
+}
+
+/* Module cards and glance stats share the admin card radius and hover glow. */
+[data-lg-view="member"] .member-mobile-shell button.group.rounded-2xl,
+[data-lg-view="member"] .lg-glance,
+[data-lg-view="member"] .lg-stat {
+  border-radius: var(--lg-radius-card, 32px) !important;
+}
+[data-lg-view="member"] .member-mobile-shell button.group.rounded-2xl:hover,
+[data-lg-view="member"] .lg-stat:hover {
+  box-shadow: var(--lg-bevel), 0 18px 48px rgb(0 0 0 / .24), 0 0 22px rgb(var(--brand-rgb) / .16) !important;
+}
+
+/* Mobile drawer uses the admin sidebar's floating glass radius. */
+@media (max-width: 768px) {
+  [data-lg-view="member"] .member-header-card.lg-nav {
+    border-radius: 26px !important;
+  }
+  [data-lg-view="member"] .member-mobile-dock-panel {
+    border-radius: 0 26px 26px 0 !important;
+    border: none !important;
+    box-shadow: var(--lg-bevel), 18px 0 55px rgb(0 0 0 / .48) !important;
+  }
+}
+
+/* Light mode stays crisp on the same glass, matching the admin light shell. */
+[data-lg-view="member"].lg-light .member-mobile-shell {
+  color: var(--lg-text);
+}
+[data-lg-view="member"].lg-light .member-mobile-dock-item,
+[data-lg-view="member"].lg-light .member-mobile-dock-back {
+  color: var(--lg-text);
+}
+[data-lg-view="member"].lg-light .member-mobile-dock-item.is-active {
+  color: var(--lg-text) !important;
+}
+
+/* Şeffaflığı Azalt: solid brand fill, no extra blur. */
+html[data-lg-transparency="reduced"] [data-lg-view="member"] .member-desktop-nav button.is-active,
+html[data-lg-transparency="reduced"] [data-lg-view="member"] .member-mobile-dock-item.is-active {
+  background: rgb(var(--lg-glass-tint)) !important;
+  color: var(--lg-glass-on) !important;
+  box-shadow: none !important;
+}
+html[data-lg-transparency="reduced"] [data-lg-view="member"] .member-mobile-shell button.group.rounded-2xl:hover,
+html[data-lg-transparency="reduced"] [data-lg-view="member"] .lg-stat:hover {
+  box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lg-view="member"] .member-mobile-shell button.group.rounded-2xl:hover,
+  [data-lg-view="member"] .lg-stat:hover {
+    transform: none !important;
+  }
+}
