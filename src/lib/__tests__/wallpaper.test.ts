@@ -26,14 +26,14 @@ afterEach(() => setWallpaperOpenerForTests(null));
 describe("wallpaper settings", () => {
   it("clamps the contrast scrim and maps the light veil", () => {
     expect(clampScrim(undefined)).toBe(DEFAULT_WALLPAPER_SCRIM);
-    expect(clampScrim("nope")).toBe(28);
+    expect(clampScrim("nope")).toBe(12);
     expect(clampScrim(-4)).toBe(0);
     expect(clampScrim(12.6)).toBe(13);
     expect(clampScrim("40")).toBe(40);
     expect(clampScrim(90)).toBe(WALLPAPER_SCRIM_MAX);
-    expect(lightVeilForScrim(28)).toBe(20);
+    expect(lightVeilForScrim(12)).toBe(10);
     expect(lightVeilForScrim(0)).toBe(0);
-    expect(lightVeilForScrim(65)).toBe(46);
+    expect(lightVeilForScrim(65)).toBe(54);
   });
 
   it("fits phone photos inside 1920px without upscaling", () => {
@@ -48,7 +48,7 @@ describe("wallpaper settings", () => {
     const image = new Blob(["sample"], { type: "image/webp" });
     const saved = await saveWallpaperImage(memberWallpaperKey("Ornek"), image, "image/webp");
     expect(saved.persistent).toBe(true);
-    expect(saved.snapshot.scrim).toBe(28);
+    expect(saved.snapshot.scrim).toBe(12);
     await saveWallpaperScrim(memberWallpaperKey("ornek"), 90);
     await saveWallpaperScrim(adminWallpaperKey(), 10);
     const member = await readWallpaper("member:ornek");
@@ -58,7 +58,7 @@ describe("wallpaper settings", () => {
     expect((await readWallpaper(adminWallpaperKey())).scrim).toBe(10);
     expect((await readWallpaper(adminWallpaperKey())).image).toBeNull();
     expect(await resetWallpaper("member:ornek")).toEqual(emptyWallpaper());
-    expect(await readWallpaper("member:ornek")).toEqual({ image: null, mime: "", scrim: 28 });
+    expect(await readWallpaper("member:ornek")).toEqual({ image: null, mime: "", scrim: 12 });
     expect((await readWallpaper(adminWallpaperKey())).scrim).toBe(10);
   });
 

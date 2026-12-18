@@ -15,7 +15,7 @@ export function rimBezel(w: number, h: number) {
 
 /** Pixel shift at the rim. Yoğun pushes the lens; az keeps a lighter bend. Capped so the warp stays a volume, not a hard outline. */
 export function refractionScale(minSide: number, density = "orta") {
-  const base = Math.max(10, Math.min(28, minSide * 0.14));
+  const base = Math.max(12, Math.min(32, minSide * 0.16));
   const factor = density === "yogun" ? 1.35 : density === "az" ? 0.45 : 1;
   return Math.round(base * factor);
 }
@@ -27,7 +27,7 @@ export function channelScales(scale: number) {
 }
 
 /** The displacement map eases off before 0/255 so the rim does not slam into a bright edge. */
-const EDGE_GAIN = 0.68;
+const EDGE_GAIN = 0.78;
 
 export function supportsBackdropSvgFilter(ua = typeof navigator === "undefined" ? "" : navigator.userAgent) {
   if (/iPhone|iPad|iPod/i.test(ua)) return false; // every iOS browser is WebKit

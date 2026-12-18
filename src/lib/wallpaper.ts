@@ -4,7 +4,7 @@
 export const WALLPAPER_MAX_EDGE = 1920;
 export const WALLPAPER_QUALITY = 0.82;
 export const WALLPAPER_MIME_CANDIDATES = ["image/webp", "image/jpeg"] as const;
-export const DEFAULT_WALLPAPER_SCRIM = 28;
+export const DEFAULT_WALLPAPER_SCRIM = 12;
 export const WALLPAPER_SCRIM_MAX = 65;
 const DB_NAME = "marhlab.wallpaper.v1";
 const STORE = "wallpapers";
@@ -22,9 +22,9 @@ export function clampScrim(value: unknown): number {
   return Math.min(WALLPAPER_SCRIM_MAX, Math.max(0, Math.round(n)));
 }
 
-/** Light mode uses a softer white veil. A 28% dark scrim maps to a 20% light veil. */
+/** Light mode uses a softer white veil. A 12% dark scrim maps to a 10% light veil. */
 export function lightVeilForScrim(scrim: number): number {
-  return Math.round(clampScrim(scrim) * (20 / 28));
+  return Math.round(clampScrim(scrim) * (10 / 12));
 }
 
 /** Scale so the longer edge is at most maxEdge, never upscaling. */
