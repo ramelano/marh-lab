@@ -6,7 +6,9 @@ import "./shadcn-theme.css";
 import "./liquid-glass.css";
 import "./round2-fixes.css";
 import "./glass-prefs.css";
+import "./liquid-glass-surface.css";
 import { startLiquidRefraction } from "./lib/liquid-refraction";
+import { startLiquidLens, startLiquidTilt } from "./lib/liquid-motion";
 
 type ErrorBoundaryState = {
   error: Error | null;
@@ -86,6 +88,8 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBounda
 
 // Edge lensing for liquid glass chrome (Chromium only; other browsers keep the CSS rim).
 startLiquidRefraction();
+startLiquidLens();
+startLiquidTilt();
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
