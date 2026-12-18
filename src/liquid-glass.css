@@ -40,14 +40,14 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bg: #0a0f24;
   --lg-text: #f5f7fc;
   --lg-text-muted: #b7c0d3;
-  --lg-tint-a: rgb(255 255 255 / .04);
-  --lg-tint-b: rgb(255 255 255 / .008);
-  --lg-veil: rgb(8 12 28 / .66);
+  --lg-tint-a: rgb(255 255 255 / .05);
+  --lg-tint-b: rgb(255 255 255 / .01);
+  --lg-veil: rgb(8 12 28 / .08);
   --lg-chrome-a: rgb(255 255 255 / .08);
   --lg-chrome-b: rgb(255 255 255 / 0);
-  --lg-chrome-veil: rgb(8 12 28 / .06);
-  --lg-sheet-veil: rgb(8 12 28 / .28);
-  --lg-well: rgb(6 10 28 / .78);
+  --lg-chrome-veil: rgb(8 12 28 / .05);
+  --lg-sheet-veil: rgb(8 12 28 / .1);
+  --lg-well: rgb(6 10 28 / .18);
   --lg-fill-ctl: rgb(255 255 255 / .10);
   --lg-fill-ctl-hover: rgb(255 255 255 / .18);
   --lg-border: rgb(255 255 255 / .18);
@@ -58,19 +58,19 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bevel: inset 0 0 0 1px rgb(255 255 255 / .92), inset 0 1px 0 rgb(186 230 255 / .95), inset 0 -1px 0 rgb(255 176 214 / .78), inset 1px 0 0 rgb(255 255 255 / .3), inset -1px 0 0 rgb(0 0 0 / .22);
   --lg-shadow: 0 18px 40px -18px rgb(2 4 20 / .55), 0 2px 8px -4px rgb(2 4 20 / .35);
   --lg-shadow-lg: 0 24px 50px -20px rgb(2 4 20 / .6), 0 6px 16px -8px rgb(2 4 20 / .35);
-  --lg-blur: blur(5px) saturate(165%) brightness(1.05);
+  --lg-blur: blur(3px) saturate(165%) brightness(1.06);
   --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.08);
   --lg-field: .88;
-  --lg-text-shadow: 0 1px 2px rgb(0 0 10 / .28);
+  --lg-text-shadow: 0 1px 1px rgb(0 0 12 / .9), 0 0 1px rgb(0 0 12 / .65);
   --lg-scrim: rgb(4 6 20 / .38);
 
   /* Color field */
-  --lg-blob-1: rgb(56 120 246 / .58);
-  --lg-blob-2: rgb(20 184 166 / .42);
-  --lg-blob-3: rgb(147 51 234 / .48);
-  --lg-blob-4: rgb(249 115 22 / .34);
-  --lg-blob-5: rgb(236 72 153 / .30);
-  --lg-blob-brand: rgb(var(--brand-rgb) / .42);
+  --lg-blob-1: rgb(37 78 190 / .72);
+  --lg-blob-2: rgb(16 140 150 / .5);
+  --lg-blob-3: rgb(98 42 168 / .48);
+  --lg-blob-4: rgb(176 112 36 / .4);
+  --lg-blob-5: rgb(150 36 98 / .36);
+  --lg-blob-brand: rgb(var(--brand-rgb) / .46);
 
   /* Tailwind palette remap */
   --color-slate-950: rgb(6 10 28 / .30);
@@ -114,14 +114,14 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bg: #e8eef8;
   --lg-text: #0b1220;
   --lg-text-muted: #3c4859;
-  --lg-tint-a: rgb(255 255 255 / .14);
+  --lg-tint-a: rgb(255 255 255 / .16);
   --lg-tint-b: rgb(255 255 255 / .04);
-  --lg-veil: rgb(255 255 255 / .8);
-  --lg-chrome-a: rgb(255 255 255 / .2);
-  --lg-chrome-b: rgb(255 255 255 / .04);
+  --lg-veil: rgb(255 255 255 / .14);
+  --lg-chrome-a: rgb(255 255 255 / .22);
+  --lg-chrome-b: rgb(255 255 255 / .05);
   --lg-chrome-veil: rgb(255 255 255 / .1);
-  --lg-sheet-veil: rgb(255 255 255 / .5);
-  --lg-well: rgb(255 255 255 / .9);
+  --lg-sheet-veil: rgb(255 255 255 / .16);
+  --lg-well: rgb(255 255 255 / .28);
   --lg-fill-ctl: rgb(255 255 255 / .55);
   --lg-fill-ctl-hover: rgb(255 255 255 / .78);
   --lg-border: rgb(255 255 255 / .75);
@@ -131,18 +131,18 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bevel: inset 0 0 0 1px #fff, inset 0 1px 0 rgb(186 230 255 / .95), inset 0 -1px 0 rgb(255 186 220 / .7), inset -1px 0 0 rgb(15 23 42 / .08);
   --lg-shadow: 0 18px 40px -22px rgb(30 41 82 / .28), 0 2px 8px -4px rgb(30 41 82 / .12);
   --lg-shadow-lg: 0 24px 48px -22px rgb(30 41 82 / .32), 0 6px 16px -8px rgb(30 41 82 / .14);
-  --lg-blur: blur(5px) saturate(165%) brightness(1.05);
-  --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.06);
+  --lg-blur: blur(3px) saturate(165%) brightness(1.04);
+  --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.05);
   --lg-field: .8;
-  --lg-text-shadow: 0 1px 1px rgb(255 255 255 / .45);
+  --lg-text-shadow: 0 1px 0 rgb(255 255 255 / .9), 0 0 1px rgb(255 255 255 / .65);
   --lg-scrim: rgb(30 41 82 / .18);
 
-  --lg-blob-1: rgb(59 130 246 / .42);
-  --lg-blob-2: rgb(45 212 191 / .36);
-  --lg-blob-3: rgb(168 85 247 / .34);
-  --lg-blob-4: rgb(251 146 60 / .32);
-  --lg-blob-5: rgb(244 114 182 / .28);
-  --lg-blob-brand: rgb(var(--brand-rgb) / .32);
+  --lg-blob-1: rgb(96 168 255 / .55);
+  --lg-blob-2: rgb(94 214 196 / .48);
+  --lg-blob-3: rgb(176 146 255 / .5);
+  --lg-blob-4: rgb(255 176 148 / .42);
+  --lg-blob-5: rgb(255 156 186 / .4);
+  --lg-blob-brand: rgb(var(--brand-rgb) / .28);
 
   --color-slate-950: rgb(255 255 255 / .46);
   --color-slate-900: rgb(255 255 255 / .45);
@@ -186,20 +186,26 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
 .lg-root::before {
   inset: 0;
   background:
-    radial-gradient(90% 70% at 50% 115%, rgb(var(--brand-rgb) / .16), transparent 62%),
-    radial-gradient(50% 40% at 0% 0%, rgb(88 28 135 / .18), transparent 70%),
-    linear-gradient(165deg, color-mix(in oklab, var(--lg-bg) 78%, #1e1b4b) 0%, var(--lg-bg) 48%, color-mix(in oklab, var(--lg-bg) 86%, #042f2e) 100%);
+    linear-gradient(118deg, transparent 0 18%, rgb(48 92 210 / .28) 32%, transparent 46%),
+    linear-gradient(242deg, transparent 8%, rgb(18 150 160 / .22) 28%, transparent 48%),
+    linear-gradient(168deg, #07091a 0%, #0c1434 42%, #07161c 100%);
+}
+.lg-root.lg-light::before {
+  background:
+    linear-gradient(122deg, transparent 0 16%, rgb(120 170 255 / .45) 34%, transparent 52%),
+    linear-gradient(250deg, transparent 6%, rgb(255 170 190 / .38) 30%, transparent 50%),
+    linear-gradient(168deg, #f7f4fb 0%, #eef5ff 46%, #f3fbf8 100%);
 }
 .lg-root::after {
   inset: -18vmax;
-  opacity: var(--lg-field, .88);
+  opacity: var(--lg-field, .92);
   background:
-    radial-gradient(44vmax 38vmax at 10% 8%, var(--lg-blob-1), transparent 68%),
-    radial-gradient(38vmax 34vmax at 94% 14%, var(--lg-blob-3), transparent 70%),
-    radial-gradient(42vmax 36vmax at 82% 82%, var(--lg-blob-2), transparent 68%),
-    radial-gradient(36vmax 32vmax at 6% 84%, var(--lg-blob-5), transparent 70%),
-    radial-gradient(30vmax 28vmax at 48% 108%, var(--lg-blob-4), transparent 70%),
-    radial-gradient(48vmax 42vmax at 52% 40%, var(--lg-blob-brand), transparent 72%);
+    radial-gradient(46vmax 28vmax at 8% 12%, var(--lg-blob-1), transparent 70%),
+    radial-gradient(40vmax 24vmax at 92% 8%, var(--lg-blob-3), transparent 72%),
+    radial-gradient(48vmax 26vmax at 84% 78%, var(--lg-blob-2), transparent 70%),
+    radial-gradient(36vmax 22vmax at 6% 86%, var(--lg-blob-5), transparent 72%),
+    radial-gradient(34vmax 20vmax at 48% 104%, var(--lg-blob-4), transparent 70%),
+    radial-gradient(54vmax 32vmax at 50% 42%, var(--lg-blob-brand), transparent 74%);
   transform: translate3d(0, 0, 0);
 }
 /* Slow drift only where it is cheap (desktop pointer) and motion is welcome. */
@@ -676,13 +682,13 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
 .lg-root .lg-glance-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 @media (min-width: 900px) { .lg-root .lg-glance-stats { grid-template-columns: repeat(4, 1fr); gap: 14px; } }
 .lg-root .lg-stat { text-align: left; display: flex; flex-direction: column; gap: 2px; min-height: 92px; padding: 14px 16px; border-radius: 22px;
-  background: linear-gradient(180deg, rgb(255 255 255 / .18) 0%, rgb(255 255 255 / 0) 34%), linear-gradient(160deg, var(--lg-tint-a), var(--lg-tint-b)); border: 1px solid var(--lg-border);
-  box-shadow: var(--lg-bevel); color: var(--lg-text); }
+  background: linear-gradient(180deg, rgb(255 255 255 / .2) 0%, transparent 18%), var(--lg-chrome-veil); border: 1px solid transparent;
+  box-shadow: var(--lg-bevel); color: var(--lg-text); -webkit-backdrop-filter: var(--lg-blur-chrome); backdrop-filter: var(--lg-blur-chrome); }
 .lg-root .lg-stat span { font-size: 12px; font-weight: 700; color: var(--lg-text-muted); }
 .lg-root .lg-stat b { font-size: clamp(20px, 5.6vw, 26px); font-weight: 900; letter-spacing: -.02em; line-height: 1.15; }
 .lg-root .lg-stat em { font-style: normal; font-size: 12px; color: var(--lg-text-muted); }
 .lg-root button.lg-stat:hover { background-color: rgb(255 255 255 / .06); }
-.lg-light .lg-stat { background: linear-gradient(180deg, rgb(255 255 255 / .78) 0%, rgb(255 255 255 / .34) 100%); }
+.lg-light .lg-stat { background: linear-gradient(180deg, rgb(255 255 255 / .28) 0%, transparent 20%), var(--lg-chrome-veil); }
 .lg-root .lg-activity h3 { font-size: 13px; font-weight: 800; color: var(--lg-text-muted); margin-bottom: 6px; }
 .lg-root .lg-activity ul { display: grid; gap: 2px; }
 .lg-root .lg-activity-item { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 4px; border-bottom: 1px solid var(--lg-hairline); }
