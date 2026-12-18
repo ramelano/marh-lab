@@ -209,7 +209,7 @@ const DEFAULT_FIRM_SETTINGS = {
   dailyAllowance: 1500,
   showClassicSignatures: false,
   memberTheme: "dark",
-  memberAccentTheme: "purple-orange",
+  memberAccentTheme: "blue",
   // Custom firm accent (#rrggbb). Synced to tenant_settings.brand_color so every device shows it.
   brandColor: "",
   // Ön muhasebe: KDV ayrı takip edilsin mi (varsayılan kapalı; tutarlar KDV dahil).
@@ -1624,7 +1624,7 @@ function normalizeSettings(value: any, base = DEFAULT_FIRM_SETTINGS) {
   }
   normalized.memberTheme = source.memberTheme === "light" ? "light" : "dark";
   const accentThemes = ["purple-orange", "purple", "orange", "emerald", "blue"];
-  normalized.memberAccentTheme = accentThemes.includes(source.memberAccentTheme) ? source.memberAccentTheme : "purple-orange";
+  normalized.memberAccentTheme = accentThemes.includes(source.memberAccentTheme) ? source.memberAccentTheme : DEFAULT_ACCENT_ID;
   normalized.brandColor = normalizeHexColor(normalized.brandColor) || "";
   normalized.glassPricePerM2 = Number.isFinite(Number(source.glassPricePerM2)) ? Number(source.glassPricePerM2) : 850;
   if (typeof source.onboardingCompleted === "boolean") normalized.onboardingCompleted = source.onboardingCompleted;
@@ -3456,7 +3456,7 @@ export default function App() {
       {/* VIEW 2: ÜYE ÇALIŞMA ALANI (TEKLİF & 3D CAD STÜDYOSU)                 */}
       {/* ==================================================================== */}
       {viewMode === "member" && (
-        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || "purple-orange"}`}>
+        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">

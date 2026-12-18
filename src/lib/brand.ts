@@ -25,7 +25,8 @@ export const ACCENT_PRESETS: Record<string, { label: string; color: string }> = 
   emerald: { label: "Zümrüt Yeşili", color: "#10b981" },
   blue: { label: "Mavi", color: "#0a84ff" },
 };
-export const DEFAULT_ACCENT_ID = "purple-orange";
+/** Default member accent matches the admin / product brand (blue glass). */
+export const DEFAULT_ACCENT_ID = "blue";
 
 export function normalizeHexColor(value: unknown): string | null {
   const raw = String(value ?? "").trim().toLowerCase();
