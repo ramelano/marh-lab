@@ -1,7 +1,7 @@
 /* ==========================================================================
    MARH-LAB Liquid Glass (iOS 26 / macOS Tahoe style) — design system layer
    --------------------------------------------------------------------------
-   * Vivid color field under everything (large soft blobs; drifts on desktop).
+   * Editorial silk field under everything (wide light ribbons; a slow drift on desktop).
    * Clear glass: low white tint + backdrop blur + high saturation, so the
      color field is visible through every surface.
    * Lens rim: bright top-left specular edge, inner bevel glow, gradient rim
@@ -22,8 +22,8 @@
   --lg-pill: 999px;
 }
 
-html, body { background: #0a0f24; }
-body:has(.lg-root.lg-light) { background: #e8eef8; }
+html, body { background: #05070d; }
+body:has(.lg-root.lg-light) { background: #e8e4dc; }
 
 /* ---------- Theme tokens: dark ---------- */
 .lg-root {
@@ -37,7 +37,7 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-glass-tint: var(--brand-glass-dark);
   --lg-glass-on: var(--brand-glass-on-dark);
 
-  --lg-bg: #0a0f24;
+  --lg-bg: #070b14;
   --lg-text: #f5f7fc;
   --lg-text-muted: #b7c0d3;
   --lg-tint-a: rgb(255 255 255 / .05);
@@ -67,12 +67,12 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-scrim: rgb(4 6 20 / .38);
 
   /* Color field */
-  --lg-blob-1: rgb(37 78 190 / .72);
-  --lg-blob-2: rgb(16 140 150 / .5);
-  --lg-blob-3: rgb(98 42 168 / .48);
-  --lg-blob-4: rgb(176 112 36 / .4);
-  --lg-blob-5: rgb(150 36 98 / .36);
-  --lg-blob-brand: rgb(var(--brand-rgb) / .46);
+  --lg-blob-1: rgb(22 48 108 / .48);
+  --lg-blob-2: rgb(16 64 70 / .36);
+  --lg-blob-3: rgb(52 28 48 / .34);
+  --lg-blob-4: rgb(128 96 48 / .26);
+  --lg-blob-5: rgb(28 34 52 / .32);
+  --lg-blob-brand: rgb(30 44 72 / .22);
 
   /* Tailwind palette remap */
   --color-slate-950: rgb(6 10 28 / .30);
@@ -113,7 +113,7 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
 .lg-root.lg-light {
   --lg-glass-tint: var(--brand-glass-light);
   --lg-glass-on: var(--brand-glass-on-light);
-  --lg-bg: #e8eef8;
+  --lg-bg: #e7e3db;
   --lg-text: #0b1220;
   --lg-text-muted: #3c4859;
   --lg-tint-a: rgb(255 255 255 / .16);
@@ -141,12 +141,12 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-text-shadow: 0 1px 0 rgb(255 255 255 / .9), 0 0 1px rgb(255 255 255 / .65);
   --lg-scrim: rgb(30 41 82 / .18);
 
-  --lg-blob-1: rgb(96 168 255 / .55);
-  --lg-blob-2: rgb(94 214 196 / .48);
-  --lg-blob-3: rgb(176 146 255 / .5);
-  --lg-blob-4: rgb(255 176 148 / .42);
-  --lg-blob-5: rgb(255 156 186 / .4);
-  --lg-blob-brand: rgb(var(--brand-rgb) / .28);
+  --lg-blob-1: rgb(154 166 180 / .42);
+  --lg-blob-2: rgb(198 186 164 / .38);
+  --lg-blob-3: rgb(168 180 196 / .36);
+  --lg-blob-4: rgb(214 200 176 / .32);
+  --lg-blob-5: rgb(140 148 160 / .28);
+  --lg-blob-brand: rgb(176 170 160 / .2);
 
   --color-slate-950: rgb(255 255 255 / .46);
   --color-slate-900: rgb(255 255 255 / .45);
@@ -190,27 +190,36 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
 .lg-root::before {
   inset: 0;
   background:
-    linear-gradient(118deg, transparent 0 18%, rgb(48 92 210 / .28) 32%, transparent 46%),
-    linear-gradient(242deg, transparent 8%, rgb(18 150 160 / .22) 28%, transparent 48%),
-    linear-gradient(168deg, #07091a 0%, #0c1434 42%, #07161c 100%);
+    conic-gradient(from 214deg at 16% 18%, transparent 0 38%, rgb(28 58 120 / .42) 52%, transparent 68%),
+    conic-gradient(from 18deg at 86% 82%, transparent 0 32%, rgb(112 84 42 / .2) 50%, transparent 70%),
+    linear-gradient(162deg, #05070d 0%, #090d18 48%, #060910 100%);
 }
 .lg-root.lg-light::before {
   background:
-    linear-gradient(122deg, transparent 0 16%, rgb(120 170 255 / .45) 34%, transparent 52%),
-    linear-gradient(250deg, transparent 6%, rgb(255 170 190 / .38) 30%, transparent 50%),
-    linear-gradient(168deg, #f7f4fb 0%, #eef5ff 46%, #f3fbf8 100%);
+    conic-gradient(from 208deg at 14% 22%, transparent 0 40%, rgb(176 186 200 / .62) 54%, transparent 72%),
+    conic-gradient(from 24deg at 88% 80%, transparent 0 34%, rgb(214 196 168 / .55) 52%, transparent 72%),
+    linear-gradient(165deg, #f3f0ea 0%, #e7e3db 50%, #e4e8ee 100%);
 }
 .lg-root::after {
   inset: -18vmax;
   opacity: var(--lg-field, .92);
   background:
-    radial-gradient(46vmax 28vmax at 8% 12%, var(--lg-blob-1), transparent 70%),
-    radial-gradient(40vmax 24vmax at 92% 8%, var(--lg-blob-3), transparent 72%),
-    radial-gradient(48vmax 26vmax at 84% 78%, var(--lg-blob-2), transparent 70%),
-    radial-gradient(36vmax 22vmax at 6% 86%, var(--lg-blob-5), transparent 72%),
-    radial-gradient(34vmax 20vmax at 48% 104%, var(--lg-blob-4), transparent 70%),
-    radial-gradient(54vmax 32vmax at 50% 42%, var(--lg-blob-brand), transparent 74%);
+    radial-gradient(88vmax 16vmax at 10% 16%, var(--lg-blob-1), transparent 72%),
+    radial-gradient(72vmax 12vmax at 92% 20%, var(--lg-blob-4), transparent 74%),
+    radial-gradient(96vmax 14vmax at 74% 84%, var(--lg-blob-2), transparent 72%),
+    radial-gradient(64vmax 18vmax at 16% 90%, var(--lg-blob-3), transparent 74%),
+    linear-gradient(118deg, transparent 8%, rgb(186 154 96 / .12) 36%, transparent 58%),
+    linear-gradient(206deg, transparent 18%, rgb(14 62 70 / .18) 46%, transparent 72%);
   transform: translate3d(0, 0, 0);
+}
+.lg-root.lg-light::after {
+  background:
+    radial-gradient(88vmax 16vmax at 10% 16%, var(--lg-blob-1), transparent 72%),
+    radial-gradient(72vmax 12vmax at 92% 20%, var(--lg-blob-4), transparent 74%),
+    radial-gradient(96vmax 14vmax at 74% 84%, var(--lg-blob-2), transparent 72%),
+    radial-gradient(64vmax 18vmax at 16% 90%, var(--lg-blob-3), transparent 74%),
+    linear-gradient(118deg, transparent 8%, rgb(206 190 164 / .55) 36%, transparent 58%),
+    linear-gradient(206deg, transparent 18%, rgb(168 180 196 / .42) 46%, transparent 72%);
 }
 /* Slow drift only where it is cheap (desktop pointer) and motion is welcome. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -218,8 +227,8 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
 }
 @keyframes lg-drift {
   0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  50% { transform: translate3d(3vmax, -2vmax, 0) rotate(8deg) scale(1.05); }
-  100% { transform: translate3d(-3vmax, 2vmax, 0) rotate(-6deg) scale(1.02); }
+  50% { transform: translate3d(1.4vmax, -0.8vmax, 0) rotate(1.6deg) scale(1.02); }
+  100% { transform: translate3d(-1.2vmax, 0.9vmax, 0) rotate(-1.2deg) scale(1.01); }
 }
 .lg-root [class*="bg-[radial-gradient"],
 .lg-root .bg-\[\#070d19\],
