@@ -66,7 +66,7 @@ ekranına giriyor ve veriyi anon anahtarla buluttan çekiyordu.
 - Admin destek modunda veri edge function ile okunur; bu oturumdan buluta yazılmaz.
 - GitHub Actions değişkeni `VITE_AUTH_MODE` (varsayılan `hybrid`) ile kod değiştirmeden `strict` moda geçilebilir.
 
-## 3. Ramazan'dan gerekenler
+## 3. Geliştiriciden gerekenler
 
 1. **Supabase erişimi:** SQL Editor ve Edge Functions'ı kullanabilen biri (sen) ya da bu adımlar için yazma yetkisi
    verilmiş bir bağlantı. Asistanın şu anki Supabase bağlantısı bu incelemede salt okunur kullanıldı.

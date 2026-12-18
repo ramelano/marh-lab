@@ -3576,6 +3576,10 @@ export default function App() {
                   <ArrowLeft className="w-4 h-4" />
                   <span>Geri</span>
                 </button>
+                <button type="button" className="member-mobile-dock-logout" onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }}>
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  <span>Çıkış Yap</span>
+                </button>
               </div>
             </div>
             {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={closeOverlay} />}
@@ -4954,6 +4958,15 @@ export default function App() {
                       />
                     </div>
                   </div>
+                </div>
+                <div className="member-settings-session bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 shrink-0 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center"><LogOut className="w-5 h-5" aria-hidden="true" /></div>
+                    <div><h2 className="text-sm font-bold text-white">Oturum</h2><p className="text-xs text-slate-400 mt-1">Bu cihazdaki üye oturumunu güvenli şekilde kapatın.</p></div>
+                  </div>
+                  <button type="button" onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }} className="member-settings-logout inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold transition">
+                    <LogOut className="w-4 h-4" aria-hidden="true" /> Çıkış Yap
+                  </button>
                 </div>
               </div>
             )}

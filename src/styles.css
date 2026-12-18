@@ -1919,3 +1919,43 @@ body {
 .app-ui-shell.app-ui-mode-glass { background-image: radial-gradient(circle at 8% 0%, rgba(37,99,235,.16), transparent 32%), radial-gradient(circle at 92% 8%, rgba(124,58,237,.14), transparent 30%) !important; }
 .app-ui-shell.app-ui-density-compact .app-container { --app-gap: 12px; }
 .app-ui-shell { --ui-radius: var(--app-radius, 15px); }
+
+/* Mobil üye menüsü ve Ayarlar sayfası: Çıkış Yap */
+.member-mobile-dock-logout {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 11px;
+  border: 1px solid rgba(251, 113, 133, 0.42);
+  border-radius: 11px;
+  background: rgba(244, 63, 94, 0.12);
+  color: #fda4af;
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.member-mobile-dock-logout svg { color: currentColor; flex: 0 0 auto; }
+.member-mobile-dock-logout:active { background: rgba(244, 63, 94, 0.22); }
+.lg-light .member-mobile-dock-logout,
+.member-light-shell .member-mobile-dock-logout { color: #9f1239; border-color: rgba(190, 18, 60, 0.38); background: rgba(244, 63, 94, 0.1); }
+.member-settings-logout {
+  min-height: 44px;
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(244, 63, 94, 0.12);
+  color: #fda4af;
+  cursor: pointer;
+}
+.member-settings-logout:hover { background: rgba(244, 63, 94, 0.22); }
+.lg-light .member-settings-logout,
+.member-light-shell .member-settings-logout { color: #9f1239; border-color: rgba(190, 18, 60, 0.4); background: rgba(244, 63, 94, 0.1); }
+@media (max-width: 560px) {
+  .member-settings-logout { width: 100%; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .member-mobile-dock-logout,
+  .member-settings-logout { background: rgba(244, 63, 94, 0.18); }
+}

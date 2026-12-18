@@ -1,3 +1,5 @@
+> **Arşiv notu:** Bu dosya, uygulamanın Supabase ve GitHub Pages öncesindeki yalnızca yerel çalışan eski sürümünden kalan arşiv notudur. Güncel kurulum ve yayın bilgileri için [README.md](README.md) dosyasına bakın.
+
 # MARH-LAB SaaS — Sunucu Kurulumu
 
 ## Gereksinimler
