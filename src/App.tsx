@@ -526,25 +526,15 @@ function NumericInput({ value, onChange, fallback = 0, ...props }) {
 
 function IOSSwitch({ checked, onChange, label, sublabel = "", compact = false }) {
   return (
-    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none group">
+    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex ${
-          compact ? "h-5 w-9" : "h-6 w-11"
-        } shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-          checked ? "bg-emerald-500" : "bg-slate-700 group-hover:bg-slate-600"
-        }`}
+        className={"lg-switch" + (checked ? " is-on" : "") + (compact ? " is-compact" : "")}
       >
-        <span
-          className={`pointer-events-none inline-block ${
-            compact ? "h-4 w-4" : "h-5 w-5"
-          } transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-            checked ? (compact ? "translate-x-4" : "translate-x-5") : "translate-x-0"
-          }`}
-        />
+        <span className="lg-switch-thumb" />
       </button>
       <div className="flex flex-col text-left">
         <span className="text-xs font-medium text-slate-200 leading-tight">{label}</span>
@@ -3454,13 +3444,13 @@ export default function App() {
                       <button type="button" onClick={() => { if (draftIsDirty) { setConfirmDialog({ title: "Yeni teklif başlatılsın mı?", message: "Mevcut teklif/CAD formundaki veriler kaybolabilir.", confirmLabel: "Evet, yeni teklif", onConfirm: () => resetForNewQuote() }); } else resetForNewQuote(); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition">
                         <Plus className="w-3.5 h-3.5" /> Yeni Teklif / CAD
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("studio")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "studio" ? "bg-slate-800 text-amber-300" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      <button type="button" onClick={() => requestMemberNavigation("studio")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "studio" ? "is-active bg-slate-800 text-amber-300" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Compass className="w-3.5 h-3.5" /> Teklif &amp; CAD
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("pending")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "pending" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      <button type="button" onClick={() => requestMemberNavigation("pending")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "pending" ? "is-active bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Clock className="w-3.5 h-3.5" /> Bekleyenler <span className="rounded-full bg-amber-500/20 px-1.5 text-[10px] text-amber-300">{pendingQuotes.length}</span>
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("approved")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "approved" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      <button type="button" onClick={() => requestMemberNavigation("approved")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "approved" ? "is-active bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <CheckCircle2 className="w-3.5 h-3.5" /> Onaylananlar <span className="rounded-full bg-emerald-500/20 px-1.5 text-[10px] text-emerald-300">{approvedQuotes.length}</span>
                       </button>
                       <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition">
@@ -3469,13 +3459,13 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      <button type="button" onClick={() => requestMemberNavigation("archive")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "archive" ? "bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      <button type="button" onClick={() => requestMemberNavigation("archive")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "archive" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Users className="w-3.5 h-3.5" /> Müşteri Arşivi
                       </button>
-                      {financeEnabled && <button type="button" onClick={() => requestMemberNavigation("accounting")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "accounting" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      {financeEnabled && <button type="button" onClick={() => requestMemberNavigation("accounting")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "accounting" ? "is-active bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <WalletCards className="w-3.5 h-3.5" /> Ön Muhasebe
                       </button>}
-                      <button type="button" onClick={() => requestMemberNavigation("settings")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "settings" ? "bg-violet-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                      <button type="button" onClick={() => requestMemberNavigation("settings")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "settings" ? "is-active bg-violet-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Settings className="w-3.5 h-3.5" /> Ayarlar
                       </button>
                     </>
@@ -3532,7 +3522,7 @@ export default function App() {
               ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: TabIcon, count }) => {
                 if (tab === "new") return (
                   <button key={tab} type="button" className="lg-tab-fab" aria-label="Yeni teklif oluştur" onClick={() => resetForNewQuote()}>
-                    <span className="lg-tab-fab-orb"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
+                    <span className="lg-tab-fab-orb lg-refract"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
                   </button>
                 );
                 const active = tab === "pending" ? isQuoteSection : memberTab === tab;
@@ -3547,7 +3537,7 @@ export default function App() {
 
             {/* Masaüstü/tablet: ana ekranlarda yüzen "Yeni Teklif" cam düğmesi */}
             {["home", "archive", "pending", "approved"].includes(memberTab) && (
-              <button type="button" className="lg-fab no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
+              <button type="button" className="lg-fab lg-refract no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
                 <Plus className="w-5 h-5" aria-hidden="true" /> <span>Yeni Teklif</span>
               </button>
             )}
@@ -3556,7 +3546,7 @@ export default function App() {
               <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="member-mobile-dock-panel" role="navigation" aria-label="Üye çalışma alanı modülleri">
+              <div className="member-mobile-dock-panel lg-refract" role="navigation" aria-label="Üye çalışma alanı modülleri">
                 {[
                   { tab: "home", label: "Modüller", icon: Layers },
                   { tab: "studio", label: "Yeni Teklif", icon: Plus },

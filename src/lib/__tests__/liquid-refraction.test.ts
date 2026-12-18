@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displacementAt, supportsBackdropSvgFilter } from "../liquid-refraction";
+import { channelScales, displacementAt, refractionScale, rimBezel, supportsBackdropSvgFilter } from "../liquid-refraction";
 
 describe("liquid refraction", () => {
   it("is neutral in the flat middle and bends toward the center at the rim", () => {
@@ -8,6 +8,23 @@ describe("liquid refraction", () => {
     const [rightX] = displacementAt(198, 40, 200, 80, 40);
     expect(leftX).toBeGreaterThan(128);
     expect(rightX).toBeLessThan(128);
+  });
+
+  it("keeps the middle flat and bends only the outer water rim", () => {
+    expect(rimBezel(200, 80)).toBeCloseTo(14.4, 5);
+    expect(displacementAt(100, 40, 200, 80, 40)).toEqual([128, 128]);
+    const [rim] = displacementAt(2, 40, 200, 80, 40);
+    const [inner] = displacementAt(24, 40, 200, 80, 40);
+    expect(rim).toBeGreaterThan(128);
+    expect(inner).toBe(128);
+  });
+
+  it("pushes the dense lens and splits a little color at the rim", () => {
+    expect(refractionScale(80, "yogun")).toBeGreaterThan(refractionScale(80, "orta"));
+    expect(refractionScale(80, "orta")).toBeGreaterThan(refractionScale(80, "az"));
+    const scales = channelScales(20);
+    expect(scales.r).toBeGreaterThan(scales.g);
+    expect(scales.g).toBeGreaterThan(scales.b);
   });
 
   it("only enables the SVG backdrop filter on Chromium outside iOS", () => {
