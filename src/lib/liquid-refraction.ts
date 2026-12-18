@@ -13,18 +13,21 @@ export function rimBezel(w: number, h: number) {
   return Math.max(6, Math.min(short * 0.18, short / 2 - 1));
 }
 
-/** Pixel shift at the rim. Yoğun pushes the lens; az keeps a lighter bend. */
+/** Pixel shift at the rim. Yoğun pushes the lens; az keeps a lighter bend. Capped so the warp stays a volume, not a hard outline. */
 export function refractionScale(minSide: number, density = "orta") {
-  const base = Math.max(12, Math.min(36, minSide * 0.18));
+  const base = Math.max(10, Math.min(28, minSide * 0.14));
   const factor = density === "yogun" ? 1.35 : density === "az" ? 0.45 : 1;
   return Math.round(base * factor);
 }
 
-/** Red / green / blue displacement scales. The rim splits; the flat center does not. */
+/** Red / green / blue displacement scales. A short fringe only — a wide split reads as a colored stroke. */
 export function channelScales(scale: number) {
-  const fringe = Math.max(1, scale * 0.14);
+  const fringe = Math.max(0.6, scale * 0.06);
   return { r: +(scale + fringe).toFixed(2), g: scale, b: +Math.max(0, scale - fringe).toFixed(2) };
 }
+
+/** The displacement map eases off before 0/255 so the rim does not slam into a bright edge. */
+const EDGE_GAIN = 0.68;
 
 export function supportsBackdropSvgFilter(ua = typeof navigator === "undefined" ? "" : navigator.userAgent) {
   if (/iPhone|iPad|iPod/i.test(ua)) return false; // every iOS browser is WebKit
@@ -45,7 +48,7 @@ export function displacementAt(x: number, y: number, w: number, h: number, r: nu
     const ny = sdf(x, y + 1) - sdf(x, y - 1);
     const len = Math.hypot(nx, ny) || 1;
     const t = 1 - inset / bezel;
-    const strength = t * t * (3 - 2 * t);
+    const strength = t * t * (3 - 2 * t) * EDGE_GAIN;
     dx = (-nx / len) * strength;
     dy = (-ny / len) * strength;
   }

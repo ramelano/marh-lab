@@ -39,7 +39,8 @@ import { acceptTerms, dismissAnnouncement, memberBootstrap, recordMemberEvent, r
 import "./extras.css";
 import "./landing.css";
 import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, adminGlassKey, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
-import { GlassSettingsCard } from "./components/GlassSettingsCard";
+import { GlassSettingsCard, type WallpaperSettingsProps } from "./components/GlassSettingsCard";
+import { adminWallpaperKey, compressWallpaperFile, lightVeilForScrim, memberWallpaperKey, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
 import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
 const routeOverlayIsOnboarding = () => { try { return new URLSearchParams(window.location.hash.split("?")[1] || "").get("overlay") === "onboarding"; } catch { return false; } };
 import {
@@ -2040,6 +2041,55 @@ export default function App() {
     if (viewMode === "admin") { setAdminGlassPrefs(next); writeGlassPrefs(adminGlassKey(), next); }
     else { setMemberGlassPrefs(next); writeGlassPrefs(memberGlassKey(firmSettings.username), next); }
   };
+  const wallpaperKey = viewMode === "admin" ? adminWallpaperKey() : memberWallpaperKey(firmSettings.username || "");
+  const wallpaperUrlRef = useRef<string | null>(null);
+  const [wallpaperView, setWallpaperView] = useState<{ active: boolean; url: string | null; scrim: number; busy: boolean }>({ active: false, url: null, scrim: DEFAULT_WALLPAPER_SCRIM, busy: false });
+  const showWallpaper = (image: Blob | null, scrim: number) => {
+    if (wallpaperUrlRef.current) URL.revokeObjectURL(wallpaperUrlRef.current);
+    const url = image ? URL.createObjectURL(image) : null;
+    wallpaperUrlRef.current = url;
+    setWallpaperView({ active: Boolean(image), url, scrim, busy: false });
+  };
+  useEffect(() => {
+    let cancelled = false;
+    void readWallpaper(wallpaperKey).then((record) => { if (!cancelled) showWallpaper(record.image, record.scrim); }).catch(() => { if (!cancelled) showWallpaper(null, DEFAULT_WALLPAPER_SCRIM); });
+    return () => { cancelled = true; };
+    // showWallpaper is stable enough for a key change; the url ref is revoked on the next apply.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallpaperKey]);
+  useEffect(() => () => { if (wallpaperUrlRef.current) URL.revokeObjectURL(wallpaperUrlRef.current); }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-lg-wallpaper", wallpaperView.active ? "custom" : "aurora");
+    root.style.setProperty("--lg-wallpaper-scrim", String(wallpaperView.scrim));
+    root.style.setProperty("--lg-wallpaper-veil", String(lightVeilForScrim(wallpaperView.scrim)));
+  }, [wallpaperView.active, wallpaperView.scrim]);
+  const wallpaperSettings: WallpaperSettingsProps = {
+    active: wallpaperView.active,
+    previewUrl: wallpaperView.url,
+    scrim: wallpaperView.scrim,
+    busy: wallpaperView.busy,
+    onFile: (file) => {
+      if (file.type && !file.type.startsWith("image/")) { showToast("Yalnızca görsel dosyası yüklenebilir."); return; }
+      if (file.size > 25 * 1024 * 1024) { showToast("Görsel çok büyük. 25 MB altı bir fotoğraf seçin."); return; }
+      setWallpaperView((current) => ({ ...current, busy: true }));
+      void compressWallpaperFile(file).then(async (compressed) => {
+        const saved = await saveWallpaperImage(wallpaperKey, compressed.blob, compressed.mime);
+        showWallpaper(saved.snapshot.image, saved.snapshot.scrim);
+        if (!saved.persistent) showToast("Arka plan bu oturumda uygulandı. Tarayıcı depolaması kapalı olduğu için yenilemede Aurora'ya döner.");
+      }).catch(() => {
+        setWallpaperView((current) => ({ ...current, busy: false }));
+        showToast("Görsel işlenemedi. Başka bir fotoğraf deneyin.");
+      });
+    },
+    onReset: () => {
+      void resetWallpaper(wallpaperKey).then((record) => showWallpaper(record.image, record.scrim)).catch(() => showWallpaper(null, DEFAULT_WALLPAPER_SCRIM));
+    },
+    onScrim: (scrim) => {
+      setWallpaperView((current) => ({ ...current, scrim }));
+      void saveWallpaperScrim(wallpaperKey, scrim);
+    },
+  };
 
   const [adminUiSettings, setAdminUiSettings] = useState<AdminUiSettings>(() => {
     try { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard", ...JSON.parse(localStorage.getItem("marhlab.admin.ui.v1") || "{}") }; }
@@ -3175,6 +3225,8 @@ export default function App() {
 
   return (
     <div data-lg-view={viewMode} className={`lg-root ${uiTheme === "light" ? "lg-light" : "lg-dark"} app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px", ...brandCssVars(activeAccent) } as React.CSSProperties}>
+      <div className="lg-wallpaper" aria-hidden="true" style={wallpaperView.active && wallpaperView.url ? { backgroundImage: `url("${wallpaperView.url}")` } : undefined} />
+      <div className="lg-wallpaper-scrim" aria-hidden="true" />
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
       {newBuildReady && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-sky-500/50 bg-sky-950/80 p-3 text-sky-100 shadow-xl" role="status"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs">Uygulamanın yeni sürümü yayında. Kayıtlarınız korunur; sekmeye geri döndüğünüzde sayfa otomatik yenilenir.</p><button type="button" onClick={() => reloadForBuild(pendingBuildRef.current)} className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Şimdi yenile</button></div></div>}
       {(viewMode === "member" || viewMode === "admin") && (queueStatus.failed > 0 || queueStatus.failing > 0) && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-rose-500/50 bg-rose-950/80 p-4 text-rose-100 shadow-xl" role="alert"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="font-bold">{queueStatus.failed + queueStatus.failing} değişiklik kaydedilemedi</div><p className="mt-1 text-xs text-rose-200/90">Kayıtlarınız bu cihazda güvende. Bağlantı gelince otomatik yeniden denenir; isterseniz şimdi tekrar deneyin.</p>{queueStatus.lastError && <details className="mt-1 text-xs text-rose-200/70"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 break-words font-mono">{queueStatus.lastError}</p></details>}</div><button type="button" disabled={queueRetrying} onClick={async () => { setQueueRetrying(true); try { const ok = await retryFailedCloudJobs(); showToast(ok ? "Bekleyen değişiklikler buluta kaydedildi." : "Bazı değişiklikler hâlâ kaydedilemedi; daha sonra yeniden denenecek."); } finally { setQueueRetrying(false); } }} className="rounded-lg bg-rose-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{queueRetrying ? "Deneniyor…" : "Tekrar dene"}</button></div></div>}
@@ -4675,7 +4727,7 @@ export default function App() {
             {/* SEKME 5: AYARLAR */}
             {memberTab === "settings" && (
               <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
-                <GlassSettingsCard prefs={memberGlassPrefs} system={systemTransparency} onChange={updateGlassPrefs} />
+                <GlassSettingsCard prefs={memberGlassPrefs} system={systemTransparency} onChange={updateGlassPrefs} wallpaper={wallpaperSettings} />
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması &amp; Marka Rengi</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz ve firma vurgu renginiz bu cihazdaki firma ayarlarıyla birlikte kaydedilir.</p></div>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Üye paneli görünümü">
@@ -5023,6 +5075,7 @@ export default function App() {
           glassPrefs={adminGlassPrefs}
           glassSystem={systemTransparency}
           onGlassChange={updateGlassPrefs}
+          wallpaper={wallpaperSettings}
           uiSettings={adminUiSettings}
           onUiChange={setAdminUiSettings}
           firmSummaries={adminFirmSummaries}

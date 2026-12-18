@@ -22,9 +22,17 @@ describe("liquid refraction", () => {
   it("pushes the dense lens and splits a little color at the rim", () => {
     expect(refractionScale(80, "yogun")).toBeGreaterThan(refractionScale(80, "orta"));
     expect(refractionScale(80, "orta")).toBeGreaterThan(refractionScale(80, "az"));
+    expect(refractionScale(80, "yogun")).toBeLessThanOrEqual(38);
     const scales = channelScales(20);
     expect(scales.r).toBeGreaterThan(scales.g);
     expect(scales.g).toBeGreaterThan(scales.b);
+    expect(scales.r - scales.b).toBeLessThan(6);
+  });
+
+  it("keeps the edge lens soft so it does not slam into a hard stroke", () => {
+    const [edge] = displacementAt(2, 40, 200, 80, 40);
+    expect(edge).toBeGreaterThan(128);
+    expect(edge).toBeLessThan(230);
   });
 
   it("only enables the SVG backdrop filter on Chromium outside iOS", () => {
