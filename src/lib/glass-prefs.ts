@@ -7,9 +7,9 @@ export type GlassPrefs = { reduce: GlassReduce; density: GlassDensity };
 
 export const DEFAULT_GLASS_PREFS: GlassPrefs = { reduce: "auto", density: "orta" };
 export const GLASS_DENSITIES: Array<{ id: GlassDensity; label: string; hint: string }> = [
-  { id: "az", label: "Az", hint: "Daha saydam cam" },
-  { id: "orta", label: "Orta", hint: "Varsayılan görünüm" },
-  { id: "yogun", label: "Yoğun", hint: "Daha buzlu, daha az saydam" },
+  { id: "az", label: "Az", hint: "Daha sade cam, yazılar daha rahat okunur" },
+  { id: "orta", label: "Orta", hint: "Varsayılan su camı" },
+  { id: "yogun", label: "Yoğun", hint: "En net su merceği" },
 ];
 
 const ADMIN_KEY = "marhlab.glass.v1.admin";

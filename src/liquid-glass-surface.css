@@ -5,19 +5,19 @@
    data-lg-transparency="reduced" keeps opaque surfaces (blur stays off).
    ========================================================================== */
 
-/* Phone: cap blur radius so iPhone 12 stays at 60fps. Specular rims stay. */
+/* Phones keep the same clear water lens. A 2–4px blur is cheaper than a milky frost. */
 @media (max-width: 768px) {
   html[data-lg-transparency="full"] .lg-root {
-    --lg-blur: blur(16px) saturate(180%) brightness(1.04);
-    --lg-blur-chrome: blur(18px) saturate(180%) brightness(1.05);
+    --lg-blur: blur(4px) saturate(165%) brightness(1.05);
+    --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.08);
   }
   html[data-lg-transparency="full"][data-lg-density="az"] .lg-root {
-    --lg-blur: blur(10px) saturate(180%) brightness(1.02);
-    --lg-blur-chrome: blur(12px) saturate(180%) brightness(1.03);
+    --lg-blur: blur(6px) saturate(150%) brightness(1.02);
+    --lg-blur-chrome: blur(4px) saturate(155%) brightness(1.03);
   }
   html[data-lg-transparency="full"][data-lg-density="yogun"] .lg-root {
-    --lg-blur: blur(20px) saturate(180%) brightness(1.04);
-    --lg-blur-chrome: blur(20px) saturate(180%) brightness(1.05);
+    --lg-blur: blur(3px) saturate(170%) brightness(1.08);
+    --lg-blur-chrome: blur(2px) saturate(175%) brightness(1.12);
   }
 }
 
@@ -37,10 +37,10 @@
   padding: 0;
   border-radius: 999px;
   border: 1px solid rgb(255 255 255 / .22);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .2) 0%, rgb(255 255 255 / 0) 42%),
-    rgb(18 22 38 / .62);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), inset 0 -1px 0 rgb(0 0 0 / .28), inset 0 0 0 1px rgb(255 255 255 / .06);
+  background: rgb(255 255 255 / .04);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .88), inset 0 1px 0 rgb(186 230 255 / .85), inset 0 -1px 0 rgb(255 176 214 / .65), 0 6px 14px -8px rgb(0 0 0 / .45);
+  -webkit-backdrop-filter: blur(2.5px) saturate(165%);
+  backdrop-filter: blur(2.5px) saturate(165%);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -65,9 +65,10 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background:
-    radial-gradient(120% 90% at 30% 20%, #fff, #f4f7fb 55%, #e7edf5);
-  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(255 255 255 / .45), 0 2px 6px rgb(0 0 0 / .32), 0 0 0 0 rgb(255 255 255 / 0);
+  background: radial-gradient(circle at 50% 45%, rgb(255 255 255 / .05) 0 52%, rgb(255 255 255 / .45) 74%, #fff 100%);
+  box-shadow: inset 0 0 0 1.25px #fff, 0 3px 8px rgb(0 0 0 / .35);
+  -webkit-backdrop-filter: blur(2px) saturate(165%);
+  backdrop-filter: blur(2px) saturate(165%);
   transform: translate3d(0, 0, 0);
   transition: transform 420ms var(--lg-spring), box-shadow 180ms ease;
   pointer-events: none;
@@ -82,18 +83,16 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: radial-gradient(120% 90% at 30% 20%, #fff, #f4f7fb 55%, #e7edf5);
-  box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgb(0 0 0 / .32);
+  background: radial-gradient(circle at 50% 45%, rgb(255 255 255 / .05) 0 52%, rgb(255 255 255 / .45) 74%, #fff 100%);
+  box-shadow: inset 0 0 0 1.25px #fff, 0 3px 8px rgb(0 0 0 / .35);
   transform: translate3d(0, 0, 0);
   transition: transform 420ms var(--lg-spring), box-shadow 180ms ease;
 }
 .lg-root :is(.lg-switch.is-on, .glass-switch.is-on, .fx-switch.is-on),
 .lg-root .mx-cookie-row input:checked + .mx-switch {
-  border-color: rgb(255 255 255 / .34);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .38) 0%, rgb(255 255 255 / 0) 46%),
-    rgb(34 197 94 / .72);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .62), inset 0 -1px 0 rgb(0 0 0 / .22), 0 8px 18px -10px rgb(34 197 94 / .7);
+  border-color: transparent;
+  background: rgb(34 197 94 / .28);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .9), inset 0 1px 0 rgb(190 255 220 / .95), 0 0 0 1px rgb(34 197 94 / .55), 0 8px 16px -10px rgb(34 197 94 / .65);
 }
 .lg-root :is(.lg-switch.is-on .lg-switch-thumb, .glass-switch.is-on .glass-switch-knob, .fx-switch.is-on i) {
   transform: translate3d(20px, 0, 0);
@@ -112,14 +111,14 @@
 .lg-root .mx-cookie-row:active .mx-switch::after { transform: translate3d(0, 0, 0) scaleX(1.16) scaleY(.9); }
 .lg-root .mx-cookie-row:active input:checked + .mx-switch::after { transform: translate3d(16px, 0, 0) scaleX(1.18) scaleY(.9); }
 .lg-root.lg-light :is(.lg-switch, .glass-switch, .fx-switch, .mx-switch) {
-  border-color: rgb(15 23 42 / .12);
-  background: linear-gradient(180deg, rgb(255 255 255 / .7), rgb(255 255 255 / .28)), rgb(148 163 184 / .38);
-  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(15 23 42 / .08);
+  border-color: transparent;
+  background: rgb(255 255 255 / .2);
+  box-shadow: inset 0 0 0 1px #fff, inset 0 1px 0 rgb(186 230 255 / .8), 0 4px 10px rgb(30 41 82 / .12);
 }
 .lg-root.lg-light :is(.lg-switch.is-on, .glass-switch.is-on, .fx-switch.is-on),
 .lg-root.lg-light .mx-cookie-row input:checked + .mx-switch {
-  background: linear-gradient(180deg, rgb(255 255 255 / .45) 0%, rgb(255 255 255 / 0) 48%), #16a34a;
-  border-color: #15803d;
+  background: rgb(22 163 74 / .35);
+  border-color: transparent;
 }
 .lg-root :is(.lg-switch, .glass-switch, .fx-switch):focus-visible {
   outline: 2px solid var(--brand, #0a84ff);
@@ -140,23 +139,23 @@
   pointer-events: none;
   opacity: var(--lg-lens-o, 0);
   transform: translate3d(var(--lg-lens-x, 0px), var(--lg-lens-y, 0px), 0);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .62) 0%, rgb(255 255 255 / .08) 14%, rgb(255 255 255 / .03) 42%, rgb(255 255 255 / .03) 62%, rgb(255 255 255 / .08) 86%, rgb(255 255 255 / .48) 100%);
+  background: rgb(255 255 255 / .02);
   box-shadow:
-    inset 0 1.5px 0 rgb(255 255 255 / .92),
-    inset 0 -1.5px 0 rgb(255 255 255 / .55),
-    inset 0 0 0 1px rgb(255 255 255 / .14),
-    0 10px 18px -14px rgb(0 0 0 / .55);
+    inset 0 0 0 1.25px #fff,
+    inset 0 1.5px 0 rgb(186 230 255 / .95),
+    inset 0 -1.5px 0 rgb(255 176 214 / .8),
+    0 8px 16px -12px rgb(0 0 0 / .45);
+  -webkit-backdrop-filter: blur(2px) saturate(165%);
+  backdrop-filter: blur(2px) saturate(165%);
   transition: transform 520ms var(--lg-spring), width 520ms var(--lg-spring), height 520ms var(--lg-spring), opacity 160ms ease;
 }
 .lg-root.lg-light :is(.lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav)::before {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .96) 0%, rgb(255 255 255 / .42) 22%, rgb(255 255 255 / .18) 50%, rgb(255 255 255 / .34) 100%);
+  background: rgb(255 255 255 / .08);
   box-shadow:
-    inset 0 1.5px 0 #fff,
-    inset 0 -1px 0 rgb(255 255 255 / .85),
-    inset 0 0 0 1px rgb(255 255 255 / .55),
-    0 8px 16px -10px rgb(30 41 82 / .28);
+    inset 0 0 0 1.25px #fff,
+    inset 0 1.5px 0 rgb(186 230 255 / .9),
+    inset 0 -1.5px 0 rgb(255 186 220 / .7),
+    0 8px 14px -10px rgb(30 41 82 / .22);
 }
 .lg-root .lg-lens-instant::before { transition: none !important; }
 .lg-root :is(.lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav) > :is(button, a) {
@@ -186,14 +185,15 @@
     gap: 2px;
     padding: 72px 12px 18px;
     background:
-      linear-gradient(180deg, rgb(255 255 255 / .18) 0%, transparent 16%),
-      linear-gradient(165deg, var(--lg-chrome-a), var(--lg-chrome-b) 70%),
+      linear-gradient(180deg, rgb(255 255 255 / .22) 0%, transparent 12%),
       var(--lg-chrome-veil) !important;
+    -webkit-backdrop-filter: blur(4px) saturate(165%);
+    backdrop-filter: blur(4px) saturate(165%) !important;
     box-shadow: var(--lg-bevel), 22px 0 50px -18px rgb(0 0 0 / .5) !important;
   }
   .lg-root.lg-light .member-mobile-dock-panel {
     background:
-      linear-gradient(180deg, rgb(255 255 255 / .72) 0%, rgb(255 255 255 / .28) 100%),
+      linear-gradient(180deg, rgb(255 255 255 / .35) 0%, transparent 18%),
       var(--lg-chrome-veil) !important;
   }
   .lg-root :is(.member-mobile-dock-item, .member-mobile-dock-back) {
@@ -237,34 +237,63 @@
   }
 }
 
-/* Firm drawer: glass, still dense enough that the list behind cannot be read. */
+/* Firm drawer and sheets: clear rim, readable center. Reduced mode does not use these rules. */
 html[data-lg-transparency="full"] .lg-root:not(.lg-light) .admin-shell > .firm-summary-backdrop .firm-summary-modal {
   background:
-    linear-gradient(180deg, rgb(255 255 255 / .16) 0%, transparent 22%),
-    linear-gradient(155deg, var(--lg-chrome-a), var(--lg-chrome-b)),
-    rgb(8 12 28 / .78) !important;
-  box-shadow: var(--lg-bevel), -24px 0 80px rgb(0 0 0 / .45) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.04);
-  backdrop-filter: blur(28px) saturate(180%) brightness(1.04) !important;
+    radial-gradient(90% 80% at 50% 40%, var(--lg-veil), transparent 78%),
+    linear-gradient(180deg, rgb(255 255 255 / .16) 0%, transparent 14%) !important;
+  box-shadow: var(--lg-bevel), -24px 0 80px rgb(0 0 0 / .35) !important;
+  -webkit-backdrop-filter: blur(4px) saturate(165%) brightness(1.05);
+  backdrop-filter: blur(4px) saturate(165%) brightness(1.05) !important;
 }
 html[data-lg-transparency="full"] .lg-root.lg-light .admin-shell > .firm-summary-backdrop .firm-summary-modal {
   background:
-    linear-gradient(180deg, rgb(255 255 255 / .86), rgb(255 255 255 / .62)),
-    rgb(248 250 252 / .8) !important;
-  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(15 23 42 / .06), -24px 0 80px rgb(30 41 82 / .22) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) brightness(1.04);
-  backdrop-filter: blur(24px) saturate(180%) brightness(1.04) !important;
+    radial-gradient(90% 80% at 50% 40%, var(--lg-veil), transparent 78%),
+    linear-gradient(180deg, #fff 0%, transparent 16%) !important;
+  box-shadow: var(--lg-bevel), -24px 0 80px rgb(30 41 82 / .18) !important;
+  -webkit-backdrop-filter: blur(4px) saturate(165%) brightness(1.04);
+  backdrop-filter: blur(4px) saturate(165%) brightness(1.04) !important;
 }
 
-/* Sheets stay refractive when transparency is full. Reduced mode overrides this. */
 html[data-lg-transparency="full"] .lg-root .fx-sheet {
   background:
-    linear-gradient(180deg, rgb(255 255 255 / .16) 0%, transparent 22%),
-    linear-gradient(160deg, var(--lg-chrome-a), var(--lg-chrome-b)),
-    var(--lg-sheet-veil) !important;
+    radial-gradient(90% 80% at 50% 36%, var(--lg-veil), transparent 76%),
+    linear-gradient(180deg, rgb(255 255 255 / .18) 0%, transparent 14%) !important;
   box-shadow: var(--lg-bevel), var(--lg-shadow-lg) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.05);
-  backdrop-filter: blur(28px) saturate(180%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(4px) saturate(165%) brightness(1.05);
+  backdrop-filter: blur(4px) saturate(165%) brightness(1.05) !important;
+}
+
+/* Data cards: clear rim, darker/lighter center so figures stay readable. */
+html[data-lg-transparency="full"] .lg-root :is(.lg-glance, .kpi-card, .panel-box, .member-box, .fx-card, .fx-panel, .fx-kpis > div, .member-mobile-shell [class*="rounded-2xl"].bg-slate-900, .member-mobile-shell [class*="rounded-2xl"][class*="bg-slate-900/"], .member-mobile-shell [class*="rounded-3xl"].bg-slate-900):not(.lg-glass):not(.lg-stat) {
+  background:
+    radial-gradient(88% 78% at 50% 42%, var(--lg-veil) 0%, color-mix(in srgb, var(--lg-veil) 28%, transparent) 74%, transparent 100%),
+    linear-gradient(180deg, rgb(255 255 255 / .18) 0%, transparent 13%) !important;
+  -webkit-backdrop-filter: blur(4px) saturate(165%) brightness(1.04);
+  backdrop-filter: blur(4px) saturate(165%) brightness(1.04);
+}
+html[data-lg-transparency="full"] .lg-root .lg-stat {
+  background: rgb(255 255 255 / .04) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .82), inset 0 1px 0 rgb(186 230 255 / .85), inset 0 -1px 0 rgb(255 176 214 / .6) !important;
+  -webkit-backdrop-filter: blur(2px) saturate(165%);
+  backdrop-filter: blur(2px) saturate(165%);
+}
+html[data-lg-transparency="full"] .lg-root .lg-tab,
+html[data-lg-transparency="full"] .lg-root .member-desktop-nav > button {
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+html[data-lg-transparency="full"] .lg-root.lg-light :is(.lg-tab, .member-desktop-nav > button) {
+  text-shadow: 0 1px 0 rgb(255 255 255 / .85);
+}
+html[data-lg-density="yogun"][data-lg-transparency="full"] .lg-root :is(.lg-glass, .lg-fab, .lg-tab-fab-orb) {
+  box-shadow: inset 0 0 0 1.5px #fff, inset 0 1.5px 0 rgb(186 230 255 / 1), inset 0 -1.5px 0 rgb(255 176 214 / .9), var(--lg-shadow-lg) !important;
+}
+
+/* Reduced transparency wins over the Chromium refraction filter. */
+html[data-lg-transparency="reduced"] .lg-root .lg-refract {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* ---------- Module C: desktop pointer sheen + micro-tilt (max ~2.5deg) ---------- */

@@ -3522,7 +3522,7 @@ export default function App() {
               ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: TabIcon, count }) => {
                 if (tab === "new") return (
                   <button key={tab} type="button" className="lg-tab-fab" aria-label="Yeni teklif oluştur" onClick={() => resetForNewQuote()}>
-                    <span className="lg-tab-fab-orb"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
+                    <span className="lg-tab-fab-orb lg-refract"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
                   </button>
                 );
                 const active = tab === "pending" ? isQuoteSection : memberTab === tab;
@@ -3537,7 +3537,7 @@ export default function App() {
 
             {/* Masaüstü/tablet: ana ekranlarda yüzen "Yeni Teklif" cam düğmesi */}
             {["home", "archive", "pending", "approved"].includes(memberTab) && (
-              <button type="button" className="lg-fab no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
+              <button type="button" className="lg-fab lg-refract no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
                 <Plus className="w-5 h-5" aria-hidden="true" /> <span>Yeni Teklif</span>
               </button>
             )}

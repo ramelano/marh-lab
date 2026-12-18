@@ -40,26 +40,26 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bg: #0a0f24;
   --lg-text: #f5f7fc;
   --lg-text-muted: #b7c0d3;
-  --lg-tint-a: rgb(255 255 255 / .08);
-  --lg-tint-b: rgb(255 255 255 / .02);
-  --lg-veil: rgb(8 12 28 / .32);
-  --lg-chrome-a: rgb(255 255 255 / .12);
-  --lg-chrome-b: rgb(255 255 255 / .03);
-  --lg-chrome-veil: rgb(8 12 28 / .26);
-  --lg-sheet-veil: rgb(10 14 32 / .46);
-  --lg-well: rgb(6 10 28 / .24);
+  --lg-tint-a: rgb(255 255 255 / .04);
+  --lg-tint-b: rgb(255 255 255 / .008);
+  --lg-veil: rgb(8 12 28 / .66);
+  --lg-chrome-a: rgb(255 255 255 / .08);
+  --lg-chrome-b: rgb(255 255 255 / 0);
+  --lg-chrome-veil: rgb(8 12 28 / .06);
+  --lg-sheet-veil: rgb(8 12 28 / .28);
+  --lg-well: rgb(6 10 28 / .78);
   --lg-fill-ctl: rgb(255 255 255 / .10);
   --lg-fill-ctl-hover: rgb(255 255 255 / .18);
   --lg-border: rgb(255 255 255 / .18);
   --lg-hairline: rgb(255 255 255 / .12);
-  --lg-rim-hi: rgb(255 255 255 / .82);
-  --lg-rim-lo: rgb(255 255 255 / .12);
-  /* Dual-layer specular: crisp top/left highlight, soft bottom/right depth, top sheen. */
-  --lg-bevel: inset 0 1px 0 rgb(255 255 255 / .72), inset 1px 0 0 rgb(255 255 255 / .28), inset 0 -1px 0 rgb(255 255 255 / .24), inset -1px 0 0 rgb(0 0 0 / .32), inset 0 16px 18px -18px rgb(255 255 255 / .42);
-  --lg-shadow: 0 24px 60px -24px rgb(2 4 20 / .70), 0 4px 14px -6px rgb(2 4 20 / .35);
-  --lg-shadow-lg: 0 34px 90px -28px rgb(2 4 20 / .80), 0 8px 24px -10px rgb(2 4 20 / .45);
-  --lg-blur: blur(22px) saturate(180%) brightness(1.05);
-  --lg-blur-chrome: blur(24px) saturate(180%) brightness(1.06);
+  --lg-rim-hi: #fff;
+  --lg-rim-lo: rgb(255 255 255 / .16);
+  /* Razor rim: white line, cool top fringe, warm bottom fringe. */
+  --lg-bevel: inset 0 0 0 1px rgb(255 255 255 / .92), inset 0 1px 0 rgb(186 230 255 / .95), inset 0 -1px 0 rgb(255 176 214 / .78), inset 1px 0 0 rgb(255 255 255 / .3), inset -1px 0 0 rgb(0 0 0 / .22);
+  --lg-shadow: 0 18px 40px -18px rgb(2 4 20 / .55), 0 2px 8px -4px rgb(2 4 20 / .35);
+  --lg-shadow-lg: 0 24px 50px -20px rgb(2 4 20 / .6), 0 6px 16px -8px rgb(2 4 20 / .35);
+  --lg-blur: blur(5px) saturate(165%) brightness(1.05);
+  --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.08);
   --lg-field: .88;
   --lg-text-shadow: 0 1px 2px rgb(0 0 10 / .28);
   --lg-scrim: rgb(4 6 20 / .38);
@@ -114,25 +114,25 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   --lg-bg: #e8eef8;
   --lg-text: #0b1220;
   --lg-text-muted: #3c4859;
-  --lg-tint-a: rgb(255 255 255 / .42);
-  --lg-tint-b: rgb(255 255 255 / .18);
-  --lg-veil: rgb(255 255 255 / .16);
-  --lg-chrome-a: rgb(255 255 255 / .52);
-  --lg-chrome-b: rgb(255 255 255 / .24);
-  --lg-chrome-veil: rgb(255 255 255 / .16);
-  --lg-sheet-veil: rgb(255 255 255 / .44);
-  --lg-well: rgb(255 255 255 / .38);
+  --lg-tint-a: rgb(255 255 255 / .14);
+  --lg-tint-b: rgb(255 255 255 / .04);
+  --lg-veil: rgb(255 255 255 / .8);
+  --lg-chrome-a: rgb(255 255 255 / .2);
+  --lg-chrome-b: rgb(255 255 255 / .04);
+  --lg-chrome-veil: rgb(255 255 255 / .1);
+  --lg-sheet-veil: rgb(255 255 255 / .5);
+  --lg-well: rgb(255 255 255 / .9);
   --lg-fill-ctl: rgb(255 255 255 / .55);
   --lg-fill-ctl-hover: rgb(255 255 255 / .78);
   --lg-border: rgb(255 255 255 / .75);
   --lg-hairline: rgb(15 23 42 / .10);
-  --lg-rim-hi: rgb(255 255 255 / 1);
-  --lg-rim-lo: rgb(255 255 255 / .45);
-  --lg-bevel: inset 0 1px 0 rgb(255 255 255 / 1), inset 1px 0 0 rgb(255 255 255 / .72), inset 0 -1px 0 rgb(255 255 255 / .55), inset -1px 0 0 rgb(15 23 42 / .08), inset 0 14px 16px -16px rgb(255 255 255 / .85);
-  --lg-shadow: 0 22px 50px -26px rgb(30 41 82 / .35), 0 4px 12px -6px rgb(30 41 82 / .12);
-  --lg-shadow-lg: 0 34px 80px -30px rgb(30 41 82 / .45), 0 8px 22px -10px rgb(30 41 82 / .16);
-  --lg-blur: blur(22px) saturate(180%) brightness(1.06);
-  --lg-blur-chrome: blur(24px) saturate(180%) brightness(1.08);
+  --lg-rim-hi: #fff;
+  --lg-rim-lo: rgb(255 255 255 / .35);
+  --lg-bevel: inset 0 0 0 1px #fff, inset 0 1px 0 rgb(186 230 255 / .95), inset 0 -1px 0 rgb(255 186 220 / .7), inset -1px 0 0 rgb(15 23 42 / .08);
+  --lg-shadow: 0 18px 40px -22px rgb(30 41 82 / .28), 0 2px 8px -4px rgb(30 41 82 / .12);
+  --lg-shadow-lg: 0 24px 48px -22px rgb(30 41 82 / .32), 0 6px 16px -8px rgb(30 41 82 / .14);
+  --lg-blur: blur(5px) saturate(165%) brightness(1.05);
+  --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.06);
   --lg-field: .8;
   --lg-text-shadow: 0 1px 1px rgb(255 255 255 / .45);
   --lg-scrim: rgb(30 41 82 / .18);
@@ -314,7 +314,7 @@ body:has(.lg-root.lg-light) { background: #e8eef8; }
   inset: -1px;
   border-radius: inherit;
   padding: 1.25px;
-  background: linear-gradient(180deg, var(--lg-rim-hi) 0%, var(--lg-rim-lo) 16%, rgb(255 255 255 / 0) 38%, rgb(255 255 255 / 0) 62%, var(--lg-rim-lo) 84%, color-mix(in oklab, var(--lg-rim-hi) 78%, transparent) 100%);
+  background: linear-gradient(180deg, #fff 0%, rgb(186 230 255 / .95) 10%, rgb(255 255 255 / .2) 22%, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / 0) 62%, rgb(255 255 255 / .16) 80%, rgb(255 176 214 / .9) 92%, #fff 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -639,11 +639,11 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
   .lg-root .lg-tab-fab { display: flex; align-items: center; justify-content: center; min-height: 52px; }
   .lg-root .lg-tab-fab-orb {
     width: 56px; height: 56px; margin-top: -18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
-    color: var(--lg-glass-on);
-    background: radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / .6), rgb(255 255 255 / 0) 50%), rgb(var(--lg-glass-tint) / .86);
-    border: 1px solid rgb(255 255 255 / .45);
-    box-shadow: inset 1.5px 1.5px 0 -0.5px rgb(255 255 255 / .85), inset -1px -2px 6px rgb(0 0 30 / .18), 0 14px 30px -10px rgb(var(--brand-rgb) / .85), 0 0 0 5px rgb(255 255 255 / .06);
-    -webkit-backdrop-filter: blur(10px) saturate(180%); backdrop-filter: blur(10px) saturate(180%);
+    color: #fff;
+    background: radial-gradient(circle at 50% 42%, rgb(255 255 255 / .06) 0 54%, rgb(255 255 255 / .28) 76%, #fff 100%);
+    border: 0;
+    box-shadow: inset 0 0 0 1.5px #fff, inset 0 0 0 3px rgb(186 230 255 / .45), inset 0 -1px 0 rgb(255 176 214 / .7), 0 12px 22px -8px rgb(0 0 0 / .5);
+    -webkit-backdrop-filter: blur(2.5px) saturate(165%); backdrop-filter: blur(2.5px) saturate(165%);
   }
   .lg-root .lg-tab-fab:active .lg-tab-fab-orb { transform: scale(.92); }
 }
@@ -655,14 +655,17 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
 @media (min-width: 769px) {
   .lg-root .lg-fab {
     position: fixed; z-index: 44; right: 28px; bottom: 28px; display: inline-flex; align-items: center; gap: 8px; min-height: 54px; padding: 0 24px 0 20px; border-radius: 999px;
-    font-weight: 800; font-size: 15px; color: var(--lg-glass-on);
-    background: linear-gradient(180deg, rgb(255 255 255 / .4) 0%, rgb(255 255 255 / .08) 48%, rgb(255 255 255 / 0) 52%, rgb(255 255 255 / .12) 100%), rgb(var(--lg-glass-tint) / .84);
-    border: 1px solid rgb(255 255 255 / .4);
-    box-shadow: inset 1.5px 1.5px 0 -0.5px rgb(255 255 255 / .85), inset 0 0 14px rgb(255 255 255 / .14), 0 20px 44px -14px rgb(var(--brand-rgb) / .85);
-    -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%);
+    font-weight: 800; font-size: 15px; color: #fff;
+    background: rgb(255 255 255 / .05);
+    border: 0;
+    text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+    box-shadow: inset 0 0 0 1.35px #fff, inset 0 1px 0 rgb(186 230 255 / .9), inset 0 -1px 0 rgb(255 176 214 / .75), 0 16px 30px -12px rgb(0 0 0 / .5);
+    -webkit-backdrop-filter: blur(3px) saturate(165%); backdrop-filter: blur(3px) saturate(165%);
   }
   .lg-root .lg-fab:hover { transform: translateY(-2px); }
+  .lg-root.lg-light .lg-fab { color: #0b1220; text-shadow: 0 1px 0 #fff; }
 }
+.lg-root.lg-light .lg-tab-fab-orb { color: #0b1220; }
 @media (prefers-reduced-motion: no-preference) { .lg-root .lg-fab { animation: lg-rise 420ms var(--lg-spring) both; } }
 
 /* "Bugün / Bu ay" glance card. */
