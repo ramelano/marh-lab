@@ -7,8 +7,8 @@
 
 /* Phones use the same clear lens. Motion off keeps the color field, just still. */
 @media (max-width: 768px) {
-  html[data-lg-transparency="full"] .lg-root:not(.lg-light) { --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.08); }
-  html[data-lg-transparency="full"] .lg-root.lg-light { --lg-blur-chrome: blur(3px) saturate(165%) brightness(1.04); }
+  html[data-lg-transparency="full"] .lg-root:not(.lg-light) { --lg-blur-chrome: blur(4px) saturate(190%) brightness(1.09) contrast(1.04); }
+  html[data-lg-transparency="full"] .lg-root.lg-light { --lg-blur-chrome: blur(4px) saturate(185%) brightness(1.06) contrast(1.04); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -130,9 +130,9 @@
   transform: translate3d(var(--lg-lens-x, 0px), var(--lg-lens-y, 0px), 0);
   background: rgb(255 255 255 / .03);
   box-shadow:
-    inset 0 1px 2px rgb(255 255 255 / .4),
-    inset 0 8px 14px -8px rgb(255 255 255 / .16),
-    inset 0 -8px 14px -10px rgb(0 0 0 / .22),
+    inset 0 1.5px 2px rgb(255 255 255 / .45),
+    inset 0 10px 18px -10px rgb(255 255 255 / .22),
+    inset 0 -8px 16px -10px rgb(130 210 255 / .16),
     0 8px 16px -12px rgb(0 0 0 / .35);
   -webkit-backdrop-filter: blur(2px) saturate(165%);
   backdrop-filter: blur(2px) saturate(165%);
@@ -141,10 +141,9 @@
 .lg-root.lg-light :is(.lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav)::before {
   background: rgb(255 255 255 / .1);
   box-shadow:
-    inset 0 1px 2px rgb(255 255 255 / .85),
-    inset 0 8px 14px -8px rgb(255 255 255 / .35),
-    inset 0 -8px 14px -10px rgb(31 38 135 / .08),
-    0 8px 16px -12px rgb(31 38 135 / .12);
+    inset 0 1.5px 2px rgb(255 255 255 / .7),
+    inset 0 10px 18px -10px rgb(255 255 255 / .32),
+    0 8px 16px -12px rgb(31 38 135 / .14);
 }
 .lg-root .lg-lens-instant::before { transition: none !important; }
 .lg-root :is(.lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav) > :is(button, a) {
@@ -188,21 +187,22 @@
   .lg-root :is(.member-mobile-dock-item, .member-mobile-dock-back) {
     min-height: 46px;
     border-radius: 18px;
-    border: 1px solid transparent;
+    border: none;
     color: var(--lg-text);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .08);
+    box-shadow: none;
   }
   .lg-root .member-mobile-dock-item:first-child { box-shadow: none; }
   .lg-root .member-mobile-dock-item.is-active,
   .lg-root .member-mobile-dock-item:focus-visible {
-    background: linear-gradient(180deg, rgb(255 255 255 / .28), rgb(255 255 255 / .06));
-    border-color: rgb(255 255 255 / .14);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .75), inset 0 -1px 0 rgb(255 255 255 / .22);
+    background: linear-gradient(180deg, rgb(255 255 255 / .16), rgb(255 255 255 / .04));
+    border: none;
+    box-shadow: inset 0 1.5px 2px rgb(255 255 255 / .45), inset 0 8px 16px -10px rgb(255 255 255 / .2);
     color: var(--lg-text);
   }
   .lg-root.lg-light .member-mobile-dock-item.is-active {
-    background: linear-gradient(180deg, #fff, rgb(255 255 255 / .55));
-    border-color: rgb(255 255 255 / .8);
+    background: linear-gradient(180deg, rgb(255 255 255 / .72), rgb(255 255 255 / .4));
+    border: none;
+    box-shadow: inset 0 1.5px 2px rgb(255 255 255 / .7), inset 0 8px 16px -10px rgb(255 255 255 / .28), 0 8px 16px -12px rgb(31 38 135 / .14);
     color: #0b1220;
   }
   .lg-root .member-mobile-dock-logout {
@@ -222,7 +222,7 @@
 @media (hover: hover) and (pointer: fine) and (max-width: 768px) {
   .lg-root .member-mobile-dock-item:hover {
     background: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / .05));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), inset 0 -1px 0 rgb(255 255 255 / .16);
+    box-shadow: inset 0 8px 12px -10px rgb(255 255 255 / .14);
   }
 }
 
@@ -264,23 +264,40 @@ html[data-lg-transparency="full"] .lg-root.lg-light :is(.lg-tab, .member-desktop
   text-shadow: 0 1px 0 rgb(255 255 255 / .85);
 }
 html[data-lg-density="yogun"][data-lg-transparency="full"] .lg-root :is(.lg-glass, .lg-fab, .lg-tab-fab-orb) {
-  box-shadow: inset 0 1px 3px rgb(255 255 255 / .36), inset 0 10px 18px -8px rgb(255 255 255 / .16), inset 0 -10px 18px -10px rgb(0 0 0 / .3), var(--lg-shadow-lg) !important;
+  box-shadow: var(--lg-bevel), var(--lg-shadow-lg) !important;
 }
 
-/* Directional droplet rim: light only on the top-left curve, a faint bounce opposite. Sides stay open. */
-html[data-lg-transparency="full"] .lg-root :is(.lg-stat, .lg-glance, .kpi-card, .admin-card, .panel-box, .member-box, .fx-card, .fx-panel, .fx-kpis > div, .fx-sheet, .firm-summary-modal, .lg-tab-fab-orb) {
+/* Borderless droplet: no closed stroke. Light sits on the curves only. */
+html[data-lg-transparency="full"] .lg-root :is(.lg-stat, .lg-glance, .kpi-card, .admin-card, .panel-box, .member-box, .fx-card, .fx-panel, .fx-kpis > div, .fx-sheet, .firm-summary-modal, .lg-tab-fab-orb, .lg-glass) {
   position: relative;
-  border: 1px solid transparent !important;
+  border: none !important;
 }
-html[data-lg-transparency="full"] .lg-root .lg-fab { border: 1px solid transparent !important; }
-html[data-lg-transparency="full"] .lg-root :is(.lg-stat, .lg-glance, .kpi-card, .admin-card, .panel-box, .member-box, .fx-card, .fx-panel, .fx-kpis > div, .fx-sheet, .firm-summary-modal, .lg-fab, .lg-tab-fab-orb)::after {
+html[data-lg-transparency="full"] .lg-root .lg-fab { border: none !important; }
+html[data-lg-transparency="full"] .lg-root :is(.lg-stat, .lg-glance, .kpi-card, .admin-card, .panel-box, .member-box, .fx-card, .fx-panel, .fx-kpis > div, .fx-sheet, .firm-summary-modal, .lg-fab, .lg-tab-fab-orb, .lg-glass)::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 3;
   border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(135deg, var(--lg-rim-hi) 0%, rgb(255 255 255 / .08) 20%, transparent 42%, transparent 62%, var(--lg-rim-lo) 100%);
+  padding: 1.35px;
+  background: var(--lg-meniscus, linear-gradient(145deg, rgb(255 255 255 / .52) 0%, rgb(255 255 255 / .16) 14%, transparent 40%, transparent 58%, rgb(180 230 255 / .28) 84%, rgb(255 220 190 / .24) 100%));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+html[data-lg-transparency="full"] .lg-root :is([class*="rounded-2xl"], [class*="rounded-3xl"]):is(.bg-slate-900, [class*="bg-slate-900/"]) {
+  position: relative;
+  border: none !important;
+}
+html[data-lg-transparency="full"] .lg-root :is([class*="rounded-2xl"], [class*="rounded-3xl"]):is(.bg-slate-900, [class*="bg-slate-900/"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  padding: 1.35px;
+  background: var(--lg-meniscus, linear-gradient(145deg, rgb(255 255 255 / .52) 0%, rgb(255 255 255 / .16) 14%, transparent 40%, transparent 58%, rgb(180 230 255 / .28) 84%, rgb(255 220 190 / .24) 100%));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -338,12 +355,41 @@ html[data-lg-transparency="reduced"] .lg-root .lg-refract {
   }
 }
 
+/* ---------- Custom wallpaper (IndexedDB). Aurora stays when this is off. ---------- */
+.lg-wallpaper,
+.lg-wallpaper-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+html[data-lg-wallpaper="custom"] .lg-wallpaper {
+  display: block;
+  z-index: -2;
+  background-color: #0a0f24;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+html[data-lg-wallpaper="custom"] .lg-wallpaper-scrim {
+  display: block;
+  z-index: -1;
+  background: rgb(4 6 20 / calc(var(--lg-wallpaper-scrim, 12) * 1%));
+}
+html[data-lg-wallpaper="custom"] .lg-root.lg-light .lg-wallpaper-scrim {
+  background: rgb(255 255 255 / calc(var(--lg-wallpaper-veil, 10) * 1%));
+}
+html[data-lg-wallpaper="custom"] .lg-root::before,
+html[data-lg-wallpaper="custom"] .lg-root::after { opacity: 0; }
+
 @media print {
+  .lg-wallpaper,
+  .lg-wallpaper-scrim,
   .lg-root::before,
   .lg-root::after,
   .lg-root :is(.lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav)::before,
   .lg-root :is(.lg-stat, .fx-kpis > div, .kpi-card, .firm-summary-modal, .fx-sheet)::before,
-  .lg-root :is(.lg-glass, .lg-stat, .lg-glance, .kpi-card, .admin-card, .fx-card, .fx-panel, .fx-sheet, .firm-summary-modal, .lg-fab, .lg-tab-fab-orb)::after { display: none !important; content: none !important; }
+  .lg-root :is(.lg-glass, .lg-stat, .lg-glance, .kpi-card, .admin-card, .fx-card, .fx-panel, .fx-sheet, .firm-summary-modal, .lg-fab, .lg-tab-fab-orb)::after { display: none !important; content: none !important; background: none !important; }
   html[data-lg-transparency="full"] .lg-root :is(.fx-sheet, .lg-stat, .kpi-card, .firm-summary-modal) {
     transform: none !important;
     -webkit-backdrop-filter: none !important;
@@ -356,4 +402,11 @@ html[data-lg-transparency="reduced"] .lg-root .lg-refract {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+}
+
+/* On-screen A4 preview is not print, so hide the photo and scrim while the sheet is open. */
+.lg-root:has(.print-modal-shell) :is(.lg-wallpaper, .lg-wallpaper-scrim),
+.lg-root:has(.a4-sheet) :is(.lg-wallpaper, .lg-wallpaper-scrim) {
+  display: none !important;
+  background: none !important;
 }
