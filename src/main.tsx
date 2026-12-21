@@ -8,6 +8,7 @@ import "./round2-fixes.css";
 import "./glass-prefs.css";
 import "./liquid-glass-surface.css";
 import "./member-admin-parity.css";
+import "./filled-button-text.css";
 import { startLiquidRefraction } from "./lib/liquid-refraction";
 import { startLiquidLens, startLiquidTilt } from "./lib/liquid-motion";
 

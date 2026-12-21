@@ -1,0 +1,43 @@
+/* Filled accent buttons share one text tone: --brand-on, chosen so the solid
+   accent and the tinted-glass fill both keep WCAG AA (>= 4.5:1). Semantic
+   income/expense/WhatsApp/danger buttons keep their own white labels.
+   A4 preview and print output are not restyled. */
+
+@media not print {
+  .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500):not(.a4-sheet *):not(.member-desktop-nav *),
+  .lg-root .admin-shell :is(.admin-primary, .admin-mark, .profile-avatar, .summary-avatar):not(.a4-sheet *),
+  .lg-root .fx-btn.is-primary:not(.is-in):not(.is-out),
+  .lg-root .fx-chips.is-select button.is-active,
+  .lg-root .fx-steps li.is-current b,
+  .lg-root .glass-wallpaper-upload,
+  .lg-root .lg-empty-cta,
+  .lg-root .lg-mark:not(:has(img)),
+  .lg-root .lg-tab-fab-orb,
+  .lp .lp-btn-primary {
+    color: var(--brand-on, #0b1020) !important;
+    text-shadow: none;
+  }
+
+  .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500):not(.a4-sheet *):not(.member-desktop-nav *) :is(svg),
+  .lg-root .admin-shell .admin-primary :is(svg),
+  .lp .lp-btn-primary :is(svg) {
+    color: inherit;
+  }
+
+  /* Cookie / demo primary actions sit on amber, so they keep a dark label. */
+  .mx-btn-primary {
+    color: #1c1302 !important;
+  }
+
+  /* Semantic sky stays dark-on-light-blue in both themes (white on #0284c7 is 4.1:1).
+     Emerald uses dark text on the bright dark-theme fill and white on the darker light-theme fill. */
+  .lg-root :is(button, a, label).bg-sky-500:not(.a4-sheet *):not(.member-desktop-nav *) {
+    color: #0b1020 !important;
+  }
+  .lg-root.lg-dark :is(button, a, label).bg-emerald-500:not(.a4-sheet *):not(.member-desktop-nav *) {
+    color: #0b1020 !important;
+  }
+  .lg-root.lg-light :is(button, a, label).bg-emerald-500:not(.a4-sheet *):not(.member-desktop-nav *) {
+    color: #ffffff !important;
+  }
+}
