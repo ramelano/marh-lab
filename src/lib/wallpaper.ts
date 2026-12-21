@@ -50,6 +50,16 @@ export function adminWallpaperKey() {
   return "admin";
 }
 
+/**
+ * Landing (and the login overlay on it) always uses Aurora.
+ * Member and admin keep their own IndexedDB keys so a custom photo stays inside that panel.
+ */
+export function wallpaperKeyForView(viewMode: string, username = ""): string | null {
+  if (viewMode === "admin") return adminWallpaperKey();
+  if (viewMode === "member") return memberWallpaperKey(username);
+  return null;
+}
+
 export interface WallpaperBackend {
   read(key: string): Promise<WallpaperSnapshot | null>;
   write(key: string, value: WallpaperSnapshot): Promise<void>;

@@ -16,6 +16,7 @@ import {
   saveWallpaperImage,
   saveWallpaperScrim,
   setWallpaperOpenerForTests,
+  wallpaperKeyForView,
 } from "../wallpaper";
 
 beforeEach(() => {
@@ -42,6 +43,15 @@ describe("wallpaper settings", () => {
     expect(fitWithin(4000, 2000)).toEqual({ width: 1920, height: 960, scale: 0.48 });
     expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600, scale: 1 });
     expect(fitWithin(0, 0).width).toBe(1);
+  });
+
+  it("keeps landing on Aurora and scopes custom photos to member or admin", () => {
+    expect(wallpaperKeyForView("landing", "kondes_metal")).toBeNull();
+    expect(wallpaperKeyForView("landing")).toBeNull();
+    expect(wallpaperKeyForView("member", "kondes_metal")).toBe(memberWallpaperKey("kondes_metal"));
+    expect(wallpaperKeyForView("member", "Ornek")).toBe("member:ornek");
+    expect(wallpaperKeyForView("admin", "kondes_metal")).toBe(adminWallpaperKey());
+    expect(wallpaperKeyForView("admin")).not.toBe(wallpaperKeyForView("member", "kondes_metal"));
   });
 
   it("keeps image and scrim per key, then reset restores Aurora", async () => {
