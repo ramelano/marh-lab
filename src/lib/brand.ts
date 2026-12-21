@@ -110,20 +110,20 @@ export const LIGHT_UNDER = "#e8eef8";
 
 /**
  * Tinted-glass primary buttons: the accent is drawn at GLASS_TINT_ALPHA over the glass.
- * Returns the fill (nudged when needed) whose blended result still gives 4.5:1 text.
+ * The label always uses the same `--brand-on` tone as the solid accent fill; the glass
+ * tint is nudged only when that shared tone would otherwise drop below 4.5:1.
  */
 export function glassTint(color: string, under: string, alpha = GLASS_TINT_ALPHA) {
-  const base = normalizeHexColor(color) || PRODUCT_BRAND.accent;
+  const solid = accessibleFill(normalizeHexColor(color) || PRODUCT_BRAND.accent);
+  const on = readableTextOn(solid);
+  const toward = on === ON_LIGHT_TEXT ? "#ffffff" : "#000000";
   const blendOf = (fill: string) => mixHex(under, fill, alpha);
   for (let step = 0; step <= 40; step++) {
-    for (const toward of ["#000000", "#ffffff"]) {
-      const fill = mixHex(base, toward, step / 40);
-      const blended = blendOf(fill);
-      const on = readableTextOn(blended);
-      if (contrastRatio(blended, on) >= 4.5) return { fill, on, blended };
-    }
+    const fill = mixHex(solid, toward, step / 40);
+    const blended = blendOf(fill);
+    if (contrastRatio(blended, on) >= 4.5 && contrastRatio(fill, on) >= 4.5) return { fill, on, blended };
   }
-  return { fill: "#000000", on: ON_DARK_TEXT, blended: blendOf("#000000") };
+  return { fill: toward, on, blended: blendOf(toward) };
 }
 
 function rgbTriple(hex: string) {

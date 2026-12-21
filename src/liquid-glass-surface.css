@@ -244,7 +244,6 @@ html[data-lg-transparency="full"] .lg-root :is(.fx-export-menu, .member-mobile-d
   -webkit-backdrop-filter: var(--lg-blur);
   backdrop-filter: var(--lg-blur);
 }
-html[data-lg-transparency="full"] .lg-root:not(.lg-light) :is(button, a, label):is(.bg-amber-500, .bg-violet-500) { color: #fff !important; }
 html[data-lg-transparency="full"] .lg-root :is(button, a, label):is(.bg-amber-500, .bg-violet-500, .bg-sky-500, .bg-emerald-500) {
   -webkit-backdrop-filter: blur(3px) saturate(165%);
   backdrop-filter: blur(3px) saturate(165%);

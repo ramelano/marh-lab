@@ -68,7 +68,8 @@ html[data-lg-transparency="reduced"] .lg-root .fx-sheet { background: #1a2142 !i
 html[data-lg-transparency="reduced"] .lg-root.lg-light .fx-sheet { background: #ffffff !important; }
 
 /* Ayarlar sayfaları: WCAG AA kontrast (daha önce denetlenmemiş ekranlar) */
-.lg-root.lg-dark :is(button[aria-pressed="true"].bg-sky-500, button[aria-pressed="true"].bg-violet-500) { background-color: #0b55c4 !important; background-image: none !important; color: #ffffff !important; }
-.lg-root .bg-sky-500.text-slate-950, .lg-root label.bg-sky-500 { background-color: #075985 !important; background-image: none !important; color: #ffffff !important; }
+.lg-root.lg-dark :is(button[aria-pressed="true"].bg-sky-500, button[aria-pressed="true"].bg-violet-500) { color: var(--brand-on, #0b1020) !important; }
+.lg-root .bg-sky-500.text-slate-950, .lg-root label.bg-sky-500 { color: #0b1020 !important; }
+.lg-root.lg-light .bg-sky-500.text-slate-950, .lg-root.lg-light label.bg-sky-500 { color: #0b1020 !important; }
 .lg-root.lg-light .admin-shell .admin-main :is(label, .profile-settings-card label, .admin-form-grid label) { color: #334155 !important; }
 .lg-root.lg-light .admin-shell .admin-main b { color: #0f172a; }

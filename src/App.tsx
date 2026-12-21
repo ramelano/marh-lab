@@ -42,6 +42,8 @@ import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparenc
 import { GlassSettingsCard, type WallpaperSettingsProps } from "./components/GlassSettingsCard";
 import { adminWallpaperKey, compressWallpaperFile, lightVeilForScrim, memberWallpaperKey, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
 import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
+import { defaultMarhLabRoute, parseMarhLabRoute, resolveOpeningRoute, serializeMarhLabRoute, type MarhLabRoute } from "./lib/route";
+import { hasRememberedUsername, migrateRememberedLogin, readRememberedUsername, writeRememberedUsername } from "./lib/remember-login";
 const routeOverlayIsOnboarding = () => { try { return new URLSearchParams(window.location.hash.split("?")[1] || "").get("overlay") === "onboarding"; } catch { return false; } };
 import {
   customerFromCloud,
@@ -127,48 +129,15 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
-type MarhLabRoute = {
-  viewMode: "landing" | "member" | "admin";
-  memberTab: string;
-  adminSection: string;
-  overlay: "login" | "pdf" | "finance" | "cutting" | "onboarding" | "logout" | "member-menu" | null;
-  adminDrawer: boolean;
-};
-
 const APP_HISTORY_KEY = "__marhlab_app_route";
-const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "settings"]);
-const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile", "sales-billing", "sales-packages", "sales-demos", "sales-announcements", "security-logins", "security-alerts"]);
 
-function defaultMarhLabRoute(): MarhLabRoute {
-  return { viewMode: "landing", memberTab: "home", adminSection: "overview", overlay: null, adminDrawer: false };
-}
-
-function parseMarhLabRoute(locationLike: Pick<Location, "hash" | "search"> = window.location): MarhLabRoute {
-  const fallback = defaultMarhLabRoute();
-  const rawHash = locationLike.hash.replace(/^#/, "");
-  const hashUrl = rawHash.startsWith("/") ? new URL(rawHash, "https://marhlab.local") : null;
-  const path = hashUrl?.pathname || "/";
-  const params = hashUrl?.searchParams || new URLSearchParams(locationLike.search);
-  const segments = path.split("/").filter(Boolean);
-  const viewMode = segments[0] === "member" || segments[0] === "admin" ? segments[0] : "landing";
-  const route: MarhLabRoute = { ...fallback, viewMode };
-  if (viewMode === "member") route.memberTab = MEMBER_TABS.has(segments[1]) ? segments[1] : "home";
-  if (viewMode === "admin") route.adminSection = ADMIN_SECTIONS.has(segments[1]) ? segments[1] : "overview";
-  const overlay = params.get("overlay");
-  if (["login", "pdf", "finance", "cutting", "onboarding", "logout", "member-menu"].includes(overlay || "")) route.overlay = overlay as MarhLabRoute["overlay"];
-  route.adminDrawer = params.get("drawer") === "1" || (viewMode === "admin" && segments[2]?.startsWith("drawer"));
-  // Adres boşsa doğrudan giriş ekranı açılır; tanıtım sayfası #/landing ile erişilebilir.
-  if ((!rawHash || rawHash === "/") && !locationLike.search) route.overlay = "login";
-  return route;
-}
-
-function serializeMarhLabRoute(route: MarhLabRoute) {
-  const path = route.viewMode === "member" ? `/member/${route.memberTab}` : route.viewMode === "admin" ? `/admin/${route.adminSection}` : "/landing";
-  const params = new URLSearchParams();
-  if (route.overlay) params.set("overlay", route.overlay);
-  if (route.adminDrawer) params.set("drawer", "1");
-  const query = params.toString();
-  return `#${path}${query ? `?${query}` : ""}`;
+function openingSession() {
+  const tenantSession = readAppSession();
+  const adminSession = hasAdminAuditSession();
+  return {
+    tenantAllowed: routeAllowed("member", { tenantSession, adminSession, supportSession: false }),
+    adminAllowed: adminSession,
+  };
 }
 
 // ============================================================================
@@ -1818,7 +1787,7 @@ export default function App() {
     applyRoute(next, payload);
   };
   useEffect(() => {
-    const initial = parseMarhLabRoute(window.location);
+    const initial = resolveOpeningRoute(window.location, openingSession());
     const initialLegal = parseLegalHash(window.location.hash);
     window.history.replaceState({ [APP_HISTORY_KEY]: true, route: initial }, "", initialLegal ? window.location.hash : serializeMarhLabRoute(initial));
     applyRoute(initial);
@@ -1835,12 +1804,10 @@ export default function App() {
   }, []);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("marhlab.remember.login") || "null");
-      if (saved?.username) setLoginUser(String(saved.username));
-      // Eski sürümler şifreyi de saklıyordu: yalnız kullanıcı adını bırak.
-      if (saved && "password" in saved) {
-        if (saved.username) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: String(saved.username) }));
-        else localStorage.removeItem("marhlab.remember.login");
+      const remembered = migrateRememberedLogin();
+      if (remembered) {
+        setLoginUser(remembered);
+        setRememberLogin(true);
       }
       for (let index = localStorage.length - 1; index >= 0; index -= 1) {
         const key = localStorage.key(index) || "";
@@ -1958,7 +1925,7 @@ export default function App() {
 
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
-  const [rememberLogin, setRememberLogin] = useState(false);
+  const [rememberLogin, setRememberLogin] = useState(() => (typeof window === "undefined" ? false : hasRememberedUsername()));
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingForm, setOnboardingForm] = useState({ companyName: "", logoUrl: "", ownerName: "", phone: "", email: "", cityDistrict: "", address: "" });
 
@@ -2478,7 +2445,12 @@ export default function App() {
     if (nextTab === memberTab) { closeOverlay(); return; }
     requestMemberNavigation(nextTab);
   };
-  const openLoginModal = () => navigateRoute({ overlay: "login" });
+  const openLoginModal = () => {
+    const remembered = readRememberedUsername();
+    if (remembered) setLoginUser(remembered);
+    setRememberLogin(Boolean(remembered));
+    navigateRoute({ overlay: "login" });
+  };
   const closeOverlay = () => navigateRoute({ overlay: null });
   const openFinanceCustomer = (customer) => {
     setFinanceCustomer(customer);
@@ -2681,6 +2653,7 @@ export default function App() {
     if (u === "marhlab-admin") {
       const adminSession = supabase ? await createAdminAuditSession(u, p) : null;
       if (adminSession) {
+        writeRememberedUsername(u, rememberLogin);
         setLoginError("");
         setAdminCloudReady(false);
         void recordAdminAudit({ actor: u, action: "login", module: "authentication", details: "Yönetici oturumu açıldı." });
@@ -2730,6 +2703,7 @@ export default function App() {
     }
     if (firm) {
       const normalized = u.toLowerCase();
+      writeRememberedUsername(normalized, rememberLogin);
       writeAppSession(normalized, via);
       setAdminSupportFirm(null);
       setActiveTenantUsername(normalized);
@@ -3349,7 +3323,7 @@ export default function App() {
       {demoDialogOpen && <DemoRequestDialog onClose={() => setDemoDialogOpen(false)} />}
       {legalDoc && <LegalPage doc={legalDoc} onClose={closeLegal} />}
       {viewMode !== "admin" && <CookieBanner />}
-      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={rememberLogin} onChange={(e) => setRememberLogin(e.target.checked)} className="accent-amber-500" /> Kullanıcı adım bu cihazda hatırlansın</label><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { if (rememberLogin) localStorage.setItem("marhlab.remember.login", JSON.stringify({ username: activeTenantUsername })); else localStorage.removeItem("marhlab.remember.login"); const wasSupport = Boolean(adminSupportFirm); clearAppSession(); void (wasSupport ? Promise.resolve() : Promise.resolve(recordMemberEvent("logout")).catch(() => undefined)).finally(() => { void signOutTenant(); }); loginEventSentRef.current = false; setMemberGate({ status: "idle" }); setAdminSupportFirm(null); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: "login" }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
+      {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { const wasSupport = Boolean(adminSupportFirm); clearAppSession(); void (wasSupport ? Promise.resolve() : Promise.resolve(recordMemberEvent("logout")).catch(() => undefined)).finally(() => { void signOutTenant(); }); loginEventSentRef.current = false; setMemberGate({ status: "idle" }); setAdminSupportFirm(null); const remembered = readRememberedUsername(); setLoginUser(remembered); setRememberLogin(Boolean(remembered)); setLoginPass(""); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
       {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
@@ -3545,7 +3519,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }}
+                    onClick={() => navigateRoute({ overlay: "logout" })}
                     title="Çıkış Yap"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
                   >
@@ -3618,7 +3592,7 @@ export default function App() {
                   <ArrowLeft className="w-4 h-4" />
                   <span>Geri</span>
                 </button>
-                <button type="button" className="member-mobile-dock-logout" onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }}>
+                <button type="button" className="member-mobile-dock-logout" onClick={() => navigateRoute({ overlay: "logout" })}>
                   <LogOut className="w-4 h-4" aria-hidden="true" />
                   <span>Çıkış Yap</span>
                 </button>
@@ -5006,7 +4980,7 @@ export default function App() {
                     <div className="w-10 h-10 shrink-0 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center"><LogOut className="w-5 h-5" aria-hidden="true" /></div>
                     <div><h2 className="text-sm font-bold text-white">Oturum</h2><p className="text-xs text-slate-400 mt-1">Bu cihazdaki üye oturumunu güvenli şekilde kapatın.</p></div>
                   </div>
-                  <button type="button" onClick={() => { setRememberLogin(Boolean(localStorage.getItem("marhlab.remember.login"))); navigateRoute({ overlay: "logout" }); }} className="member-settings-logout inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold transition">
+                  <button type="button" onClick={() => navigateRoute({ overlay: "logout" })} className="member-settings-logout inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold transition">
                     <LogOut className="w-4 h-4" aria-hidden="true" /> Çıkış Yap
                   </button>
                 </div>
@@ -5175,6 +5149,16 @@ export default function App() {
                   className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none"
                 />
               </div>
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  id="login-remember"
+                  type="checkbox"
+                  checked={rememberLogin}
+                  onChange={(e) => setRememberLogin(e.target.checked)}
+                  className="accent-amber-500"
+                />
+                <span>Beni hatırla — kullanıcı adımı bu cihazda hatırla</span>
+              </label>
               {loginError && <p role="alert" className="text-xs text-rose-400 font-medium">{loginError}</p>}
 
               <button

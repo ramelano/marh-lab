@@ -41,8 +41,8 @@
 .lp-btn-sm { min-height: 40px; padding: 0 16px; font-size: 13px; }
 .lp-btn-lg { min-height: 54px; padding: 0 26px; font-size: 16px; }
 .lp-btn-primary {
-  color: #fff;
-  background: linear-gradient(180deg, rgb(255 255 255 / .38) 0%, rgb(255 255 255 / .08) 48%, rgb(255 255 255 / 0) 52%, rgb(255 255 255 / .12) 100%), linear-gradient(135deg, rgb(10 132 255 / .92), rgb(94 92 230 / .88));
+  color: var(--brand-on, #0b1020);
+  background: linear-gradient(180deg, rgb(255 255 255 / .38) 0%, rgb(255 255 255 / .08) 48%, rgb(255 255 255 / 0) 52%, rgb(255 255 255 / .12) 100%), linear-gradient(135deg, rgb(10 132 255 / .92), rgb(126 125 235 / .90));
   box-shadow: inset 1.5px 1.5px 0 -0.5px rgb(255 255 255 / .8), inset -1px -1px 0 rgb(255 255 255 / .2), inset 0 0 14px rgb(255 255 255 / .14), 0 16px 36px -14px rgb(10 132 255 / .85);
   text-shadow: 0 1px 1px rgb(0 0 40 / .35);
 }

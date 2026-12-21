@@ -85,8 +85,7 @@
 .lg-light .fx-tag.is-portfolio { color: #1e3a8a; }
 
 /* Birincil düğmeler ve logo rozetleri: beyaz metin için yeterince koyu mavi (≥ 4.5:1) */
-.lg-root .admin-shell :is(.admin-primary, .admin-mark, .profile-avatar) { background: linear-gradient(180deg, #1f6fe0, #0b55c4) !important; border-color: #0b55c4 !important; color: #fff !important; }
-.lg-root .admin-shell .admin-primary:hover { background: linear-gradient(180deg, #1a63cc, #0948aa) !important; }
+.lg-root .admin-shell :is(.admin-primary, .admin-mark, .profile-avatar) { color: var(--brand-on, #0b1020) !important; }
 .lg-root .admin-shell .admin-mark img { background: #fff; }
 /* AdminExtras istatistik kartları ve modüller */
 .lg-root.lg-light .admin-shell .ax-stat { background: rgb(255 255 255 / .7) !important; border-color: rgb(15 23 42 / .1) !important; }

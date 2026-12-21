@@ -50,12 +50,17 @@ describe("brand helpers", () => {
 
   it("keeps tinted-glass button text at AA on dark and light glass", () => {
     for (const color of ["#0a84ff", "#f59e0b", "#8b5cf6", "#10b981", "#f97316", "#123456", "#f5e50b", "#ffffff"]) {
+      const on = brandCssVars(color)["--brand-on"];
       for (const under of [DARK_UNDER, LIGHT_UNDER]) {
         const tint = glassTint(color, under);
+        expect(tint.on).toBe(on);
         expect(contrastRatio(tint.blended, tint.on)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(tint.fill, tint.on)).toBeGreaterThanOrEqual(4.5);
       }
     }
     expect(brandCssVars("#0a84ff")["--brand-glass-dark"]).toMatch(/^\d+ \d+ \d+$/);
+    expect(brandCssVars("#0a84ff")["--brand-glass-on-dark"]).toBe(brandCssVars("#0a84ff")["--brand-on"]);
+    expect(brandCssVars("#8b5cf6")["--brand-glass-on-light"]).toBe(brandCssVars("#8b5cf6")["--brand-on"]);
   });
 
   it("builds firm initials", () => {
