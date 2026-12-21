@@ -40,7 +40,7 @@ import "./extras.css";
 import "./landing.css";
 import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, adminGlassKey, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
 import { GlassSettingsCard, type WallpaperSettingsProps } from "./components/GlassSettingsCard";
-import { adminWallpaperKey, compressWallpaperFile, lightVeilForScrim, memberWallpaperKey, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
+import { compressWallpaperFile, lightVeilForScrim, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, wallpaperKeyForView, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
 import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
 import { defaultMarhLabRoute, parseMarhLabRoute, resolveOpeningRoute, serializeMarhLabRoute, type MarhLabRoute } from "./lib/route";
 import { hasRememberedUsername, migrateRememberedLogin, readRememberedUsername, writeRememberedUsername } from "./lib/remember-login";
@@ -2008,7 +2008,7 @@ export default function App() {
     if (viewMode === "admin") { setAdminGlassPrefs(next); writeGlassPrefs(adminGlassKey(), next); }
     else { setMemberGlassPrefs(next); writeGlassPrefs(memberGlassKey(firmSettings.username), next); }
   };
-  const wallpaperKey = viewMode === "admin" ? adminWallpaperKey() : memberWallpaperKey(firmSettings.username || "");
+  const wallpaperKey = wallpaperKeyForView(viewMode, firmSettings.username || "");
   const wallpaperUrlRef = useRef<string | null>(null);
   const [wallpaperView, setWallpaperView] = useState<{ active: boolean; url: string | null; scrim: number; busy: boolean }>({ active: false, url: null, scrim: DEFAULT_WALLPAPER_SCRIM, busy: false });
   const showWallpaper = (image: Blob | null, scrim: number) => {
@@ -2019,6 +2019,10 @@ export default function App() {
   };
   useEffect(() => {
     let cancelled = false;
+    if (!wallpaperKey) {
+      showWallpaper(null, DEFAULT_WALLPAPER_SCRIM);
+      return () => { cancelled = true; };
+    }
     void readWallpaper(wallpaperKey).then((record) => { if (!cancelled) showWallpaper(record.image, record.scrim); }).catch(() => { if (!cancelled) showWallpaper(null, DEFAULT_WALLPAPER_SCRIM); });
     return () => { cancelled = true; };
     // showWallpaper is stable enough for a key change; the url ref is revoked on the next apply.
@@ -2037,6 +2041,7 @@ export default function App() {
     scrim: wallpaperView.scrim,
     busy: wallpaperView.busy,
     onFile: (file) => {
+      if (!wallpaperKey) return;
       if (file.type && !file.type.startsWith("image/")) { showToast("Yalnızca görsel dosyası yüklenebilir."); return; }
       if (file.size > 25 * 1024 * 1024) { showToast("Görsel çok büyük. 25 MB altı bir fotoğraf seçin."); return; }
       setWallpaperView((current) => ({ ...current, busy: true }));
@@ -2050,9 +2055,11 @@ export default function App() {
       });
     },
     onReset: () => {
+      if (!wallpaperKey) return;
       void resetWallpaper(wallpaperKey).then((record) => showWallpaper(record.image, record.scrim)).catch(() => showWallpaper(null, DEFAULT_WALLPAPER_SCRIM));
     },
     onScrim: (scrim) => {
+      if (!wallpaperKey) return;
       setWallpaperView((current) => ({ ...current, scrim }));
       void saveWallpaperScrim(wallpaperKey, scrim);
     },
