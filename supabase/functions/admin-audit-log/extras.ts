@@ -20,7 +20,7 @@ const usernamePattern = /^[a-z0-9._-]{3,40}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 24 * 60 * 60 * 1000;
 export const RETENTION_DAYS = 180;
-const LEGAL_DEFAULTS = { service_name: "MARH-LAB Software", controller_name: "", contact_email: "rhakandurmaz@gmail.com", address: "", phone: "", kep: "", mersis: "" };
+const LEGAL_DEFAULTS = { service_name: "MARH-LAB Software", controller_name: "", contact_email: "durmazdurmaz982@gmail.com", address: "", phone: "", kep: "", mersis: "" };
 
 function uuid(value: unknown) { return typeof value === "string" && uuidPattern.test(value) ? value : null; }
 function text(value: unknown, max: number) {

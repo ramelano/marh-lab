@@ -47,7 +47,7 @@ describe("legal texts", () => {
     expect(k).toContain("GitHub Pages");
     expect(k).toContain("md. 11");
     expect(k).toContain("[Veri sorumlusu bilgisi eklenecek]");
-    expect(k).toContain("rhakandurmaz@gmail.com");
+    expect(k).toContain("durmazdurmaz982@gmail.com");
   });
   it("privacy text lists the actual storage keys", () => {
     const p = flat(privacyDocument(info));

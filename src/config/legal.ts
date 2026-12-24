@@ -23,7 +23,7 @@ export type LegalInfo = {
 export const LEGAL_DEFAULTS: LegalInfo = {
   service_name: "MARH-LAB Software",
   controller_name: "",
-  contact_email: "rhakandurmaz@gmail.com",
+  contact_email: "durmazdurmaz982@gmail.com",
   address: "",
   phone: "",
   kep: "",
