@@ -2,7 +2,7 @@
 // ön muhasebe extras (kasa/banka hesapları, virmanlar, taksitler, tekrarlayan
 // giderler). Version 1 files (no "version" field) are still accepted.
 
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 
 export type BackupFinanceExtras = { accounts: any[]; transfers: any[]; installments: any[]; recurring: any[]; parties?: any[]; bills?: any[]; cheques?: any[]; cashCounts?: any[] };
 const EXTRA_KEYS = ["accounts", "transfers", "installments", "recurring", "parties", "bills", "cheques", "cashCounts"] as const;
@@ -16,6 +16,10 @@ export type BackupInput = {
   deletedFinanceIds: string[];
   deletedFinanceAt?: Record<string, string>;
   financeExtras?: BackupFinanceExtras | null;
+  glassOrders?: any[];
+  glassPrices?: any[];
+  glassPayments?: any[];
+  workshopSettings?: Record<string, any> | null;
 };
 
 export type ParsedBackup = {
@@ -28,6 +32,10 @@ export type ParsedBackup = {
   deletedFinanceIds?: string[];
   deletedFinanceAt?: Record<string, string>;
   financeExtras?: BackupFinanceExtras;
+  glassOrders?: any[];
+  glassPrices?: any[];
+  glassPayments?: any[];
+  workshopSettings?: Record<string, any>;
   warnings: string[];
 };
 
@@ -60,6 +68,10 @@ export function buildBackup(input: BackupInput, now = new Date()) {
       cheques: input.financeExtras?.cheques || [],
       cashCounts: input.financeExtras?.cashCounts || [],
     },
+    glassOrders: input.glassOrders || [],
+    glassPrices: input.glassPrices || [],
+    glassPayments: input.glassPayments || [],
+    workshopSettings: input.workshopSettings || {},
   };
 }
 
@@ -100,6 +112,10 @@ export function parseBackup(raw: unknown): ParsedBackup {
     quotes: listField(data, "quotes", "Teklif", warnings),
     trash: listField(data, "trash", "Çöp kutusu", warnings),
     financeEntries: listField(data, "financeEntries", "Muhasebe", warnings),
+    glassOrders: listField(data, "glassOrders", "Cam siparişi", warnings),
+    glassPrices: listField(data, "glassPrices", "Cam fiyat listesi", warnings),
+    glassPayments: listField(data, "glassPayments", "Camcı ödemesi", warnings),
+    workshopSettings: data.workshopSettings && typeof data.workshopSettings === "object" && !Array.isArray(data.workshopSettings) ? data.workshopSettings : undefined,
     deletedFinanceIds: deletedRaw ? deletedRaw.map((value: unknown) => String(value)) : undefined,
     deletedFinanceAt,
     warnings,
