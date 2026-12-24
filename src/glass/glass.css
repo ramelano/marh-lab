@@ -1,0 +1,105 @@
+.glass-money {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.glass-order-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 720px;
+}
+
+.glass-order-table th,
+.glass-order-table td {
+  padding: 0.45rem 0.4rem;
+  border-bottom: 1px solid rgb(30 41 59);
+  vertical-align: middle;
+}
+
+.glass-order-table input,
+.glass-order-table select {
+  width: 100%;
+  min-width: 0;
+  border-radius: 0.6rem;
+  background: rgb(2 6 23);
+  border: 1px solid rgb(51 65 85);
+  color: white;
+  font-size: 0.75rem;
+  padding: 0.45rem 0.5rem;
+}
+
+.glass-print-root {
+  display: none;
+}
+
+@media print {
+  body.glass-print-mode .no-print,
+  body.glass-print-mode .lg-tabbar,
+  body.glass-print-mode .lg-fab,
+  body.glass-print-mode header,
+  body.glass-print-mode footer,
+  body.glass-print-mode .member-mobile-dock {
+    display: none !important;
+  }
+
+  body.glass-print-mode .glass-print-root {
+    display: block !important;
+    position: static !important;
+    background: #fff !important;
+    color: #0f172a !important;
+  }
+
+  body.glass-print-mode .glass-print-sheet {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto;
+    padding: 12mm;
+    background: #fff;
+    color: #0f172a;
+  }
+
+  body.glass-print-mode.glass-ink-saver .glass-print-pane {
+    background: #fff !important;
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
+  }
+}
+
+.glass-print-sheet {
+  background: #fff;
+  color: #0f172a;
+}
+
+.quote-profit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+}
+
+.quote-profit-row b,
+.quote-profit-row span {
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.glass-line-cards {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .glass-order-table-wrap {
+    display: none;
+  }
+  .glass-line-cards {
+    display: grid;
+    gap: 0.75rem;
+  }
+}
