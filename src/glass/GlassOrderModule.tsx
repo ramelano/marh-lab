@@ -360,6 +360,12 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   const fillFromQuote = (quote: QuoteLike | null, force: boolean) => {
     if (!quote) { showToast("Önce bağlı teklifi seçin."); return; }
     const filled = applyQuoteToGlassOrder(order, quote, workshop, { fillLines: force || glassLinesAreBlank(order.lines), prices, salePrice: quote.salePrice });
+    const matchedCustomer = customers.find((row) => String(row.name || "").toLocaleLowerCase("tr") === String(quote.customerName || "").toLocaleLowerCase("tr"));
+    if (matchedCustomer) {
+      filled.customerId = matchedCustomer.id;
+      filled.customerPhone = filled.customerPhone || matchedCustomer.phone || "";
+      filled.customerAddress = filled.customerAddress || matchedCustomer.address || matchedCustomer.addresses?.[0] || "";
+    }
     if ((force || glassLinesAreBlank(order.lines)) && glassLinesAreBlank(filled.lines)) {
       showToast("Teklifte cam ölçüsü bulunamadı.");
     } else if (force || glassLinesAreBlank(order.lines)) {

@@ -362,7 +362,7 @@ export function applyQuoteToGlassOrder(
     customerPhone: String(quote.customerPhone || order.customerPhone || ""),
     customerAddress: String(quote.customerAddress || order.customerAddress || ""),
     projectTitle: String(quote.projectTitle || order.projectTitle || ""),
-    jobName: order.jobName || String(quote.projectTitle || quote.orderCode || ""),
+    jobName: String(quote.projectTitle || quote.orderCode || order.jobName || ""),
   };
   const sale = options.salePrice ?? quote.salePrice;
   if (sale != null && Number.isFinite(Number(sale))) next.salePrice = Math.max(0, Number(sale));

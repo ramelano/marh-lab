@@ -234,6 +234,8 @@ describe("teklif kalemlerinden cam satırı", () => {
       items: [{ widthCm: 200, heightCm: 140, panels: 4, glassType: "8mm", glassColor: "Şeffaf" }],
     }, workshop, { prices });
     expect(kept.quoteId).toBe("quote-demo-2");
+    expect(kept.jobName).toBe("PRJ-KEEP");
+    expect(kept.projectTitle).toBe("Katlanır Cam Balkon");
     expect(kept.lines[0].widthMm).toBe(2794);
     const forced = applyQuoteToGlassOrder(filled, {
       id: "quote-demo-2",
