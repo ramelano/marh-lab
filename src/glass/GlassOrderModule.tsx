@@ -34,6 +34,10 @@ type QuoteLike = { id: string; orderCode?: string; customerName?: string; custom
 
 type Props = {
   companyName: string;
+  companyEmail?: string;
+  companyPhone?: string;
+  contactName?: string;
+  logoUrl?: string;
   customers: CustomerLike[];
   quotes: QuoteLike[];
   prices: GlassSupplierPrice[];
@@ -64,7 +68,7 @@ function newOrder(existing: GlassOrder[], workshop: WorkshopSettings): GlassOrde
   });
 }
 
-export function GlassOrderModule({ companyName, customers, quotes, prices, orders, payments, workshop, cloudHint, openOrderId, onOpenOrderConsumed, onPrices, onOrders, onPayments, showToast }: Props) {
+export function GlassOrderModule({ companyName, companyEmail, companyPhone, contactName, logoUrl, customers, quotes, prices, orders, payments, workshop, cloudHint, openOrderId, onOpenOrderConsumed, onPrices, onOrders, onPayments, showToast }: Props) {
   const liveOrders = orders.filter((row) => !row.isDeleted);
   const livePrices = prices.filter((row) => !row.isDeleted);
   const [view, setView] = useState<"orders" | "prices" | "debt">("orders");
@@ -130,6 +134,10 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
     const { generateGlassOrderPdf } = await import("../lib/glass-order-pdf");
     return generateGlassOrderPdf(order, {
       companyName,
+      companyEmail,
+      companyPhone,
+      contactName,
+      logoUrl,
       prices: livePrices,
       inkSaver,
       includeSupplierCost,
@@ -347,50 +355,71 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
       {printOrder && (
         <div className="glass-print-root">
           <article className="glass-print-sheet">
-            <header style={{ display: "flex", justifyContent: "space-between", gap: 12, borderBottom: "2px solid #0f172a", paddingBottom: 8 }}>
-              <div>
-                <div style={{ fontSize: 11, letterSpacing: 1, fontWeight: 800 }}>CAM SİPARİŞİ</div>
-                <h1 style={{ margin: "4px 0 0", fontSize: 22 }}>{companyName || "MARH-LAB Software"}</h1>
+            <header className="glass-print-head">
+              <div className="glass-print-brand">
+                <b>{companyName || "MARH-LAB Software"}</b>
+                {contactName ? <div>{contactName}</div> : null}
+                {companyPhone ? <div>{companyPhone}</div> : null}
+                {companyEmail ? <div>{companyEmail}</div> : null}
               </div>
-              <div style={{ textAlign: "right", fontSize: 12 }}>
-                <div><b>Sipariş Kodu:</b> {printOrder.orderCode}</div>
-                <div><b>Tarih:</b> {printOrder.createdAt ? new Date(printOrder.createdAt).toLocaleDateString("tr-TR") : "—"}</div>
-                <div><b>Teslim Tarihi:</b> {printOrder.deliveryDate || "—"}</div>
+              <div className="glass-print-title">
+                <div>CAM SİPARİŞİ</div>
+                <span>{printOrder.createdAt ? new Date(printOrder.createdAt).toLocaleDateString("tr-TR") : ""}</span>
+              </div>
+              <div className="glass-print-logo">
+                {logoUrl ? <img src={logoUrl} alt="" /> : <span>{(companyName || "ML").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase("tr-TR")}</span>}
               </div>
             </header>
-            <section style={{ marginTop: 12, fontSize: 12 }}>
-              <h2 style={{ fontSize: 13, margin: "0 0 6px" }}>Müşteri Bilgileri</h2>
-              <div>Müşteri: {printOrder.customerName || "—"}</div>
-              <div>Telefon: {printOrder.customerPhone || "—"}</div>
-              <div>Adres: {printOrder.customerAddress || "—"}</div>
-              <div>Proje Adı: {printOrder.projectTitle || printOrder.jobName || "—"}</div>
+            <section className="glass-print-meta">
+              <div>
+                <h2>Müşteri Bilgileri</h2>
+                <div><span>Ad Soyad</span><b>{printOrder.customerName || "—"}</b></div>
+                <div><span>Telefon</span><b>{printOrder.customerPhone || "—"}</b></div>
+                <div><span>Adres</span><b>{printOrder.customerAddress || "—"}</b></div>
+              </div>
+              <div>
+                <h2>Proje Bilgileri</h2>
+                <div><span>Proje Adı</span><b>{printOrder.projectTitle || printOrder.jobName || "—"}</b></div>
+                <div><span>Sipariş Kodu</span><b>{printOrder.orderCode}</b></div>
+                <div><span>Teslim Tarihi</span><b>{printOrder.deliveryDate ? printOrder.deliveryDate.split("-").reverse().join(".") : "—"}</b></div>
+              </div>
             </section>
-            <h2 style={{ fontSize: 13, margin: "14px 0 6px" }}>CAM ÖLÇÜLERİ</h2>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+            <table className="glass-print-table">
               <thead>
+                <tr><th colSpan={7} className="glass-print-banner">CAM ÖLÇÜLERİ</th></tr>
                 <tr>
-                  {["#", "EN (mm)", "BOY (mm)", "ADET", "M²", "CAM RENGİ", "ÖZELLİK", "DELİK", "NOT"].map((h) => <th key={h} className="glass-print-pane" style={{ border: "1px solid #94a3b8", padding: 4, background: inkSaver ? "#fff" : "#e2e8f0" }}>{h}</th>)}
+                  {["EN", "BOY", "ADET", "M2", "CAM RENGİ", "CAM", "DELİK"].map((h) => <th key={h}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
-                {printOrder.lines.map((line, index) => (
+                {printOrder.lines.map((line) => (
                   <tr key={line.id}>
-                    <td className="glass-print-pane" style={{ border: "1px solid #94a3b8", padding: 4, background: inkSaver ? "#fff" : "#f8fafc" }}>{index + 1}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.widthMm}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.heightMm}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.quantity}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{lineM2(line).toFixed(2)}</td>
-                    <td className="glass-print-pane" style={{ border: "1px solid #94a3b8", padding: 4, background: inkSaver ? "#fff" : "#e0f2fe" }}>{line.glassColor}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.glassFeature}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.holeNote || "—"}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.note || "—"}</td>
+                    <td>{line.widthMm}</td>
+                    <td>{line.heightMm}</td>
+                    <td>{line.quantity}</td>
+                    <td>{lineM2(line).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td>{line.glassColor}</td>
+                    <td>
+                      <div>{line.glassFeature}</div>
+                      {line.note ? <small>{line.note}</small> : null}
+                    </td>
+                    <td>{line.holeNote || ""}</td>
                   </tr>
                 ))}
+                <tr className="glass-print-total">
+                  <td></td>
+                  <td>TOPLAM</td>
+                  <td>{summarizeGlassLines(printOrder.lines).totalQty} Adet</td>
+                  <td>{summarizeGlassLines(printOrder.lines).totalM2.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²</td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                </tr>
               </tbody>
             </table>
-            <p style={{ marginTop: 10, fontWeight: 800 }}>TOPLAM ADET: {summarizeGlassLines(printOrder.lines).totalQty} &nbsp; TOPLAM M²: {summarizeGlassLines(printOrder.lines).totalM2.toFixed(2)}</p>
-            {printOrder.notes ? <p style={{ marginTop: 6, fontSize: 12 }}>Not: {printOrder.notes}</p> : null}
-            {includeSupplierCost ? <p style={{ marginTop: 6, fontSize: 12 }}>Camcıya ödenecek: {formatTl(calcGlassOrderCost(printOrder, livePrices).payable)}</p> : null}
+            {printOrder.notes ? <div className="glass-print-note"><b>Sipariş Notu</b><div>{printOrder.notes}</div></div> : null}
+            {includeSupplierCost ? <p className="glass-print-cost">Camcıya ödenecek: {formatTl(calcGlassOrderCost(printOrder, livePrices).payable)}</p> : null}
+            <footer className="glass-print-foot">{companyName || "MARH-LAB Software"}</footer>
           </article>
         </div>
       )}

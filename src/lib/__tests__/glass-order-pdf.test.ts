@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPdfFromJpegPages,
+  formatGlassM2,
+  formatGlassOrderDate,
+  glassCamLines,
   glassOrderPdfFilename,
   sanitizeGlassOrderPdfFilename,
   splitGlassOrderLinesForPages,
+  usableLogoUrl,
 } from "../glass-order-pdf";
 
 const TINY_JPEG = Uint8Array.from(atob("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDAQ4SERATGCgaGBYWGDejR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wgARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xQAFQEAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AVN//2Q="), (ch) => ch.charCodeAt(0));
@@ -68,5 +72,28 @@ describe("cam siparişi PDF", () => {
     expect(pages[0]).toHaveLength(10);
     expect(pages[1]).toHaveLength(12);
     expect(pages[2]).toEqual([22, 23, 24]);
+  });
+
+  it("tarihi GG.AA.YYYY ve m² değerini Türkçe virgülle yazar", () => {
+    expect(formatGlassOrderDate("2026-12-24T00:00:00.000Z")).toBe("24.12.2026");
+    expect(formatGlassOrderDate("2026-12-30")).toBe("30.12.2026");
+    expect(formatGlassM2(4.59)).toBe("4,59");
+    expect(formatGlassM2(12)).toBe("12,00");
+  });
+
+  it("CAM sütununda kalınlık, işlem ve satır notunu ayırır", () => {
+    expect(glassCamLines({ glassFeature: "8mm Temperli + Rodaj", note: "Salon cephesi" })).toEqual([
+      { text: "8 mm" },
+      { text: "Temper+Rodaj" },
+      { text: "Salon cephesi", muted: true },
+    ]);
+    expect(glassCamLines({ glassFeature: "4+12+4 Isıcam Temper+Rodaj", note: "" }).map((row) => row.text)).toEqual(["4+12+4 Cam", "Temper+Rodaj"]);
+  });
+
+  it("yalnızca kullanılabilir logo adreslerini kabul eder", () => {
+    expect(usableLogoUrl("data:image/png;base64,abc")).toBe("data:image/png;base64,abc");
+    expect(usableLogoUrl("https://cdn.ornekfirma.test/logo.png")).toBe("https://cdn.ornekfirma.test/logo.png");
+    expect(usableLogoUrl("javascript:alert(1)")).toBe("");
+    expect(usableLogoUrl("")).toBe("");
   });
 });
