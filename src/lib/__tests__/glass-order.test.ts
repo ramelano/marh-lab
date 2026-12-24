@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyQuoteToGlassOrder,
+  buildGlassLinesFromQuoteItems,
+  buildGlassOrderFromQuote,
   calcGlassM2,
   calcGlassOrderCost,
   duplicateGlassOrder,
   emptyGlassLine,
+  findLiveGlassOrderForQuote,
   formatGlassWhatsApp,
+  glassLinesAreBlank,
   jobGlassProfit,
   matchSupplierPrice,
   nextGlassOrderCode,
@@ -16,6 +21,8 @@ import {
   supplierPayableTotal,
   type GlassOrder,
 } from "../glass-order";
+import { glassCutSizeMm } from "../cutting";
+import { DEFAULT_WORKSHOP_SETTINGS } from "../workshop-settings";
 
 const prices = starterSupplierPrices("2026-12-24T00:00:00.000Z");
 
@@ -143,5 +150,102 @@ describe("sipariş yardımcıları", () => {
 
   it("sonraki cam sipariş kodunu üretir", () => {
     expect(nextGlassOrderCode([{ orderCode: "CAM00007" }])).toBe("CAM00008");
+  });
+});
+
+describe("teklif kalemlerinden cam satırı", () => {
+  const workshop = { cutAllowanceMm: DEFAULT_WORKSHOP_SETTINGS.cutAllowanceMm };
+
+  it("tek cepheyi glassCutSizeMm payıyla EN × BOY × ADET satırına çevirir", () => {
+    const item = { widthCm: 200, heightCm: 140, panels: 4, quantity: 1, glassColor: "Şeffaf", glassType: "8mm", facadeName: "1. Salon Cephesi" };
+    const cut = glassCutSizeMm(item.widthCm, item.heightCm, item.panels, workshop.cutAllowanceMm);
+    const lines = buildGlassLinesFromQuoteItems([item], workshop, { prices });
+    expect(cut).toEqual({ widthMm: 480, heightMm: 1360, quantity: 4 });
+    expect(lines).toHaveLength(1);
+    expect(lines[0].widthMm).toBe(cut.widthMm);
+    expect(lines[0].heightMm).toBe(cut.heightMm);
+    expect(lines[0].quantity).toBe(cut.quantity);
+    expect(lines[0].note).toBe("1. Salon Cephesi");
+    expect(lines[0].glassColor).toBe("Şeffaf");
+    expect(lines[0].glassFeature).toBe("8mm Temperli");
+  });
+
+  it("birden fazla cepheyi ayrı satırlara böler ve kopya adedini çarpar", () => {
+    const lines = buildGlassLinesFromQuoteItems([
+      { widthCm: 490, heightCm: 230, panels: 7, quantity: 1, glassColor: "Füme", glassType: "8mm", facadeName: "1. Ön Balkon" },
+      { widthCm: 560, heightCm: 240, panels: 3, quantity: 2, glassColor: "Şeffaf+Füme", glassType: "4+12+4", facadeName: "2. Yan Balkon" },
+    ], workshop, { prices });
+    expect(lines).toHaveLength(2);
+    expect(lines[0].quantity).toBe(7);
+    expect(lines[0].glassColor).toBe("Füme");
+    expect(lines[0].glassFeature).toBe("8mm Temperli");
+    expect(lines[1].quantity).toBe(6);
+    expect(lines[1].note).toBe("2. Yan Balkon");
+    expect(lines[1].glassColor).toBe("Şeffaf+Füme");
+    expect(lines[1].glassFeature).toBe("4+12+4 Isıcam");
+    const summary = summarizeGlassLines(lines);
+    expect(summary.totalQty).toBe(13);
+    expect(summary.totalM2).toBeGreaterThan(0);
+  });
+
+  it("teklif cam rengini tedarikçi m² fiyatıyla eşler ve borcu hesaplar", () => {
+    const order = buildGlassOrderFromQuote({
+      id: "quote-demo-1",
+      orderCode: "PRJ-DEMO",
+      customerName: "Demo Müşteri",
+      projectTitle: "Katlanır Cam Balkon",
+      items: [{ widthCm: 200, heightCm: 140, panels: 4, quantity: 1, glassColor: "Bronz", glassType: "8mm", facadeName: "1. Teras" }],
+    }, [], DEFAULT_WORKSHOP_SETTINGS, { salePrice: 18000, prices });
+    const cost = calcGlassOrderCost(order, prices);
+    expect(order.quoteId).toBe("quote-demo-1");
+    expect(order.quoteCode).toBe("PRJ-DEMO");
+    expect(order.salePrice).toBe(18000);
+    expect(order.lines[0].glassColor).toBe("Bronz");
+    expect(cost.unitPrice).toBe(980);
+    expect(cost.totalM2).toBeGreaterThan(0);
+    expect(cost.payable).toBe(Math.round(cost.totalM2 * 980));
+  });
+
+  it("eksik ölçü, sıfır boyut ve geçersiz kalemleri atlar; panels < 1 değerini 1 kabul eder", () => {
+    expect(buildGlassLinesFromQuoteItems(null, workshop)).toEqual([]);
+    expect(buildGlassLinesFromQuoteItems([], workshop)).toEqual([]);
+    expect(buildGlassLinesFromQuoteItems([
+      { widthCm: 0, heightCm: 140, panels: 3 },
+      { widthCm: 200, heightCm: 0, panels: 3 },
+      { widthCm: "x", heightCm: 140, panels: 2 },
+      null,
+      "bozuk",
+    ], workshop)).toEqual([]);
+    const recovered = buildGlassLinesFromQuoteItems([
+      { widthCm: 200, heightCm: 140, panels: 0, quantity: 1, glassColor: "Şeffaf", glassType: "8mm" },
+    ], { cutAllowanceMm: 20 });
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0].quantity).toBe(1);
+    expect(recovered[0].widthMm).toBe(glassCutSizeMm(200, 140, 1, 20).widthMm);
+  });
+
+  it("boş ölçü satırını tanır ve dolu satırları teklifle sessizce ezmez", () => {
+    expect(glassLinesAreBlank([emptyGlassLine()])).toBe(true);
+    expect(glassLinesAreBlank([emptyGlassLine({ widthMm: 800, heightMm: 600 })])).toBe(false);
+    const filled = sampleOrder();
+    const kept = applyQuoteToGlassOrder(filled, {
+      id: "quote-demo-2",
+      orderCode: "PRJ-KEEP",
+      items: [{ widthCm: 200, heightCm: 140, panels: 4, glassType: "8mm", glassColor: "Şeffaf" }],
+    }, workshop, { prices });
+    expect(kept.quoteId).toBe("quote-demo-2");
+    expect(kept.lines[0].widthMm).toBe(2794);
+    const forced = applyQuoteToGlassOrder(filled, {
+      id: "quote-demo-2",
+      items: [{ widthCm: 200, heightCm: 140, panels: 4, glassType: "8mm", glassColor: "Şeffaf" }],
+    }, workshop, { fillLines: true, prices });
+    expect(forced.lines[0].widthMm).toBe(480);
+  });
+
+  it("aynı teklife bağlı silinmemiş cam siparişini bulur", () => {
+    const live = sampleOrder({ quoteId: "quote-demo-3" });
+    const deleted = sampleOrder({ id: "33333333-3333-4333-8333-333333333333", quoteId: "quote-demo-3", isDeleted: true });
+    expect(findLiveGlassOrderForQuote([deleted, live], "quote-demo-3")?.id).toBe(live.id);
+    expect(findLiveGlassOrderForQuote([deleted], "quote-demo-3")).toBeNull();
   });
 });
