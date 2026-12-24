@@ -28,7 +28,7 @@ import { applyProfitMargin, nextProjectCode, normalizeWorkshopSettings, profitPc
 import { glassCutSizeMm, optimizeProfileCuts as optimizeProfileCutsLib } from "./lib/cutting";
 import { estimateQuoteProfit, quoteMatchesSearch, quoteMatchesSystem } from "./lib/quote-profit";
 import { fetchGlassCloud, mergeGlassCloud, readLocalGlassBundle, syncGlassCloud, writeLocalGlassBundle } from "./lib/glass-store";
-import { normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
+import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
 import { WorkshopSettingsCard } from "./glass/WorkshopSettingsCard";
 import { QuoteFilters, QuoteMoney, type QuoteStatusFilter } from "./glass/QuoteFilters";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
@@ -2148,6 +2148,7 @@ export default function App() {
   const [glassOrders, setGlassOrders] = useState<GlassOrder[]>(() => readLocalGlassBundle(DEFAULT_FIRM_SETTINGS.username).orders);
   const [glassPayments, setGlassPayments] = useState<GlassOrderPayment[]>(() => readLocalGlassBundle(DEFAULT_FIRM_SETTINGS.username).payments);
   const [glassCloudSupported, setGlassCloudSupported] = useState(false);
+  const [glassFocusOrderId, setGlassFocusOrderId] = useState<string | null>(null);
   const [profitTier, setProfitTier] = useState<ProfitTier>("retail");
   const [customerSearch, setCustomerSearch] = useState("");
   const [financeCustomer, setFinanceCustomer] = useState(null);
@@ -2508,6 +2509,26 @@ export default function App() {
   const calcQuoteTotals = (items, discount = 0, vat = false) => calcQuoteTotalsPure(items, discount, vat, firmSettings.vatRate);
 
   const quoteTotal = (q) => calcQuoteTotals(Array.isArray(q?.items) ? q.items : [], q?.discountPercent, q?.vatIncluded).grandTotal;
+  const openGlassOrderFromQuote = (quote) => {
+    if (!quote?.id) return;
+    const existing = findLiveGlassOrderForQuote(glassOrders, quote.id);
+    if (existing) {
+      setGlassFocusOrderId(existing.id);
+      requestMemberNavigation("glass");
+      showToast(`${existing.orderCode} cam siparişi açıldı.`);
+      return;
+    }
+    const customer = customers.find((row) => String(row.name || "").toLocaleLowerCase("tr") === String(quote.customerName || "").toLocaleLowerCase("tr"));
+    const order = buildGlassOrderFromQuote(quote, glassOrders.filter((row) => !row.isDeleted), workshopSettings, {
+      customerId: customer?.id || "",
+      salePrice: quoteTotal(quote),
+      prices: glassPrices,
+    });
+    setGlassOrders((prev) => [order, ...prev]);
+    setGlassFocusOrderId(order.id);
+    requestMemberNavigation("glass");
+    showToast(`${order.orderCode} cam siparişi tekliften oluşturuldu.`);
+  };
 
   const financialSummary = useMemo(() => {
     return calcQuoteTotals(effectiveItems, discountPercent, vatIncluded);
@@ -4445,12 +4466,14 @@ export default function App() {
                 <GlassOrderModule
                   companyName={firmSettings.companyName || "MARH-LAB Software"}
                   customers={customers}
-                  quotes={quotes}
+                  quotes={quotes.map((quote) => ({ ...quote, salePrice: quoteTotal(quote) }))}
                   prices={glassPrices}
                   orders={glassOrders}
                   payments={glassPayments}
                   workshop={workshopSettings}
                   cloudHint={glassCloudSupported ? "Cam siparişleri bu firma için buluta da yazılır." : "Cam siparişleri bu cihazda saklanır. Bulut tabloları henüz yoksa yerel kayıtlar kullanılmaya devam eder."}
+                  openOrderId={glassFocusOrderId}
+                  onOpenOrderConsumed={() => setGlassFocusOrderId(null)}
                   onPrices={setGlassPrices}
                   onOrders={setGlassOrders}
                   onPayments={setGlassPayments}
@@ -4532,6 +4555,14 @@ export default function App() {
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                                 Düzenle
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openGlassOrderFromQuote(q)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                Cam Siparişi Oluştur
                               </button>
                             </div>
 
@@ -4656,6 +4687,14 @@ export default function App() {
                               >
                                 <Copy className="w-3.5 h-3.5" />
                                 Aynı Müşteriye Yeni Teklif
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openGlassOrderFromQuote(q)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                Cam Siparişi
                               </button>
                             </div>
 

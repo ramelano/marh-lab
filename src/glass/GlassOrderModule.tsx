@@ -1,15 +1,17 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Copy, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
 import {
   GLASS_COLORS,
   GLASS_FEATURES,
   GLASS_ORDER_STATUS_LABELS,
   GLASS_PAYMENT_STATUS_LABELS,
+  applyQuoteToGlassOrder,
   calcGlassOrderCost,
   compactTl,
   duplicateGlassOrder,
   emptyGlassLine,
   formatTl,
+  glassLinesAreBlank,
   glassWhatsAppUrl,
   jobGlassProfit,
   lineM2,
@@ -23,11 +25,12 @@ import {
   type GlassOrderPayment,
   type GlassOrderStatus,
   type GlassSupplierPrice,
+  type QuoteGlassItem,
 } from "../lib/glass-order";
 import type { WorkshopSettings } from "../lib/workshop-settings";
 
 type CustomerLike = { id: string; name: string; phone?: string; address?: string; addresses?: string[] };
-type QuoteLike = { id: string; orderCode?: string; customerName?: string; customerPhone?: string; customerAddress?: string; projectTitle?: string; status?: string };
+type QuoteLike = { id: string; orderCode?: string; customerName?: string; customerPhone?: string; customerAddress?: string; projectTitle?: string; status?: string; items?: QuoteGlassItem[]; salePrice?: number };
 
 type Props = {
   companyName: string;
@@ -38,6 +41,8 @@ type Props = {
   payments: GlassOrderPayment[];
   workshop: WorkshopSettings;
   cloudHint: string;
+  openOrderId?: string | null;
+  onOpenOrderConsumed?: () => void;
   onPrices: (next: GlassSupplierPrice[]) => void;
   onOrders: (next: GlassOrder[]) => void;
   onPayments: (next: GlassOrderPayment[]) => void;
@@ -59,7 +64,7 @@ function newOrder(existing: GlassOrder[], workshop: WorkshopSettings): GlassOrde
   });
 }
 
-export function GlassOrderModule({ companyName, customers, quotes, prices, orders, payments, workshop, cloudHint, onPrices, onOrders, onPayments, showToast }: Props) {
+export function GlassOrderModule({ companyName, customers, quotes, prices, orders, payments, workshop, cloudHint, openOrderId, onOpenOrderConsumed, onPrices, onOrders, onPayments, showToast }: Props) {
   const liveOrders = orders.filter((row) => !row.isDeleted);
   const livePrices = prices.filter((row) => !row.isDeleted);
   const [view, setView] = useState<"orders" | "prices" | "debt">("orders");
@@ -73,6 +78,13 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
   const editing = liveOrders.find((row) => row.id === editingId) || null;
   const printOrder = liveOrders.find((row) => row.id === printId) || null;
   const payable = supplierPayableTotal(liveOrders, livePrices, payments);
+
+  useEffect(() => {
+    if (!openOrderId) return;
+    setView("orders");
+    setEditingId(openOrderId);
+    onOpenOrderConsumed?.();
+  }, [openOrderId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLocaleLowerCase("tr");
@@ -239,9 +251,11 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
           customers={customers}
           quotes={quotes}
           payments={payments}
+          workshop={workshop}
           inkSaver={inkSaver}
           onInkSaver={setInkSaver}
           onChange={saveOrder}
+          showToast={showToast}
           onBack={() => setEditingId(null)}
           onPaste={() => setPasteOpen(true)}
           onDuplicate={() => {
@@ -307,7 +321,7 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
                     <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{lineM2(line).toFixed(2)}</td>
                     <td className="glass-print-pane" style={{ border: "1px solid #94a3b8", padding: 4, background: inkSaver ? "#fff" : "#e0f2fe" }}>{line.glassColor}</td>
                     <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.glassFeature}</td>
-                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{line.holeNote || "—"}</td>
+                    <td style={{ border: "1px solid #94a3b8", padding: 4 }}>{[line.note, line.holeNote].filter(Boolean).join(" • ") || "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -320,12 +334,13 @@ export function GlassOrderModule({ companyName, customers, quotes, prices, order
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onInkSaver, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
   quotes: QuoteLike[];
   payments: GlassOrderPayment[];
+  workshop: WorkshopSettings;
   inkSaver: boolean;
   onInkSaver: (value: boolean) => void;
   onChange: (order: GlassOrder) => void;
@@ -335,11 +350,29 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
   onPrint: () => void;
   onDelete: () => void;
   companyName: string;
+  showToast: (msg: string) => void;
 }) {
   const cost = calcGlassOrderCost(order, prices);
   const balance = orderBalance(order, prices, payments);
   const profit = jobGlassProfit(order, prices);
   const patchLine = (id: string, patch: Partial<GlassOrder["lines"][number]>) => onChange({ ...order, lines: order.lines.map((line) => line.id === id ? { ...line, ...patch } : line) });
+  const linkedQuote = quotes.find((row) => String(row.id) === String(order.quoteId)) || null;
+  const fillFromQuote = (quote: QuoteLike | null, force: boolean) => {
+    if (!quote) { showToast("Önce bağlı teklifi seçin."); return; }
+    const filled = applyQuoteToGlassOrder(order, quote, workshop, { fillLines: force || glassLinesAreBlank(order.lines), prices, salePrice: quote.salePrice });
+    const matchedCustomer = customers.find((row) => String(row.name || "").toLocaleLowerCase("tr") === String(quote.customerName || "").toLocaleLowerCase("tr"));
+    if (matchedCustomer) {
+      filled.customerId = matchedCustomer.id;
+      filled.customerPhone = filled.customerPhone || matchedCustomer.phone || "";
+      filled.customerAddress = filled.customerAddress || matchedCustomer.address || matchedCustomer.addresses?.[0] || "";
+    }
+    if ((force || glassLinesAreBlank(order.lines)) && glassLinesAreBlank(filled.lines)) {
+      showToast("Teklifte cam ölçüsü bulunamadı.");
+    } else if (force || glassLinesAreBlank(order.lines)) {
+      showToast("Cam ölçüleri tekliften dolduruldu.");
+    }
+    onChange(filled);
+  };
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
@@ -368,13 +401,22 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
         <label className="text-[11px] text-slate-400">Müşteri adı<input className={inputClass + " mt-1"} value={order.customerName} onChange={(e) => onChange({ ...order, customerName: e.target.value })} /></label>
         <label className="text-[11px] text-slate-400">Bağlı teklif
           <select className={inputClass + " mt-1"} value={order.quoteId} onChange={(e) => {
-            const quote = quotes.find((row) => String(row.id) === e.target.value);
-            onChange({ ...order, quoteId: e.target.value, quoteCode: quote?.orderCode || "", customerName: quote?.customerName || order.customerName, customerPhone: quote?.customerPhone || order.customerPhone, customerAddress: quote?.customerAddress || order.customerAddress, projectTitle: quote?.projectTitle || order.projectTitle });
+            const quote = quotes.find((row) => String(row.id) === e.target.value) || null;
+            if (!quote) {
+              onChange({ ...order, quoteId: "", quoteCode: "" });
+              return;
+            }
+            fillFromQuote(quote, false);
           }}>
             <option value="">Teklif bağlama</option>
             {quotes.map((quote) => <option key={quote.id} value={quote.id}>{quote.orderCode} • {quote.customerName}</option>)}
           </select>
         </label>
+        {linkedQuote && !glassLinesAreBlank(order.lines) && (
+          <div className="flex items-end">
+            <button type="button" onClick={() => fillFromQuote(linkedQuote, true)} className="w-full rounded-xl bg-sky-500/20 border border-sky-500/30 px-3 py-2 text-xs font-bold text-sky-200">Ölçüleri Tekliften Doldur</button>
+          </div>
+        )}
         <label className="text-[11px] text-slate-400">Teslim tarihi<input className={inputClass + " mt-1"} type="date" value={order.deliveryDate} onChange={(e) => onChange({ ...order, deliveryDate: e.target.value })} /></label>
         <label className="text-[11px] text-slate-400">Sipariş durumu
           <select className={inputClass + " mt-1"} value={order.orderStatus} onChange={(e) => onChange({ ...order, orderStatus: e.target.value as GlassOrderStatus })}>
@@ -396,6 +438,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
             <div className="grid grid-cols-1 gap-2">
               <select className={inputClass} value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{GLASS_COLORS.map((color) => <option key={color}>{color}</option>)}</select>
               <select className={inputClass} value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{GLASS_FEATURES.map((feature) => <option key={feature}>{feature}</option>)}</select>
+              <input className={inputClass} value={line.note} onChange={(e) => patchLine(line.id, { note: e.target.value })} placeholder="Cephe / not (opsiyonel)" />
               <input className={inputClass} value={line.holeNote} onChange={(e) => patchLine(line.id, { holeNote: e.target.value })} placeholder="Delik (opsiyonel)" />
             </div>
             <button type="button" className="text-xs font-bold text-rose-300" onClick={() => onChange({ ...order, lines: order.lines.filter((row) => row.id !== line.id) })}>Satırı sil</button>
@@ -406,7 +449,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
         <table className="glass-order-table text-xs">
           <thead>
             <tr className="text-slate-400">
-              <th>EN (mm)</th><th>BOY (mm)</th><th>ADET</th><th>M2</th><th>CAM RENGİ</th><th>CAM ÖZELLİK</th><th>DELİK</th><th></th>
+              <th>EN (mm)</th><th>BOY (mm)</th><th>ADET</th><th>M2</th><th>CAM RENGİ</th><th>CAM ÖZELLİK</th><th>CEPHE</th><th>DELİK</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -418,6 +461,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
                 <td className="glass-money text-sky-300 font-bold">{lineM2(line).toFixed(2)}</td>
                 <td><select value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{GLASS_COLORS.map((color) => <option key={color}>{color}</option>)}</select></td>
                 <td><select value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{GLASS_FEATURES.map((feature) => <option key={feature}>{feature}</option>)}</select></td>
+                <td><input value={line.note} onChange={(e) => patchLine(line.id, { note: e.target.value })} placeholder="cephe" /></td>
                 <td><input value={line.holeNote} onChange={(e) => patchLine(line.id, { holeNote: e.target.value })} placeholder="opsiyonel" /></td>
                 <td><button type="button" className="text-rose-300" onClick={() => onChange({ ...order, lines: order.lines.filter((row) => row.id !== line.id) })} aria-label="Satırı sil"><Trash2 className="w-4 h-4" /></button></td>
               </tr>
@@ -425,7 +469,12 @@ function OrderEditor({ order, prices, customers, quotes, payments, inkSaver, onI
           </tbody>
         </table>
       </div>
-      <button type="button" onClick={() => onChange({ ...order, lines: [...order.lines, emptyGlassLine({ id: crypto.randomUUID(), glassColor: order.lines[0]?.glassColor, glassFeature: order.lines[0]?.glassFeature })] })} className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white">+ Satır ekle</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onChange({ ...order, lines: [...order.lines, emptyGlassLine({ id: crypto.randomUUID(), glassColor: order.lines[0]?.glassColor, glassFeature: order.lines[0]?.glassFeature })] })} className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white">+ Satır ekle</button>
+        {linkedQuote && (
+          <button type="button" onClick={() => fillFromQuote(linkedQuote, true)} className="rounded-xl bg-sky-500/20 border border-sky-500/30 px-3 py-2 text-xs font-bold text-sky-200">Ölçüleri Tekliften Doldur</button>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl bg-slate-950 p-3 min-w-0"><div className="text-[11px] text-slate-500">TOPLAM ADET</div><div className="glass-money font-black text-white">{cost.totalQty}</div></div>
