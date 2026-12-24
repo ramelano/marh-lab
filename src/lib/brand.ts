@@ -10,7 +10,7 @@ export const PRODUCT_BRAND = {
   tagline: "Cam balkon firmaları için teklif, CAD ve muhasebe",
   accent: "#0a84ff",
   /** Sales / onboarding WhatsApp number (international format, digits only). */
-  salesWhatsApp: String(env.VITE_SALES_WHATSAPP || "905052766969").replace(/\D/g, ""),
+  salesWhatsApp: String(env.VITE_SALES_WHATSAPP || "447454172204").replace(/\D/g, ""),
 };
 
 export function salesWhatsAppUrl(message: string) {
