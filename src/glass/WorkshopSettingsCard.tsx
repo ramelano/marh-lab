@@ -111,6 +111,21 @@ export function WorkshopSettingsCard({ settings, onChange }: Props) {
         {toggle("pdfGlassWhite", "PDF'te camları beyaz göster")}
         {toggle("pdfShowProjectFeatures", "PDF'te proje özelliklerini göster")}
       </div>
+
+      <div className="space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">Camcı paylaşımı</h3>
+        <Field label="Varsayılan Camcı WhatsApp Numarası">
+          <input
+            className={inputClass}
+            value={settings.supplierWhatsapp}
+            onChange={(e) => onChange({ supplierWhatsapp: e.target.value })}
+            placeholder="905XXXXXXXXX"
+            inputMode="tel"
+            autoComplete="tel"
+          />
+        </Field>
+        <p className="text-[11px] text-slate-500">Cam siparişi WhatsApp metni bu numaraya açılır. Teklif paylaşımı müşteri kartındaki numarayı kullanır.</p>
+      </div>
     </section>
   );
 }

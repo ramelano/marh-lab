@@ -442,8 +442,22 @@ export function formatGlassWhatsApp(order: GlassOrder, prices: GlassSupplierPric
   return lines.filter((line, index, arr) => line !== "" || arr[index - 1] !== "").join("\n");
 }
 
-export function glassWhatsAppUrl(order: GlassOrder, prices: GlassSupplierPrice[], companyName = "") {
-  return `https://wa.me/?text=${encodeURIComponent(formatGlassWhatsApp(order, prices, companyName))}`;
+export function normalizeWhatsAppDigits(phone: string | null | undefined): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  const normalized = digits.startsWith("90")
+    ? digits
+    : digits.startsWith("0")
+      ? `9${digits}`
+      : digits.length === 10
+        ? `90${digits}`
+        : digits;
+  return normalized.length >= 11 ? normalized : "";
+}
+
+export function glassWhatsAppUrl(order: GlassOrder, prices: GlassSupplierPrice[], companyName = "", supplierWhatsapp = "") {
+  const digits = normalizeWhatsAppDigits(supplierWhatsapp);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(formatGlassWhatsApp(order, prices, companyName))}`;
 }
 
 export function normalizeGlassLine(value: unknown): GlassOrderLine {

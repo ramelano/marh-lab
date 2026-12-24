@@ -4465,6 +4465,10 @@ export default function App() {
               <Suspense fallback={<div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-10 text-sm text-slate-400">Cam siparişi yükleniyor…</div>}>
                 <GlassOrderModule
                   companyName={firmSettings.companyName || "MARH-LAB Software"}
+                  companyEmail={firmSettings.email || ""}
+                  companyPhone={firmSettings.phone || ""}
+                  contactName={firmSettings.ownerName || ""}
+                  logoUrl={brandLogo}
                   customers={customers}
                   quotes={quotes.map((quote) => ({ ...quote, salePrice: quoteTotal(quote) }))}
                   prices={glassPrices}

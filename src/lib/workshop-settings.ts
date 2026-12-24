@@ -26,6 +26,7 @@ export type WorkshopSettings = {
   projectCodePadded: boolean;
   pdfGlassWhite: boolean;
   pdfShowProjectFeatures: boolean;
+  supplierWhatsapp: string;
 };
 
 export const DEFAULT_WORKSHOP_SETTINGS: WorkshopSettings = {
@@ -51,6 +52,7 @@ export const DEFAULT_WORKSHOP_SETTINGS: WorkshopSettings = {
   projectCodePadded: false,
   pdfGlassWhite: false,
   pdfShowProjectFeatures: true,
+  supplierWhatsapp: "",
 };
 
 export const PROFIT_TIER_LABELS: Record<ProfitTier, string> = {
@@ -62,6 +64,7 @@ export const PROFIT_TIER_LABELS: Record<ProfitTier, string> = {
 const num = (value: unknown, fallback: number) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+const phoneText = (value: unknown, fallback: string) => String(value ?? fallback ?? "").trim().slice(0, 32);
 
 export function normalizeWorkshopSettings(value: unknown, fallback: WorkshopSettings = DEFAULT_WORKSHOP_SETTINGS): WorkshopSettings {
   const src = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -92,6 +95,7 @@ export function normalizeWorkshopSettings(value: unknown, fallback: WorkshopSett
     projectCodePadded: bool(src.projectCodePadded, fallback.projectCodePadded),
     pdfGlassWhite: bool(src.pdfGlassWhite, fallback.pdfGlassWhite),
     pdfShowProjectFeatures: bool(src.pdfShowProjectFeatures, fallback.pdfShowProjectFeatures),
+    supplierWhatsapp: phoneText(src.supplierWhatsapp, fallback.supplierWhatsapp),
   };
 }
 
