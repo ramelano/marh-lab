@@ -10,6 +10,8 @@ import {
   findLiveGlassOrderForQuote,
   formatGlassWhatsApp,
   glassLinesAreBlank,
+  glassWhatsAppUrl,
+  normalizeWhatsAppDigits,
   jobGlassProfit,
   matchSupplierPrice,
   nextGlassOrderCode,
@@ -146,6 +148,24 @@ describe("sipariş yardımcıları", () => {
     expect(text).toContain("2794 × 822");
     expect(text).toContain("Demo Müşteri");
     expect(text).toContain("4.59 m²");
+  });
+
+  it("camcı WhatsApp numarasını uluslararası rakama çevirir", () => {
+    expect(normalizeWhatsAppDigits("905551112233")).toBe("905551112233");
+    expect(normalizeWhatsAppDigits("+90 555 111 22 33")).toBe("905551112233");
+    expect(normalizeWhatsAppDigits("0555 111 22 33")).toBe("905551112233");
+    expect(normalizeWhatsAppDigits("5551112233")).toBe("905551112233");
+    expect(normalizeWhatsAppDigits("")).toBe("");
+  });
+
+  it("WhatsApp bağlantısını camcı numarasına veya genel sohbete açar", () => {
+    const order = sampleOrder({ customerPhone: "0532 000 00 00" });
+    const open = glassWhatsAppUrl(order, prices, "Örnek Yapı");
+    expect(open.startsWith("https://wa.me/?text=")).toBe(true);
+    expect(open).not.toContain("905320000000");
+    const directed = glassWhatsAppUrl(order, prices, "Örnek Yapı", "0555 111 22 33");
+    expect(directed.startsWith("https://wa.me/905551112233?text=")).toBe(true);
+    expect(directed).not.toContain("5320000000");
   });
 
   it("sonraki cam sipariş kodunu üretir", () => {

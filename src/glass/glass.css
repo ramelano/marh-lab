@@ -32,6 +32,28 @@
   padding: 0.45rem 0.5rem;
 }
 
+.glass-share-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+
+.glass-share-primary {
+  min-height: 48px;
+}
+
+@media (min-width: 720px) {
+  .glass-share-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 719px) {
+  .glass-share-actions {
+    padding-bottom: 5.75rem;
+  }
+}
+
 .glass-print-root {
   display: none;
 }

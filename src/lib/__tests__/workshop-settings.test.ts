@@ -22,6 +22,13 @@ describe("atölye ayarları", () => {
     expect(settings.maxScrapLengthMm).toBe(300);
     expect(settings.cutAllowanceMm).toBe(20);
     expect(settings.projectCodePrefix).toBe("PRJ");
+    expect(settings.supplierWhatsapp).toBe("");
+  });
+
+  it("camcı WhatsApp numarasını isteğe bağlı saklar", () => {
+    expect(DEFAULT_WORKSHOP_SETTINGS.supplierWhatsapp).toBe("");
+    expect(normalizeWorkshopSettings({ supplierWhatsapp: "  0555 111 22 33  " }).supplierWhatsapp).toBe("0555 111 22 33");
+    expect(normalizeWorkshopSettings({}).supplierWhatsapp).toBe("");
   });
 
   it("kalem bazlı KDV yalnızca açık kalemde tutar ekler", () => {
