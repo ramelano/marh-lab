@@ -1,4 +1,4 @@
-import { gioSafeReferenceProfiles, selectedGioSafeReference, type GioSafeReferenceItem } from "./giosafe-reference";
+import { documentReferenceProfiles, selectedDocumentReference, type ReferenceItem } from "./document-reference";
 // Cam balkon sistemlerinin gerçek açılım mantığı: giyotin dikey, katlanır/sürme yatay.
 
 import { glassCutSizeMm } from "./cutting";
@@ -6,7 +6,7 @@ import { glassCutSizeMm } from "./cutting";
 export type MechType = "katlanir" | "giyotin" | "surme" | "isicamli" | string;
 
 export const FOLDING_DIRECTIONS = ["Sola Toplanır", "Sağa Toplanır", "Ortadan İki Yana"] as const;
-export const SLIDING_DIRECTIONS = ["Sola Kayar", "Sağa Kayar", "Ortadan Açılır"] as const;
+export const SLIDING_DIRECTIONS = ["Sola Kayar", "Sağa Kayar", "Ortadan Açılır", "Çift Yönlü Kayar"] as const;
 export const GIYOTIN_DIRECTIONS = ["Yukarı Açılır", "Aşağı Toplanır"] as const;
 
 export function isGiyotin(mechType: unknown): boolean {
@@ -85,6 +85,7 @@ export function surmePanelRole(direction: unknown, index: number, count: number)
   if (dir === "Sağa Kayar") {
     return index === 0 ? { fixed: true, slide: "none" } : { fixed: false, slide: "right" };
   }
+  if (dir === "Çift Yönlü Kayar") return {fixed:false,slide:"both"};
   if (dir === "Ortadan Açılır") {
     const mid = (count - 1) / 2;
     if (count % 2 === 1 && index === Math.floor(mid)) return { fixed: true, slide: "none" };
@@ -101,7 +102,7 @@ export function giyotinPanelRole(direction: unknown, index: number, count: numbe
   return index === count - 1 ? { fixed: true, slide: "none" } : { fixed: false, slide: "up" };
 }
 
-export function profileCutPlans(item: GioSafeReferenceItem) {
+export function profileCutPlans(item: ReferenceItem) {
   const w = Math.round(Number(item.widthCm) * 10);
   const h = Math.round(Number(item.heightCm) * 10);
   const n = Number(item.panels);
@@ -111,8 +112,8 @@ export function profileCutPlans(item: GioSafeReferenceItem) {
       !["", "giyotin", "katlanir", "surme", "isicamli"].includes(String(item.mechType || ""))) return [];
   const repeat = (values: number[]) => Array.from({length: copies}, () => values).flat();
   if (item.glassReferenceId) {
-    if (!selectedGioSafeReference(item)) return [];
-    return gioSafeReferenceProfiles(item).map(([code,name,length,perSystem]) => ({name:`${code} · ${name}`, lengths:repeat(Array(perSystem).fill(length))}));
+    if (!selectedDocumentReference(item)) return [];
+    return documentReferenceProfiles(item).map(([code,name,length,perSystem]) => ({name:`${code} · ${name}`, lengths:repeat(Array(perSystem).fill(length))}));
   }
   if (isGiyotin(item.mechType)) {
     return [

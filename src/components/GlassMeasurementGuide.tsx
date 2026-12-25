@@ -1,4 +1,4 @@
-import { gioSafeReferenceProfiles, gioSafeReferenceStockMm } from "../lib/giosafe-reference";
+import { documentReferenceProfiles, documentStockMm, referenceSeriesLabel, documentReferenceNote, documentPanelDetails, documentAccessoryRows } from "../lib/document-reference";
 import React from "react";
 import { quoteGlassEstimates } from "../lib/glass-order";
 
@@ -10,13 +10,13 @@ export function GlassMeasurementGuide({ items, allowanceMm }: { items: unknown; 
   if (!estimates.length) return null;
   return <section className="ml-measure-guide" aria-label="Tahmini cam ölçüsü ve hesaplama">
     <header><strong>Cam ölçüsü nasıl hesaplanıyor?</strong><span className="ml-measure-tag">TAHMİNİ · ÜRETİM ÖLÇÜSÜ DEĞİL</span></header>
-    <p>Teklifte girilen ölçü mm olarak gösterilir, kayıt cm olarak saklanır. Seçilmiş birebir Gio-Safe referansı dışında eşit bölmeli genel tahmin kullanılır; üreticiye özgü kesim payları doğrulanmış değildir.</p>
+    <p>Teklifte girilen ölçü mm olarak gösterilir, kayıt cm olarak saklanır. Seçilmiş birebir belge referansı dışında eşit bölmeli genel tahmin kullanılır; üreticiye özgü kesim payları doğrulanmış değildir.</p>
     {estimates.map(({item, cut, copies, valid, reason, reference, rows}, index) => <article key={index} className="ml-measure-item">
       <strong>{item.facadeName || `Cephe ${index + 1}`} · {item.seriesName || systemLabels[cut.type] || (cut.type ? "Bilinmeyen sistem" : "Eski kayıt / sistem belirtilmemiş")}</strong>
       {!valid ? <p role="status" className="ml-measure-error">{reason} Otomatik aktarım yapılamaz.</p> : reference ? <>
-        <div className="ml-measure-result">Gio-Safe · WinNice belge referansı · {fmt(cut.width)} × {fmt(cut.height)} mm</div>
+        <div className="ml-measure-result">{referenceSeriesLabel(item)} · Belge referansı · {fmt(cut.width)} × {fmt(cut.height)} mm</div>
         <div className="ml-measure-grid">
-          <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label={`Gio-Safe belge referansı: ${cut.width} × ${cut.height} mm`}>
+          {cut.horizontal ? <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label={`Gio-Safe belge referansı: ${cut.width} × ${cut.height} mm`}>
             {[rows[0],rows[rows.length===2?0:1],rows[rows.length-1]].map((row, i) => <g key={i}>
               <rect x="45" y={26 + 57*i} width="250" height="55" rx="3" fill="var(--cf-accent-well)" stroke="var(--cf-accent)" strokeWidth="2"/>
               <text x="170" y={45+57*i} textAnchor="middle" fill="var(--cf-text)" fontSize="11">{["ÜST", "ORTA", "ALT AÇILIR"][i]}</text>
@@ -25,19 +25,27 @@ export function GlassMeasurementGuide({ items, allowanceMm }: { items: unknown; 
             <text x="170" y="15" textAnchor="middle" fill="var(--cf-text)" fontSize="12">{fmt(cut.width)} mm</text>
             <text transform="translate(18 108) rotate(-90)" textAnchor="middle" fill="var(--cf-text)" fontSize="12">{fmt(cut.height)} mm</text>
             <text x="170" y="218" textAnchor="middle" fill="var(--cf-muted)" fontSize="11">Belge örneği · şematik</text>
-          </svg>
+          </svg> : <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label={`${cut.panels} dikey kanat`}>
+            <text x="170" y="15" textAnchor="middle" fill="var(--cf-text)" fontSize="12">{fmt(cut.width)} mm</text>
+            <text transform="translate(18 108) rotate(-90)" textAnchor="middle" fill="var(--cf-text)" fontSize="12">{fmt(cut.height)} mm</text>
+            {Array.from({length:cut.panels},(_,i)=><g key={i}><rect x={38+264*i/cut.panels} y="30" width={264/cut.panels-2} height="162" rx="3" fill="var(--cf-accent-well)" stroke="var(--cf-accent)" strokeWidth="2"/><text x={38+264*(i+.5)/cut.panels} y="100" textAnchor="middle" fill="var(--cf-text)" fontSize="11">K{i+1}</text><text x={38+264*(i+.5)/cut.panels} y="120" textAnchor="middle" fontSize="10" fill="var(--cf-accent)">{rows[0].widthMm}</text><text x={38+264*(i+.5)/cut.panels} y="135" textAnchor="middle" fontSize="10" fill="var(--cf-accent)">×{rows[0].heightMm}</text></g>)}
+            <text x="170" y="218" textAnchor="middle" fill="var(--cf-muted)" fontSize="11">Belge örneği · şematik</text>
+          </svg>}
           <div className="ml-measure-math">
             {rows.map(row => <p key={row.position}><b>{row.position}:</b> {fmt(row.widthMm)} × {fmt(row.heightMm)} mm · {fmt(row.quantity)} adet · {fmt(row.widthMm*row.heightMm*row.quantity/1000000)} m²</p>)}
-            <p><b>Belgedeki gözlenen en farkı:</b> {fmt(cut.width)} − {rows[0].widthMm} = {cut.width-rows[0].widthMm} mm; alt açılır kanatta {fmt(cut.width)} − {rows[rows.length-1].widthMm} = {cut.width-rows[rows.length-1].widthMm} mm. Üç cam boyu toplamı {fmt(rows.reduce((n,row)=>n+row.heightMm*row.quantity/copies,0))} mm; dış yükseklik farkı {fmt(cut.height-rows.reduce((n,row)=>n+row.heightMm*row.quantity/copies,0))} mm.</p>
+            {cut.horizontal ? <p><b>Belgedeki gözlenen en farkı:</b> {fmt(cut.width)} − {rows[0].widthMm} = {cut.width-rows[0].widthMm} mm; alt açılır kanatta {fmt(cut.width)} − {rows[rows.length-1].widthMm} = {cut.width-rows[rows.length-1].widthMm} mm. Üç cam boyu toplamı {fmt(rows.reduce((n,row)=>n+row.heightMm*row.quantity/copies,0))} mm; dış yükseklik farkı {fmt(cut.height-rows.reduce((n,row)=>n+row.heightMm*row.quantity/copies,0))} mm.</p> : <p><b>Gözlenen düşüm:</b> {fmt(cut.width)} ÷ {cut.panels} − {fmt(rows[0].widthMm)} = {fmt(cut.width/cut.panels-rows[0].widthMm)} mm en farkı; {fmt(cut.height)} − {rows[0].heightMm} = {fmt(cut.height-rows[0].heightMm)} mm boy farkı. Bunlar yalnızca belge ölçülerinin karşılaştırmasıdır.</p>}
             <div className="ml-measure-result">Toplam {fmt(rows.reduce((n,row)=>n+row.quantity,0))} cam · {fmt(Math.round(rows.reduce((n,row)=>n+row.widthMm*row.heightMm*row.quantity/1000000,0)*100)/100)} m²</div>
             <small>Bu ölçüler aynı ebatlı belgeden aynen alınmıştır, genel 20 mm pay eklenmez. Farklar belgelerdeki gözlemlerdir; başka ebatlara formül olarak uygulanmaz. Üretim öncesi onay gerekir.</small>
           </div>
         </div>
-        <details className="ml-measure-profiles"><summary>Belgeden alınan profil listesi ({gioSafeReferenceProfiles(item).length} kalem)</summary>
+        <details className="ml-measure-profiles"><summary>Belgeden alınan profil listesi ({documentReferenceProfiles(item).length} kalem)</summary>
           <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr><th className="text-left p-1">Kod / Profil</th><th className="text-right p-1">Kesim (mm)</th><th className="text-right p-1">Adet</th><th className="text-right p-1">Stok boyu</th></tr></thead><tbody>
-          {gioSafeReferenceProfiles(item).map(([code,name,mm,perSystem])=><tr key={code+name}><td className="p-1">{code} · {name}</td><td className="text-right p-1">{mm}</td><td className="text-right p-1">{perSystem*copies}</td><td className="text-right p-1">{gioSafeReferenceStockMm(code)} mm</td></tr>)}
+          {documentReferenceProfiles(item).map(([code,name,mm,perSystem])=><tr key={code+name}><td className="p-1">{code} · {name}</td><td className="text-right p-1">{mm}</td><td className="text-right p-1">{perSystem*copies}</td><td className="text-right p-1">{documentStockMm(code)} mm</td></tr>)}
           </tbody></table></div><p>Profil kesimleri yalnızca bu yapılandırmanın kullanıcı tarafından sağlanan imalat formundan alınmıştır. Tekrar genel 80 mm düşüm uygulanmaz. Stok boyları ayrı alüminyum sipariş örneğinden alınmıştır; kesim boyu değildir. Uç kesim açıları belgede yoktur.</p>
         </details>
+        <p>{documentReferenceNote(item)}</p>
+        {documentPanelDetails(item).length>0 && <details><summary>Kanat baza ve kapak yönleri</summary>{documentPanelDetails(item).map(p=><p key={p.panel}>K{p.panel} · Baza {fmt(p.base)} mm · Sol {p.left} / Sağ {p.right}</p>)}</details>}
+        {documentAccessoryRows(item).length>0 && <details><summary>Aksesuar kontrol listesi · örnek dağılımı</summary>{documentAccessoryRows(item).map(a=><p key={a.name}>{a.name}{a.mm?` · ${fmt(a.mm)} mm`:""} × {a.quantity}</p>)}</details>}
       </> : <>
         <div className="ml-measure-grid">
           <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label={`Şematik cephe: ${fmt(cut.width)} mm en, ${fmt(cut.height)} mm boy, ${cut.panels} ${cut.horizontal ? "yatay cam" : "dikey kanat"}`}>

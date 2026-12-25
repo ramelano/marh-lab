@@ -1,7 +1,7 @@
 import { quoteGlassEstimates, type QuoteGlassSource } from "./glass-order";
 import { profileCutPlans } from "./system-opening";
 import { fitFacadeDimensions } from "./document-layout";
-import { gioSafeReferenceProfiles } from "./giosafe-reference";
+import { documentReferenceProfiles, documentReferenceNote, documentPanelDetails, documentAccessoryRows } from "./document-reference";
 import { A4_CANVAS_HEIGHT, A4_CANVAS_WIDTH, buildPdfFromJpegPages, type JpegPdfPage } from "./glass-order-pdf";
 
 export type ManufacturingQuote = QuoteGlassSource & { date?: string; deliveryDate?: string };
@@ -10,7 +10,7 @@ export function manufacturingPages(quote: ManufacturingQuote, allowanceMm: numbe
   const estimates = quoteGlassEstimates(quote.items, allowanceMm);
   return estimates.flatMap((estimate,index) => {
     const {item,reference,valid,copies,cut,rows,reason} = estimate;
-    const profiles: ProfileRow[] = !valid ? [] : reference ? gioSafeReferenceProfiles(item).map(([code,name,mm,perSystem])=>({code,name,mm,quantity:perSystem*copies}))
+    const profiles: ProfileRow[] = !valid ? [] : reference ? documentReferenceProfiles(item).map(([code,name,mm,perSystem])=>({code,name,mm,quantity:perSystem*copies}))
       : profileCutPlans(item).flatMap(group => {
         const counts=new Map<number,number>();
         for(const mm of group.lengths) counts.set(mm,(counts.get(mm)||0)+1);
@@ -103,14 +103,29 @@ export async function renderManufacturingJpegPages(quote:ManufacturingQuote,comp
       txt(`P${String(page.part*17+i+1).padStart(2,"0")}`,M+12,py+24,21,muted,750,60);
       txt(profile.name,M+80,py+15,25,ink,700,625);
       txt(profile.code==="—"?"Katalog kodu: ______________":profile.code,M+80,py+38,20,muted,550,625);
-      txt(profile.mm,M+820,py+25,27,ink,800,145,"right");
+      txt(fmt(profile.mm),M+820,py+25,27,ink,800,145,"right");
       txt(profile.quantity,M+930,py+25,27,ink,800,100,"right");
       txt("______ / ___",M+1150,py+25,25,muted,500,205,"right");
       txt("_____ / _____",M+1400,py+25,25,muted,500,220,"right");py+=51;
     }
     if(!page.profiles.length){txt("Profil kesimi oluşturulmadı; üretici listesi gereklidir.",M+15,py+25,25,"#8b431a",650,R-M-30);py+=50;}
     // Short draft lists leave room for a practical reading aid rather than an empty page.
-    if(py < 1550){
+    if(page.reference && page.item.seriesId!=="giosafe-giyotin" && py<1550){
+      const panels=documentPanelDetails(item), accessories=documentAccessoryRows(item);
+      txt(documentReferenceNote(item),M,py+22,24,muted,650,R-M);
+      py+=51;
+      if(panels.length){
+        band("KANAT BAZASI / KAPAK · SOL - SAĞ",py);py+=50;
+        for(const p of panels){txt(`K${p.panel}   Baza: ${fmt(p.base)} mm   Sol: ${p.left}   Sağ: ${p.right}`,M+16,py+18,24,ink,600,R-M-32);py+=36;}
+      }
+      band("AKSESUAR KONTROLÜ · ÖRNEK DAĞILIMI",py);py+=50;
+      const colW=(R-M)/2;
+      for(const [i,a] of accessories.entries()){
+        const x=M+14+(i%2)*colW,y=py+Math.floor(i/2)*34+17;
+        txt(`${a.name}${a.mm?` · ${fmt(a.mm)} mm`:""} × ${a.quantity}`,x,y,22,ink,550,colW-28);
+      }
+      py+=Math.ceil(accessories.length/2)*34;
+    } else if(py < 1550){
       const sy=py+35;
       rect(M,sy,R-M,320,light);
       txt("USTA İÇİN · BİR SATIR NASIL OKUNUR?",M+18,sy+35,27,teal,800,R-M-36);
@@ -129,7 +144,7 @@ export async function renderManufacturingJpegPages(quote:ManufacturingQuote,comp
     txt("1. Profil kodu ve stok doğrula  ·  2. Kesin boy ve adedi yaz  ·  3. Sol/sağ uç açısını yaz",M,fy+65,25,ink,600,R-M);
     txt("4. Testere payı, delik ve bağlantı detaylarını katalogdan doğrula.  5. İmzala.",M,fy+99,25,ink,600,R-M);
     txt("Kontrol eden: ____________________     Tarih: ______________     İmza: ______________",M,fy+139,25,ink,500,R-M);
-    txt(page.reference?"Kaynak: aynı Gio-Safe yapılandırmasına ait örnek; uç açıları verilmemiştir.":"Kaynak: genel tahmin; üretici profili, adetleri ve düşümleri doğrulanmadı.",M,fy+177,23,muted,550,R-M);
+    txt(page.reference?"Kaynak: aynı yapılandırmaya ait örnek; uç açıları verilmemiştir.":"Kaynak: genel tahmin; üretici profili, adetleri ve düşümleri doğrulanmadı.",M,fy+177,23,muted,550,R-M);
     if(fy+240<H-105){
       txt("ATÖLYE NOTLARI / KATALOG VE İŞLEME DETAYI",M,fy+237,24,teal,750,R-M);
       for(let y=fy+285;y<H-95;y+=60)rule(y);
