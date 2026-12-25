@@ -45,6 +45,7 @@ import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
 import { OutputModeToggle } from "./components/OutputModeToggle";
 import { formatCustomerQuoteWhatsApp, formatSiteQuoteWhatsApp, siteWhatsAppHref, customerWhatsAppHref, type OutputMode } from "./lib/site-output";
 import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAppHref } from "./lib/phone";
+import { fitFacadeDimensions } from "./lib/document-layout";
 import { defaultOpeningDirection, giyotinPanelRole, normalizeOpeningDirection, openingFieldLabel, openingOptions, openingSummary, panelFieldLabel, profileCutPlans, surmePanelRole } from "./lib/system-opening";
 import { renameCustomerRecords } from "./lib/customer-rename";
 import { cleanCustomerName, customerNameCollision, customerNameKey, mergeContactAddress, resolveQuoteCustomer } from "./lib/customer-identity";
@@ -866,40 +867,25 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
   );
 
   const vbWidth = 960;
-  const vbHeight = largeMode ? (hasKatlanir ? 350 : 300) : hasKatlanir ? 256 : 212;
-  const drawLeft = 96;
-  const drawTop = 36;
-  const drawTotalW = 790;
-  const baseFrameH = largeMode ? 185 : 124;
-
+  const drawTop = 40;
   const cornerGap = 18;
-  const numCorners = Math.max(0, safeItems.length - 1);
-  const usableW = drawTotalW - numCorners * cornerGap;
-
+  const widths = safeItems.map(it => Math.max(1,(Number(it.widthCm) || 300)*10));
+  const heights = safeItems.map(it => Math.max(1,(Number(it.heightCm) || 240)*10));
+  const fitted = fitFacadeDimensions(widths, heights, 790, largeMode ? 330 : safeItems.length === 1 ? 235 : 170, cornerGap);
+  const baseFrameH = fitted.height;
+  const drawLeft = (vbWidth - fitted.width)/2;
+  const vbHeight = Math.ceil(drawTop + baseFrameH + (hasKatlanir ? 95 : 48));
+  const drawTotalW = fitted.width;
   let cursorX = drawLeft;
   const moduleLayouts = safeItems.map((it, idx) => {
-    const modWidthMm = (Number(it.widthCm) || 300) * 10;
-    const modHeightMm = (Number(it.heightCm) || 240) * 10;
-    const wPx =
-      totalWidthMm > 0
-        ? Math.max(90, (modWidthMm / totalWidthMm) * usableW)
-        : usableW / safeItems.length;
-    const hPx =
-      maxHeightMm > 0 ? Math.max(70, (modHeightMm / maxHeightMm) * baseFrameH) : baseFrameH;
+    const modWidthMm = widths[idx], modHeightMm = heights[idx];
+    const wPx = fitted.widths[idx], hPx = fitted.heights[idx];
     const yPx = drawTop + (baseFrameH - hPx);
     const xPx = cursorX;
     cursorX += wPx + cornerGap;
-    return {
-      item: it,
-      index: idx,
-      x: xPx,
-      y: yPx,
-      w: wPx,
-      h: hPx,
-      modWidthMm,
-      modHeightMm,
-    };
+    return { item:it,index:idx,x:xPx,y:yPx,w:wPx,h:hPx,modWidthMm,modHeightMm };
   });
+  const dimX = drawLeft - 42;
 
   const actualRightX =
     moduleLayouts.length > 0
@@ -909,16 +895,16 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
   return (
     <div className="border border-slate-300 rounded-md bg-white overflow-hidden">
       {/* Üst Teknik Başlık Bandı */}
-      <div className="bg-slate-800 text-white px-3 py-1 flex flex-wrap justify-between items-center text-[9.5px]">
+      <div className="bg-[#e6eef1] text-[#26444c] px-3 py-1.5 flex flex-wrap justify-between items-center text-[9.5px]">
         <div className="flex items-center gap-2">
-          <span className="px-1.5 py-0.2 rounded bg-amber-500 text-slate-950 font-black">
+          <span className="px-1.5 py-0.2 rounded bg-[#d2e5df] text-[#254a43] font-black">
             1. ÇİZİM
           </span>
           <span className="font-bold tracking-wide uppercase">
-            ISO 128 &amp; TS EN 12519 MİMARİ DOĞRAMA TEKNİK GÖRÜNÜŞÜ
+            ÖLÇÜLÜ CEPHE GÖRÜNÜŞÜ
           </span>
         </div>
-        <span className="text-amber-300 font-semibold">
+        <span className="text-[#47646b] font-semibold">
           Profil: {primaryItem.aluminumColor} • Cam: {primaryItem.glassType} ({primaryItem.glassColor})
         </span>
       </div>
@@ -978,9 +964,9 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
         </text>
 
         {/* 2. ISO 129-1 SOL YÜKSEKLİK ÖLÇÜ ÇİZGİSİ (mm) */}
-        <line x1="40" y1={drawTop} x2={drawLeft - 5} y2={drawTop} stroke="#0f172a" strokeWidth="1" />
+        <line x1={dimX-10} y1={drawTop} x2={drawLeft - 5} y2={drawTop} stroke="#0f172a" strokeWidth="1" />
         <line
-          x1="40"
+          x1={dimX-10}
           y1={drawTop + baseFrameH}
           x2={drawLeft - 5}
           y2={drawTop + baseFrameH}
@@ -988,28 +974,28 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
           strokeWidth="1"
         />
         <line
-          x1="50"
+          x1={dimX}
           y1={drawTop}
-          x2="50"
+          x2={dimX}
           y2={drawTop + baseFrameH}
           stroke="#0f172a"
           strokeWidth="1.2"
         />
-        <polygon points={`50,${drawTop} 47,${drawTop + 8} 53,${drawTop + 8}`} fill="#0f172a" />
+        <polygon points={`${dimX},${drawTop} ${dimX-3},${drawTop + 8} ${dimX+3},${drawTop + 8}`} fill="#0f172a" />
         <polygon
-          points={`50,${drawTop + baseFrameH} 47,${drawTop + baseFrameH - 8} 53,${
+          points={`${dimX},${drawTop + baseFrameH} ${dimX-3},${drawTop + baseFrameH - 8} ${dimX+3},${
             drawTop + baseFrameH - 8
           }`}
           fill="#0f172a"
         />
         <text
-          x="36"
+          x={dimX-14}
           y={drawTop + baseFrameH / 2}
           textAnchor="middle"
           fontSize="10.5"
           fontWeight="800"
           fill="#0f172a"
-          transform={`rotate(-90 36 ${drawTop + baseFrameH / 2})`}
+          transform={`rotate(-90 ${dimX-14} ${drawTop + baseFrameH / 2})`}
         >
           H = {maxHeightMm} mm
         </text>
@@ -1112,7 +1098,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                     fontWeight="700"
                     fill={mAlum.labelColor}
                   >
-                    MOTOR KUTUSU &amp; ZİNCİR TAHRİK
+                    {w < 220 ? "MOTOR" : "MOTOR KUTUSU & ZİNCİR TAHRİK"}
                   </text>
                 </g>
               )}
@@ -1438,7 +1424,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
         {hasKatlanir && (
           <g transform={`translate(${drawLeft}, ${drawTop + baseFrameH + 12})`}>
             <text x="0" y="9" fontSize="8.5" fontWeight="800" fill="#0f172a">
-              1:20 ÖLÇEKLİ ÜSTTEN RAY &amp; KANAT TOPLANMA PLAN KESİTİ
+              ŞEMATİK ÜSTTEN RAY &amp; KANAT TOPLANMA PLAN KESİTİ
             </text>
             <rect
               x="0"
@@ -1508,7 +1494,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
           fontWeight="700"
           fill="#334155"
         >
-          Bakış Yönü: İçten Bakış | Birim: mm | Ölçek: Orantılı
+          İçten bakış · mm · Temsili detaylar
         </text>
       </svg>
     </div>
@@ -5501,8 +5487,8 @@ export default function App() {
         </div>
       )}
 
-      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">İmalat Formu &amp; Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><p className="text-xs font-bold text-amber-300">ÜRETİM ÖLÇÜSÜ DEĞİLDİR. Üretici teknik ölçüleri ile kontrol edilmelidir.</p>
-<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Tahmini Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const estimate = quoteGlassEstimates([it], workshopSettings.cutAllowanceMm)[0]; return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{estimate?.valid ? estimate.rows.map(row => <div key={row.position || "estimate"}>{row.position && `${row.position}: `}{row.widthMm} × {row.heightMm} mm × {row.quantity} adet</div>) : "Ölçü kontrolü gerekli"}</td><td className="p-2 text-amber-300">{selectedGioSafeReference(it) ? "WinNice örnek profil listesi (aşağıda)" : it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{!plans.length && <tr><td colSpan={4} className="p-2 text-amber-300">Geçersiz veya çok büyük ölçü/adet; profil planı elle kontrol edilmeli.</td></tr>}{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.unplaced.length ? "Standart boya sığmaz" : `${r.bars.length} boy`}</td><td className="p-2 text-right text-amber-300">{r.unplaced.length ? "Plan doğrulanmalı" : `${r.wastePct.toFixed(1)}% (${Math.round(r.waste)} mm)`}</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><div className="flex flex-wrap gap-2"><button type="button" disabled={manufacturingBusy} onClick={() => outputManufacturingForm("pdf")} className="px-4 py-3 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold disabled:opacity-60">{manufacturingBusy?"Hazırlanıyor…":"İmalat PDF indir"}</button><button type="button" disabled={manufacturingBusy} onClick={() => outputManufacturingForm("print")} className="px-4 py-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold disabled:opacity-60">İmalat Formu Yazdır</button></div></div></div>}
+      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">İmalat Formu &amp; Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><p className="text-xs font-bold text-amber-300">KESİM EMRİ DEĞİLDİR. Usta, profil kodu, kesin boy ve iki uç açısını üretici kataloğuyla doğrulayıp formu imzalamalıdır.</p>
+<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Tahmini Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const estimate = quoteGlassEstimates([it], workshopSettings.cutAllowanceMm)[0]; return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{estimate?.valid ? estimate.rows.map(row => <div key={row.position || "estimate"}>{row.position && `${row.position}: `}{row.widthMm} × {row.heightMm} mm × {row.quantity} adet</div>) : "Ölçü kontrolü gerekli"}</td><td className="p-2 text-amber-300">{selectedGioSafeReference(it) ? "WinNice örnek profil listesi (aşağıda)" : it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy · Tahmini Profil Yerleşimi ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{!plans.length && <tr><td colSpan={4} className="p-2 text-amber-300">Geçersiz veya çok büyük ölçü/adet; profil planı elle kontrol edilmeli.</td></tr>}{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.unplaced.length ? "Standart boya sığmaz" : `${r.bars.length} boy`}</td><td className="p-2 text-right text-amber-300">{r.unplaced.length ? "Plan doğrulanmalı" : `${r.wastePct.toFixed(1)}% (${Math.round(r.waste)} mm)`}</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Taslak yerleşimdir; testere payı ve uç açıları doğrulanmadan kesime başlanmaz. Fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><div className="flex flex-wrap gap-2"><button type="button" disabled={manufacturingBusy} onClick={() => outputManufacturingForm("pdf")} className="px-4 py-3 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold disabled:opacity-60">{manufacturingBusy?"Hazırlanıyor…":"İmalat PDF indir"}</button><button type="button" disabled={manufacturingBusy} onClick={() => outputManufacturingForm("print")} className="px-4 py-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold disabled:opacity-60">İmalat Formu Yazdır</button></div></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
@@ -5574,7 +5560,7 @@ export default function App() {
             <A4PreviewFit>
             <div id="a4-print-root" className="flex flex-col items-center gap-6">
               {/* SAYFA 1: RENKLİ KURUMSAL TEKLİF FORMU (TEK SAYFA KİLİTLİ) */}
-              <div className="a4-sheet relative w-[210mm] h-[288mm] bg-white text-slate-900 px-[11mm] py-[9mm] shadow-2xl flex flex-col justify-between overflow-hidden">
+              <div className="a4-sheet quote-soft-sheet relative w-[210mm] h-[288mm] bg-white text-slate-900 px-[11mm] py-[9mm] shadow-2xl flex flex-col gap-3 overflow-hidden">
                 {pdfShowWatermark && (
                   <DynamicFirmWatermark
                     logoUrl={brandLogo}
@@ -5584,7 +5570,7 @@ export default function App() {
 
                 <div className="relative z-10 space-y-2.5">
                   {/* 1. ÜST ANTET */}
-                  <div className="flex items-start justify-between border-b-2 border-amber-500 pb-2">
+                  <div className="flex items-start justify-between border-b-2 border-[#a5c9be] pb-2">
                     <div className="text-[10.5px] leading-snug">
                       <div className="text-base font-black tracking-tight text-slate-950 uppercase">
                         {firmSettings.companyName}
@@ -5601,31 +5587,28 @@ export default function App() {
                         {pdfOutputMode === "site" ? "ÜRETİM ÇIKTISI" : "TEKLİF FORMU"}
                       </div>
                       <div className="text-xs font-bold text-slate-600">{pdfQuote.date}</div>
-                      <div className="inline-block mt-0.5 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-800">
+                      <div className="inline-block mt-0.5 px-2.5 py-0.5 rounded-full bg-[#e2efea] border border-[#b6d1c7] text-[10px] font-extrabold text-[#2d5c50]">
                         {pdfQuote.orderCode}
                       </div>
                       {pdfOutputMode === "site" && <div className="site-output-badge">ŞANTİYE / ÜRETİM ÇIKTISI</div>}
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 flex items-center justify-center overflow-hidden shadow-md border border-amber-300">
+                      <div className="relative w-14 h-14 rounded-2xl bg-[#e4eee9] text-slate-950 flex items-center justify-center overflow-hidden border border-[#c8dad3]">
+                        <span className="absolute text-xl font-black text-[#315d52]">{firmInitials(firmSettings.companyName)}</span>
                         {brandLogo ? (
                           <img
                             src={brandLogo}
                             alt={firmSettings.companyName}
-                            className="w-full h-full object-contain bg-white p-1"
+                            className="relative w-full h-full object-contain p-1" onError={e => { e.currentTarget.style.display = "none"; }}
                           />
-                        ) : (
-                          <span className="text-xl font-black">
-                            {firmInitials(firmSettings.companyName)}
-                          </span>
-                        )}
+                        ) : null}
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-black text-slate-900 tracking-tight leading-none">
                           {firmSettings.companyName}
                         </div>
-                        <div className="text-[8px] font-bold tracking-widest text-amber-600 uppercase mt-1">
+                        <div className="text-[8px] font-bold tracking-widest text-[#4c7166] uppercase mt-1">
                           CAM BALKON SİSTEMLERİ
                         </div>
                       </div>
@@ -5681,7 +5664,7 @@ export default function App() {
 
                   {/* 3. RENKLİ PROJE DETAY TABLOSU */}
                   <div className="border border-slate-400 rounded overflow-hidden">
-                    <div className="bg-slate-800 text-amber-300 text-center font-extrabold text-[10.5px] py-1 tracking-widest uppercase">
+                    <div className="bg-[#dceae6] text-[#284d45] text-center font-extrabold text-[10.5px] py-1 tracking-widest uppercase">
                       PROJE DETAY
                     </div>
                     <table className="w-full text-[10px] border-collapse">
@@ -5711,7 +5694,7 @@ export default function App() {
                           return (
                             <tr
                               key={it.id}
-                              className="bg-amber-50/90 border-b border-slate-300"
+                              className="bg-[#f4f8f7] border-b border-slate-300"
                             >
                               <td className="py-1.5 px-2 border-r border-slate-300">
                                 <div className="font-extrabold text-slate-950">
@@ -5775,22 +5758,22 @@ export default function App() {
                         )}
 
                         {pdfOutputMode !== "site" && pdfQuote.vatIncluded && <tr className="border-b border-slate-300 bg-white"><td colSpan={pdfShowUnitPrices ? 3 : 2} className="py-1 px-2 border-r border-slate-300" /><td className="py-1 px-2 text-right font-bold text-sky-700 border-r border-slate-300 text-[9.5px]">KDV (%{pdfQuote.vatRate ?? firmSettings.vatRate})</td><td className="py-1 px-2 text-right font-extrabold text-sky-700">₺{pdfTotals.vatAmount.toLocaleString("tr-TR")}</td></tr>}
-                        <tr className="bg-slate-900 text-white">
-                          <td className="py-1.5 px-2 text-right font-bold text-amber-300 border-r border-slate-700">
+                        <tr className="bg-[#e1eee9] text-[#244f45]">
+                          <td className="py-1.5 px-2 text-right font-bold text-[#315d52] border-r border-[#bdd2ca]">
                             TOPLAM ALAN
                           </td>
                           <td
                             colSpan={2}
-                            className="py-1.5 px-2 text-center font-black text-white border-r border-slate-700"
+                            className="py-1.5 px-2 text-center font-black text-[#244f45] border-r border-[#bdd2ca]"
                           >
                             {pdfTotals.totalArea.toFixed(2)} m²
                           </td>
                           {pdfOutputMode !== "site" && pdfShowUnitPrices && (
-                            <td className="py-1.5 px-2 text-right font-bold text-amber-300 border-r border-slate-700 text-[9.5px]">
+                            <td className="py-1.5 px-2 text-right font-bold text-[#315d52] border-r border-[#bdd2ca] text-[9.5px]">
                               TOPLAM TUTAR
                             </td>
                           )}
-                          <td className="py-1.5 px-2 text-right font-black text-xs text-amber-400">
+                          <td className="py-1.5 px-2 text-right font-black text-xs text-[#244f45]">
                             {pdfOutputMode === "site" ? "ÜRETİM" : `₺${pdfTotals.grandTotal.toLocaleString("tr-TR")}`}
                           </td>
                         </tr>
@@ -5803,21 +5786,21 @@ export default function App() {
                 </div>
 
                 {/* ALT SABİT BLOK: TEKLİF ŞARTLARI & WHATSAPP DİJİTAL ONAY ŞERİDİ */}
-                <div className="relative z-10 space-y-2 pt-1.5">
+                <div className="relative z-10 flex flex-col flex-1 gap-2 pt-1.5 min-h-0">
                   <div className="border border-slate-300 rounded overflow-hidden">
-                    <div className="bg-slate-200 px-3 py-1 text-center font-extrabold text-[10px] text-slate-800 border-b border-slate-300 tracking-wider">
+                    <div className="bg-[#e8eef1] px-3 py-1 text-center font-extrabold text-[10px] text-slate-800 border-b border-slate-300 tracking-wider">
                       TEKLİF ŞARTLARI
                     </div>
                     <div className="p-2.5 flex justify-between items-end gap-4 bg-white/85">
                       <pre className="font-sans text-[9.5px] text-slate-800 whitespace-pre-wrap leading-snug font-medium">
-                        {pdfQuote.terms}
+                        {String(pdfQuote.terms || "").split(/\r?\n/).filter(line => !/^\s*KDV\s*(DAH[İI]L|HAR[İI]Ç)\s*$/i.test(line)).join("\n")}
                         {"\n"}
                         {pdfOutputMode !== "site" && <strong>{pdfQuote.vatIncluded ? "KDV DAHİL" : "KDV HARİÇ"}</strong>}
                       </pre>
 
                       {pdfQuote.showValidity && (
                         <div className="text-right shrink-0">
-                          <span className="inline-block px-2.5 py-1 rounded bg-amber-100 border border-amber-300 text-[9.5px] font-extrabold text-amber-900">
+                          <span className="inline-block px-2.5 py-1 rounded bg-[#e2efea] border border-[#b6d1c7] text-[9.5px] font-extrabold text-[#2d5c50]">
                             {pdfQuote.validityDays} Gün Geçerlidir
                           </span>
                         </div>
@@ -5841,13 +5824,13 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="bg-amber-50/70 border border-amber-300/80 rounded px-3 py-1.5 text-[9px]">
+                    <div className="bg-[#f0f6f3] border border-[#bad2c9] rounded px-3 py-1.5 text-[9px]">
                       <div className="font-extrabold text-slate-900">DÜZENLEYEN YETKİLİ (ELEKTRONİK TEKLİF)</div>
                       <div className="text-slate-700 mt-0.5"><strong>{firmSettings.ownerName}</strong> — {firmSettings.companyName} • Dijital ortamda hazırlanmıştır.</div>
                     </div>
                   )}
 
-                  <div className="flex justify-between items-center text-[8.5px] text-slate-400">
+                  <div className="mt-auto flex justify-between items-center text-[8.5px] text-slate-400">
                     <span>{firmSettings.companyName} • MARH-LAB Cam Balkon Yazılımı</span>
                     <span>Sayfa 1 / {pdfIncludePage2 ? "2" : "1"}</span>
                   </div>

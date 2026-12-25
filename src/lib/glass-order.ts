@@ -297,10 +297,7 @@ export function matchQuoteSupplierSpec(prices: GlassSupplierPrice[] | undefined,
   const key = specKeyOf(color, feature);
   const exact = live.find((row) => specKeyOf(row.glassColor, row.glassFeature) === key);
   if (exact) return { glassColor: exact.glassColor, glassFeature: exact.glassFeature };
-  const token = glassTypeToken(feature);
-  const sameColor = live.filter((row) => fold(row.glassColor) === fold(color));
-  const byToken = token ? sameColor.find((row) => glassTypeToken(row.glassFeature) === token || glassTypeToken(row.label) === token) : undefined;
-  if (byToken) return { glassColor: byToken.glassColor, glassFeature: byToken.glassFeature };
+  // A matching thickness alone is not a matching processing specification.
   return { glassColor: color, glassFeature: feature };
 }
 
