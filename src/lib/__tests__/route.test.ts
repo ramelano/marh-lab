@@ -21,6 +21,8 @@ describe("parseMarhLabRoute", () => {
     expect(parseMarhLabRoute(loc("#/member/home?overlay=onboarding"))).toMatchObject({ viewMode: "member", memberTab: "home", overlay: "onboarding" });
     expect(parseMarhLabRoute(loc("#/member/accounting?overlay=finance"))).toMatchObject({ viewMode: "member", memberTab: "accounting", overlay: "finance" });
     expect(parseMarhLabRoute(loc("#/member/glass"))).toMatchObject({ viewMode: "member", memberTab: "glass", overlay: null });
+    expect(parseMarhLabRoute(loc("#/member/stats"))).toMatchObject({ viewMode: "member", memberTab: "stats", overlay: null });
+    expect(parseMarhLabRoute(loc("#/member/calendar"))).toMatchObject({ viewMode: "member", memberTab: "calendar", overlay: null });
     expect(parseMarhLabRoute(loc("#/admin/health"))).toMatchObject({ viewMode: "admin", adminSection: "health", adminDrawer: false });
     expect(parseMarhLabRoute(loc("#/admin/members-all?drawer=1"))).toMatchObject({ viewMode: "admin", adminSection: "members-all", adminDrawer: true });
   });

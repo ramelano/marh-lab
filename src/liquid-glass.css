@@ -494,7 +494,7 @@ html.lg-svg-refraction .lg-root .lg-sheet.lg-refract { backdrop-filter: var(--lg
   }
   .lg-root .lg-tab.is-active svg { color: color-mix(in oklab, var(--brand-text-dark, var(--brand)) 85%, white); }
   .lg-light .lg-tab.is-active svg { color: var(--brand-text-light, var(--brand)); }
-  .lg-root .member-mobile-shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .lg-root .member-mobile-shell { padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
   .lg-root .member-header { padding-left: 12px; padding-right: 12px; }
   .lg-root .member-mobile-menu-trigger,
   .lg-root .member-mobile-sync-trigger {

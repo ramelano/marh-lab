@@ -9,7 +9,7 @@ export type MarhLabRoute = {
   adminDrawer: boolean;
 };
 
-export const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "glass", "settings"]);
+export const MEMBER_TABS = new Set(["home", "studio", "pending", "approved", "archive", "accounting", "glass", "settings", "stats", "calendar"]);
 export const ADMIN_SECTIONS = new Set(["overview", "members-all", "members-active", "members-recovery", "analytics-overview", "visits", "audit", "health", "profile", "sales-billing", "sales-packages", "sales-demos", "sales-announcements", "security-logins", "security-alerts"]);
 
 export function defaultMarhLabRoute(): MarhLabRoute {

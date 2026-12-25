@@ -9,6 +9,8 @@ import type { MoneyIntent } from "./finance/MoneyDialog";
 // Ön muhasebe ekranları ayrı parça (chunk) olarak yüklenir; ilk açılış ve giriş hızlanır.
 const FinanceModule = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.FinanceModule })));
 const GlassOrderModule = lazy(() => import("./glass/GlassOrderModule").then((m) => ({ default: m.GlassOrderModule })));
+const StatsModule = lazy(() => import("./stats/StatsModule").then((m) => ({ default: m.StatsModule })));
+const CalendarModule = lazy(() => import("./calendar/CalendarModule").then((m) => ({ default: m.CalendarModule })));
 const FinanceLockedCard = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.FinanceLockedCard })));
 const StatementSheet = lazy(() => import("./finance/FinanceModule").then((m) => ({ default: m.StatementSheet })));
 const MoneyDialog = lazy(() => import("./finance/MoneyDialog").then((m) => ({ default: m.MoneyDialog })));
@@ -37,6 +39,9 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmIni
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
 import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
+import { OutputModeToggle } from "./components/OutputModeToggle";
+import { formatCustomerQuoteWhatsApp, formatSiteQuoteWhatsApp, siteWhatsAppHref, customerWhatsAppHref, type OutputMode } from "./lib/site-output";
+import { readQuoteDeliveryDate, stripPackedDeliveryDate, unpackQuoteDeliveryDate, withQuoteDeliveryDate } from "./lib/quote-schedule";
 import { DEFAULT_MEMBER_THEME, normalizeMemberTheme } from "./lib/member-theme";
 import Landing from "./components/Landing";
 import LegalPage, { LegalLinks } from "./components/LegalPage";
@@ -137,6 +142,8 @@ import {
   WalletCards,
   Menu,
   ArrowLeft,
+  BarChart3,
+  CalendarDays,
 } from "lucide-react";
 
 const APP_HISTORY_KEY = "__marhlab_app_route";
@@ -1673,7 +1680,8 @@ function normalizeQuote(value: any) {
     customerName: typeof source.customerName === "string" ? source.customerName : "Sayın Müşteri",
     customerPhone: typeof source.customerPhone === "string" ? source.customerPhone : "",
     customerAddress: typeof source.customerAddress === "string" ? source.customerAddress : "",
-    items: Array.isArray(source.items) ? source.items.map(normalizeQuoteItem) : [],
+    items: Array.isArray(source.items) ? stripPackedDeliveryDate(source.items).map(normalizeQuoteItem) : [],
+    deliveryDate: readQuoteDeliveryDate(source),
   };
 }
 
@@ -1980,6 +1988,7 @@ export default function App() {
   const [pdfIncludePage2, setPdfIncludePage2] = useState(false);
   const [pdfShowWatermark, setPdfShowWatermark] = useState(true);
   const [pdfShowUnitPrices, setPdfShowUnitPrices] = useState(true);
+  const [pdfOutputMode, setPdfOutputMode] = useState<OutputMode>("customer");
 
   const [adminRevenueVisible, setAdminRevenueVisible] = useState(true);
   const [adminSearch, setAdminSearch] = useState("");
@@ -2292,7 +2301,7 @@ export default function App() {
         const cloudCustomers = Array.isArray(snapshot.customers) ? snapshot.customers : [];
         const cloudQuotes = Array.isArray(snapshot.quotes) ? snapshot.quotes : [];
         const remoteCustomers = cloudCustomers.filter((row) => row && !row.is_deleted).map(customerFromCloud).map(normalizeCustomer);
-        const remoteQuotes = cloudQuotes.filter((row) => row && !row.is_deleted).map(quoteFromCloud).map(normalizeQuote);
+        const remoteQuotes = cloudQuotes.filter((row) => row && !row.is_deleted).map(quoteFromCloud).map((row) => normalizeQuote(unpackQuoteDeliveryDate(row)));
         const deletedQuotes = cloudQuotes.filter((row) => row && row.is_deleted).map((row) => ({ type: "quote", deletedAt: row.deleted_at || new Date().toISOString(), data: normalizeQuote(quoteFromCloud(row)) }));
         const localTrash = readStoredArray(prefix + "trash", [], normalizeTrashEntry);
         const deletedCustomerNames = new Set(cloudCustomers.filter((row) => row && row.is_deleted).map((row) => String(row.name || "").toLocaleLowerCase("tr")));
@@ -2913,6 +2922,7 @@ export default function App() {
       discountPercent: Number(discountPercent) || 0,
       terms: quoteTerms,
       items: itemsToSave,
+      deliveryDate: editingQuoteId ? readQuoteDeliveryDate(quotes.find((quote) => quote.id === editingQuoteId) || {}) : "",
     };
   };
 
@@ -2967,22 +2977,16 @@ export default function App() {
 
   const copyWhatsAppSummary = () => {
     const qObj = buildQuoteObject("preview");
-    const lines = [
-      `*${firmSettings.companyName} — FİYAT TEKLİFİ (${qObj.orderCode})*`,
-      `Sayın *${qObj.customerName}*,`,
-      `Proje: ${qObj.projectTitle}`,
-      ...(Array.isArray(qObj?.items) ? qObj.items : []).map(
-        (it, idx) =>
-          `${idx + 1}. ${it.facadeName}: ${Number(it.widthCm) * 10}×${Number(it.heightCm) * 10} mm, ${it.panels} Cam, ${it.quantity} Adet)`
-      ),
-      `Toplam Alan: *${financialSummary.totalArea.toFixed(2)} m²*`,
-      `Genel Toplam (${vatIncluded ? "KDV Dahil" : "KDV Hariç"}): *₺${financialSummary.grandTotal.toLocaleString("tr-TR")}*`,
-          ];
-    navigator.clipboard?.writeText(lines.join("\n"));
-    showToast("WhatsApp teklif özeti panoya kopyalandı!");
+    const text = pdfOutputMode === "site"
+      ? formatSiteQuoteWhatsApp({ ...qObj, deliveryDate: readQuoteDeliveryDate(qObj) }, firmSettings.companyName)
+      : formatCustomerQuoteWhatsApp(qObj, firmSettings.companyName, financialSummary.grandTotal, vatIncluded, financialSummary.totalArea);
+    navigator.clipboard?.writeText(text);
+    showToast(pdfOutputMode === "site" ? "Şantiye özeti panoya kopyalandı." : "WhatsApp teklif özeti panoya kopyalandı!");
   };
 
-  const whatsappHref = (q) => `https://wa.me/${(q.customerPhone || "").replace(/\D/g, "").replace(/^0/, "90")}?text=${encodeURIComponent(`${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`)}`;
+  const whatsappHref = (q) => pdfOutputMode === "site"
+    ? siteWhatsAppHref({ ...q, deliveryDate: readQuoteDeliveryDate(q) }, firmSettings.companyName || "")
+    : customerWhatsAppHref(q.customerPhone, `${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`);
   const exportBackup = () => {
     const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
@@ -3589,6 +3593,12 @@ export default function App() {
                       <button type="button" onClick={() => requestMemberNavigation("glass")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "glass" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Layers className="w-3.5 h-3.5" /> Cam Siparişi
                       </button>
+                      <button type="button" onClick={() => requestMemberNavigation("stats")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "stats" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                        <BarChart3 className="w-3.5 h-3.5" /> İstatistikler
+                      </button>
+                      <button type="button" onClick={() => requestMemberNavigation("calendar")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "calendar" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                        <CalendarDays className="w-3.5 h-3.5" /> Takvim
+                      </button>
                       <button type="button" onClick={() => requestMemberNavigation("settings")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "settings" ? "is-active bg-violet-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Settings className="w-3.5 h-3.5" /> Ayarlar
                       </button>
@@ -3679,6 +3689,8 @@ export default function App() {
                   { tab: "archive", label: "Müşteri Arşivi", icon: Users },
                   { tab: "accounting", label: "Ön Muhasebe", icon: WalletCards },
                   { tab: "glass", label: "Cam Siparişi", icon: Layers },
+                  { tab: "stats", label: "İstatistikler", icon: BarChart3 },
+                  { tab: "calendar", label: "Takvim", icon: CalendarDays },
                   { tab: "settings", label: "Ayarlar", icon: Settings },
                 ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: Icon, count }) => (
                   <button key={tab} type="button" className={`member-mobile-dock-item ${memberTab === tab ? "is-active" : ""}`} onClick={() => navigateFromMobileDock(tab)}>
@@ -3750,21 +3762,23 @@ export default function App() {
                   <div id="member-home-modules-label" className="member-home-section-label">Modüller</div>
                   <div className="member-home-grid" aria-label="Ana modüller">
                     {HOME_MODULES.map((mod) => {
-                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "pending" ? Clock : CheckCircle2;
+                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "stats" ? BarChart3 : mod.id === "calendar" ? CalendarDays : mod.id === "pending" ? Clock : CheckCircle2;
                       const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen`
                         : mod.id === "quotes" ? `${quotes.length} kayıt`
                         : mod.id === "glass" ? `${liveGlassOrders.length} sipariş`
                         : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paket yok")
                         : mod.id === "archive" ? `${customers.length} müşteri`
                         : mod.id === "settings" ? (syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel")
+                        : mod.id === "stats" ? "Ciro ve kâr"
+                        : mod.id === "calendar" ? "Montaj planı"
                         : mod.id === "pending" ? `${pendingQuotes.length} bekleyen`
                         : `${approvedQuotes.length} onaylı`;
                       const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
                       return (
-                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract">
+                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract min-w-0 overflow-hidden">
                           <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
-                          <strong>{mod.title}</strong>
-                          <small>{summary}</small>
+                          <strong className="truncate">{mod.title}</strong>
+                          <small className="truncate">{summary}</small>
                         </button>
                       );
                     })}
@@ -4317,14 +4331,17 @@ export default function App() {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={copyWhatsAppSummary}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      WhatsApp Özeti
-                    </button>
+                    <div className="flex flex-col items-stretch gap-2 min-w-[220px]">
+                      <OutputModeToggle value={pdfOutputMode} onChange={(mode) => { setPdfOutputMode(mode); if (mode === "site") setPdfShowUnitPrices(false); }} />
+                      <button
+                        type="button"
+                        onClick={copyWhatsAppSummary}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        WhatsApp Özeti
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -4470,6 +4487,49 @@ export default function App() {
             )}
 
             {/* SEKME 2: PROVİZYONDA BEKLEYENLER */}
+            {memberTab === "stats" && (
+              <Suspense fallback={<div className="max-w-[720px] mx-auto px-3 py-10 text-sm">İstatistikler yükleniyor…</div>}>
+                <StatsModule
+                  quotes={quotes}
+                  entries={allFinanceEntries}
+                  glassOrders={glassOrders}
+                  glassPrices={glassPrices}
+                  glassPayments={glassPayments}
+                  vatRate={Number(firmSettings.vatRate || 20)}
+                  receivables={receivables.jobs.map((item) => ({ customerName: item.job.customerName, quoteCode: item.job.orderCode, remaining: item.remaining, date: item.job.date, deliveryDate: readQuoteDeliveryDate(quotes.find((quote) => String(quote.id) === String(item.job.id)) || {}) }))}
+                  installments={financeExtras.installments}
+                  formatMoney={formatMoney}
+                />
+              </Suspense>
+            )}
+
+            {memberTab === "calendar" && (
+              <Suspense fallback={<div className="max-w-[720px] mx-auto px-3 py-10 text-sm">Takvim yükleniyor…</div>}>
+                <CalendarModule
+                  quotes={quotes}
+                  glassOrders={glassOrders}
+                  onOpenQuote={(quoteId) => {
+                    const quote = quotes.find((row) => String(row.id) === String(quoteId));
+                    if (!quote) return;
+                    loadQuoteIntoStudio(quote);
+                    requestMemberNavigation("studio");
+                  }}
+                  onOpenGlass={(orderId) => {
+                    setGlassFocusOrderId(orderId);
+                    requestMemberNavigation("glass");
+                  }}
+                  onSetQuoteDate={(quoteId, date) => {
+                    setQuotes((prev) => prev.map((quote) => String(quote.id) === String(quoteId) ? withQuoteDeliveryDate(quote, date) : quote));
+                    showToast("Teslim / montaj tarihi kaydedildi.");
+                  }}
+                  onSetGlassDate={(orderId, date) => {
+                    setGlassOrders((prev) => prev.map((order) => order.id === orderId ? { ...order, deliveryDate: date, updatedAt: new Date().toISOString() } : order));
+                    showToast("Cam teslim tarihi kaydedildi.");
+                  }}
+                />
+              </Suspense>
+            )}
+
             {memberTab === "glass" && (
               <Suspense fallback={<div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-10 text-sm text-slate-400">Cam siparişi yükleniyor…</div>}>
                 <GlassOrderModule
@@ -5351,13 +5411,15 @@ export default function App() {
       </Suspense>
 
       {pdfQuote && pdfTotals && (
-        <div className="print-modal-shell fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col">
-          <div className="no-print bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="print-modal-shell fixed inset-0 z-50 bg-slate-950 flex flex-col">
+          <div className="print-modal-toolbar no-print bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex flex-wrap items-center gap-5">
               <div className="font-extrabold text-sm text-white">
-                A4 Müşteri Teklif Formu —{" "}
+                {pdfOutputMode === "site" ? "A4 Şantiye / Üretim Çıktısı" : "A4 Müşteri Teklif Formu"} —{" "}
                 <span className="text-amber-400">{pdfQuote.orderCode}</span>
               </div>
+
+              <OutputModeToggle value={pdfOutputMode} onChange={(mode) => { setPdfOutputMode(mode); if (mode === "site") setPdfShowUnitPrices(false); }} />
 
               <IOSSwitch
                 compact
@@ -5373,12 +5435,12 @@ export default function App() {
                 label="Firma Filigranı"
               />
 
-              <IOSSwitch
+              {pdfOutputMode !== "site" && <IOSSwitch
                 compact
                 checked={pdfShowUnitPrices}
                 onChange={setPdfShowUnitPrices}
                 label="Birim Fiyatları Göster"
-              />
+              />}
 
               <IOSSwitch
                 compact
@@ -5435,12 +5497,13 @@ export default function App() {
 
                     <div className="text-center pt-1">
                       <div className="text-lg font-black tracking-wider text-slate-900">
-                        TEKLİF FORMU
+                        {pdfOutputMode === "site" ? "ÜRETİM ÇIKTISI" : "TEKLİF FORMU"}
                       </div>
                       <div className="text-xs font-bold text-slate-600">{pdfQuote.date}</div>
                       <div className="inline-block mt-0.5 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-800">
                         {pdfQuote.orderCode}
                       </div>
+                      {pdfOutputMode === "site" && <div className="site-output-badge">ŞANTİYE / ÜRETİM ÇIKTISI</div>}
                     </div>
 
                     <div className="flex items-center gap-2.5">
@@ -5505,10 +5568,11 @@ export default function App() {
                         <span className="col-span-8 font-bold text-slate-900">
                           {pdfQuote.orderCode}
                         </span>
-                        <span className="col-span-4 text-slate-500 font-semibold">Geçerlilik</span>
+                        <span className="col-span-4 text-slate-500 font-semibold">{pdfOutputMode === "site" ? "Teslim" : "Geçerlilik"}</span>
                         <span className="col-span-8 font-semibold text-slate-800">
-                          {pdfQuote.showValidity ? `${pdfQuote.validityDays} Gün` : "Standart"} •{" "}
-                          {pdfQuote.vatIncluded ? `%${firmSettings.vatRate} KDV Dahil` : "KDV Hariç"}
+                          {pdfOutputMode === "site"
+                            ? (readQuoteDeliveryDate(pdfQuote) ? readQuoteDeliveryDate(pdfQuote).split("-").reverse().join(".") : "Belirtilmedi")
+                            : <>{pdfQuote.showValidity ? `${pdfQuote.validityDays} Gün` : "Standart"} • {pdfQuote.vatIncluded ? `%${firmSettings.vatRate} KDV Dahil` : "KDV Hariç"}</>}
                         </span>
                       </div>
                     </div>
@@ -5531,12 +5595,12 @@ export default function App() {
                           <th className="py-1.5 px-2 text-right border-r border-slate-300 w-20">
                             ALAN
                           </th>
-                          {pdfShowUnitPrices && (
+                          {pdfOutputMode !== "site" && pdfShowUnitPrices && (
                             <th className="py-1.5 px-2 text-right border-r border-slate-300 w-24">
                               BİRİM FİYAT
                             </th>
                           )}
-                          <th className="py-1.5 px-2 text-right w-28">TOPLAM</th>
+                          <th className="py-1.5 px-2 text-right w-28">{pdfOutputMode === "site" ? "ÖLÇÜ" : "TOPLAM"}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -5552,13 +5616,15 @@ export default function App() {
                                 <div className="font-extrabold text-slate-950">
                                   {idx + 1}. {it.seriesName}
                                 </div>
-                                {workshopSettings.pdfShowProjectFeatures && <div className="text-slate-700 text-[9.5px]">
+                                {(workshopSettings.pdfShowProjectFeatures || pdfOutputMode === "site") && <div className="text-slate-700 text-[9.5px]">
                                   * {it.glassColor} {it.glassShortLabel || it.glassType} •{" "}
                                   {Number(it.widthCm) * 10}×{Number(it.heightCm) * 10} mm ({it.panels} Cam)
+                                  {pdfOutputMode === "site" ? ` • En ${Number(it.widthCm) * 10} × Boy ${Number(it.heightCm) * 10} × ${it.quantity} Adet` : ""}
                                 </div>}
-                                {workshopSettings.pdfShowProjectFeatures && <div className="text-slate-700 text-[9.5px]">
+                                {(workshopSettings.pdfShowProjectFeatures || pdfOutputMode === "site") && <div className="text-slate-700 text-[9.5px]">
                                   * {it.aluminumColor} •{" "}
                                   {it.motorized ? "Motorlu & Kumandalı" : "Manuel Sistem"}
+                                  {it.holeNote || it.hole ? ` • Delik: ${it.holeNote || it.hole}` : ""}
                                 </div>}
                               </td>
                               <td className="py-1.5 px-2 border-r border-slate-300 text-center font-bold text-slate-900">
@@ -5567,19 +5633,19 @@ export default function App() {
                               <td className="py-1.5 px-2 border-r border-slate-300 text-right font-bold text-slate-900">
                                 {rowM2.toFixed(2)} m²
                               </td>
-                              {pdfShowUnitPrices && (
+                              {pdfOutputMode !== "site" && pdfShowUnitPrices && (
                                 <td className="py-1.5 px-2 border-r border-slate-300 text-right font-semibold text-slate-800">
                                   ₺{it.unitPrice.toLocaleString("tr-TR")}
                                 </td>
                               )}
                               <td className="py-1.5 px-2 text-right font-extrabold text-slate-950">
-                                ₺{rowTotal.toLocaleString("tr-TR")}
+                                {pdfOutputMode === "site" ? `${Number(it.widthCm) * 10}×${Number(it.heightCm) * 10}×${it.quantity}` : `₺${rowTotal.toLocaleString("tr-TR")}`}
                               </td>
                             </tr>
                           );
                         })}
 
-                        <tr className="border-b border-slate-300 bg-white">
+                        {pdfOutputMode !== "site" && <tr className="border-b border-slate-300 bg-white">
                           <td
                             colSpan={pdfShowUnitPrices ? 3 : 2}
                             className="py-1 px-2 border-r border-slate-300"
@@ -5590,9 +5656,9 @@ export default function App() {
                           <td className="py-1 px-2 text-right font-extrabold text-slate-900">
                             ₺{pdfTotals.subtotal.toLocaleString("tr-TR")}
                           </td>
-                        </tr>
+                        </tr>}
 
-                        {pdfTotals.discountAmount > 0 && (
+                        {pdfOutputMode !== "site" && pdfTotals.discountAmount > 0 && (
                           <tr className="border-b border-slate-300 bg-white">
                             <td
                               colSpan={pdfShowUnitPrices ? 3 : 2}
@@ -5607,7 +5673,7 @@ export default function App() {
                           </tr>
                         )}
 
-                        {pdfQuote.vatIncluded && <tr className="border-b border-slate-300 bg-white"><td colSpan={pdfShowUnitPrices ? 3 : 2} className="py-1 px-2 border-r border-slate-300" /><td className="py-1 px-2 text-right font-bold text-sky-700 border-r border-slate-300 text-[9.5px]">KDV (%{firmSettings.vatRate})</td><td className="py-1 px-2 text-right font-extrabold text-sky-700">₺{pdfTotals.vatAmount.toLocaleString("tr-TR")}</td></tr>}
+                        {pdfOutputMode !== "site" && pdfQuote.vatIncluded && <tr className="border-b border-slate-300 bg-white"><td colSpan={pdfShowUnitPrices ? 3 : 2} className="py-1 px-2 border-r border-slate-300" /><td className="py-1 px-2 text-right font-bold text-sky-700 border-r border-slate-300 text-[9.5px]">KDV (%{firmSettings.vatRate})</td><td className="py-1 px-2 text-right font-extrabold text-sky-700">₺{pdfTotals.vatAmount.toLocaleString("tr-TR")}</td></tr>}
                         <tr className="bg-slate-900 text-white">
                           <td className="py-1.5 px-2 text-right font-bold text-amber-300 border-r border-slate-700">
                             TOPLAM ALAN
@@ -5618,13 +5684,13 @@ export default function App() {
                           >
                             {pdfTotals.totalArea.toFixed(2)} m²
                           </td>
-                          {pdfShowUnitPrices && (
+                          {pdfOutputMode !== "site" && pdfShowUnitPrices && (
                             <td className="py-1.5 px-2 text-right font-bold text-amber-300 border-r border-slate-700 text-[9.5px]">
                               TOPLAM TUTAR
                             </td>
                           )}
                           <td className="py-1.5 px-2 text-right font-black text-xs text-amber-400">
-                            ₺{pdfTotals.grandTotal.toLocaleString("tr-TR")}
+                            {pdfOutputMode === "site" ? "ÜRETİM" : `₺${pdfTotals.grandTotal.toLocaleString("tr-TR")}`}
                           </td>
                         </tr>
                       </tbody>
@@ -5645,7 +5711,7 @@ export default function App() {
                       <pre className="font-sans text-[9.5px] text-slate-800 whitespace-pre-wrap leading-snug font-medium">
                         {pdfQuote.terms}
                         {"\n"}
-                        <strong>{pdfQuote.vatIncluded ? "KDV DAHİL" : "KDV HARİÇ"}</strong>
+                        {pdfOutputMode !== "site" && <strong>{pdfQuote.vatIncluded ? "KDV DAHİL" : "KDV HARİÇ"}</strong>}
                       </pre>
 
                       {pdfQuote.showValidity && (
