@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { STATS_PERIODS, computeWorkshopStats, type StatsPeriod } from "../lib/workshop-stats";
 import type { GlassOrder, GlassOrderPayment, GlassSupplierPrice } from "../lib/glass-order";
 import "./stats.css";
+import { ComparisonBars } from "../components/ComparisonBars";
 
 type QuoteLike = {
   id?: unknown;
@@ -39,31 +40,7 @@ type Props = {
 };
 
 function MonthChart({ rows, formatMoney }: { rows: Array<{ key: string; label: string; revenue: number; collected: number }>; formatMoney: (value: number) => string }) {
-  const max = Math.max(1, ...rows.flatMap((row) => [row.revenue, row.collected]));
-  const width = 320;
-  const height = 148;
-  const pad = { l: 8, r: 8, t: 10, b: 28 };
-  const innerW = width - pad.l - pad.r;
-  const innerH = height - pad.t - pad.b;
-  const group = innerW / Math.max(rows.length, 1);
-  return (
-    <svg className="ws-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Aylık ciro ve tahsilat karşılaştırması">
-      {rows.map((row, index) => {
-        const x = pad.l + index * group;
-        const revH = (row.revenue / max) * innerH;
-        const colH = (row.collected / max) * innerH;
-        const barW = Math.max(6, group * 0.28);
-        return (
-          <g key={row.key}>
-            <rect className="ws-bar-rev" x={x + group * 0.18} y={pad.t + innerH - revH} width={barW} height={revH} rx="3" />
-            <rect className="ws-bar-col" x={x + group * 0.52} y={pad.t + innerH - colH} width={barW} height={colH} rx="3" />
-            <text className="ws-bar-label" x={x + group / 2} y={height - 8} textAnchor="middle">{row.label}</text>
-            <title>{`${row.label}: ciro ${formatMoney(row.revenue)}, tahsilat ${formatMoney(row.collected)}`}</title>
-          </g>
-        );
-      })}
-    </svg>
-  );
+  return <ComparisonBars points={rows.map(row => ({ key: row.key, label: row.label, a: row.revenue, b: row.collected }))} first="Ciro" second="Tahsilat" formatMoney={formatMoney}/>;
 }
 
 function SpecBars({ rows }: { rows: Array<{ name: string; m2: number }> }) {
@@ -75,7 +52,7 @@ function SpecBars({ rows }: { rows: Array<{ name: string; m2: number }> }) {
         <li key={row.name}>
           <span>{row.name}</span>
           <b>{row.m2.toLocaleString("tr-TR", { maximumFractionDigits: 2 })} m²</b>
-          <i style={{ width: `${Math.max(8, (row.m2 / max) * 100)}%` }} />
+          <div className="ws-spec-track"><i style={{ width: `${Math.max(0, (row.m2 / max) * 100)}%` }} /></div>
         </li>
       ))}
     </ul>

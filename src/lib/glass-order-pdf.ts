@@ -46,9 +46,6 @@ export type GlassCamLine = { text: string; muted?: boolean };
 const encoder = new TextEncoder();
 const FONT = "'Segoe UI', 'Noto Sans', Arial, sans-serif";
 const MARGIN = 64;
-const FOOTER_H = 46;
-const TABLE_HEADERS = ["EN", "BOY", "ADET", "M2", "CAM RENGİ", "CAM", "DELİK"];
-const TABLE_WEIGHTS = [0.11, 0.11, 0.09, 0.1, 0.16, 0.27, 0.16];
 
 function ascii(text: string): Uint8Array {
   return encoder.encode(text);
@@ -203,426 +200,235 @@ export function buildPdfFromJpegPages(pages: JpegPdfPage[]): Uint8Array {
   return concatBytes(chunks);
 }
 
-function ellipsis(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  const value = String(text || "");
-  if (ctx.measureText(value).width <= maxWidth) return value;
-  let cut = value;
-  while (cut.length && ctx.measureText(`${cut}…`).width > maxWidth) cut = cut.slice(0, -1);
-  return cut ? `${cut}…` : "…";
-}
+// A4 typography is specified at the actual 200 dpi output size. Technical
+// specifications wrap instead of being cut off, including multi-page orders.
+const CONTENT_WIDTH = A4_CANVAS_WIDTH - MARGIN * 2;
+const TOP = 440;
+const BOTTOM = A4_CANVAS_HEIGHT - 102;
+const TABLE_HEAD = 66;
+const LINE_H = 36;
+const COLUMN_WIDTHS = [66, 151, 151, 100, 131, 205, 430, CONTENT_WIDTH-66-151-151-100-131-205-430];
+const COLUMN_TITLES = ["NO", "EN (mm)", "BOY (mm)", "ADET", "m²", "CAM RENGİ", "CAM / İŞLEM", "DELİK / NOT"];
+type Palette = { text: string; muted: string; accent: string; soft: string; header: string; headerText: string; line: string; alternate: string };
+const palette = (ink: boolean): Palette => ink
+  ? { text:"#111827",muted:"#475569",accent:"#111827",soft:"#ffffff",header:"#ffffff",headerText:"#111827",line:"#94a3b8",alternate:"#ffffff" }
+  : { text:"#15283f",muted:"#4b5e73",accent:"#173e65",soft:"#edf4fa",header:"#173e65",headerText:"#ffffff",line:"#c7d5e3",alternate:"#f4f7fa" };
+const numberTR = (v: number) => Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 2, useGrouping: false });
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
-  const words = String(text || "").split(/\s+/).filter(Boolean);
-  if (!words.length) return [""];
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (ctx.measureText(next).width <= maxWidth) {
-      current = next;
-      continue;
+function wrap(ctx: CanvasRenderingContext2D, raw: string, width: number): string[] {
+  const result: string[] = [];
+  for (const paragraph of String(raw || "—").split(/\r?\n/)) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? line+" "+word : word;
+      if (ctx.measureText(next).width <= width) { line=next; continue; }
+      if (line) result.push(line);
+      line="";
+      for (const char of word) {
+        if (line && ctx.measureText(line+char).width > width) { result.push(line); line=""; }
+        line+=char;
+      }
     }
-    if (current) lines.push(current);
-    current = word;
-    if (lines.length === maxLines - 1) break;
+    result.push(line || " ");
   }
-  if (lines.length < maxLines && current) lines.push(ellipsis(ctx, current, maxWidth));
-  return lines.length ? lines : [""];
+  return result.length ? result : ["—"];
 }
 
-type DrawTheme = {
-  inkSaver: boolean;
-  banner: string;
-  headerFill: string;
-  totalFill: string;
-  line: string;
-  muted: string;
-  text: string;
-};
-
-function themeOf(inkSaver: boolean): DrawTheme {
-  if (inkSaver) {
-    return { inkSaver, banner: "#ffffff", headerFill: "#ffffff", totalFill: "#ffffff", line: "#334155", muted: "#334155", text: "#0f172a" };
-  }
-  return { inkSaver, banner: "#E8ECF0", headerFill: "#F3F5F8", totalFill: "#EEF2F6", line: "#334155", muted: "#475569", text: "#0f172a" };
+function text(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, size: number, color: string, weight=600, align: CanvasTextAlign="left", maxWidth?: number) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline="alphabetic";
+  if (maxWidth) ctx.fillText(value,x,y,maxWidth); else ctx.fillText(value,x,y);
 }
 
-function tableColumns(width: number) {
-  const cols: number[] = [];
-  let used = 0;
-  TABLE_WEIGHTS.forEach((weight, index) => {
-    const col = index === TABLE_WEIGHTS.length - 1 ? width - used : Math.round(width * weight);
-    cols.push(col);
-    used += col;
-  });
-  return cols;
+function box(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,fill:string,line?:string) {
+  ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);
+  if (line) {ctx.strokeStyle=line;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
 }
-
-function companyLines(options: GlassOrderPdfOptions): string[] {
-  return [options.companyName, options.contactName, options.companyPhone, options.companyEmail]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
+function horizontal(ctx:CanvasRenderingContext2D,y:number,color:string) {
+  ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(MARGIN,y);ctx.lineTo(A4_CANVAS_WIDTH-MARGIN,y);ctx.stroke();
 }
-
 function loadLogo(url: string): Promise<HTMLImageElement | null> {
   const src = usableLogoUrl(url);
   if (!src || typeof Image === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const image = new Image();
-    const timer = window.setTimeout(() => resolve(null), 2500);
-    image.onload = () => {
-      window.clearTimeout(timer);
-      resolve(image.naturalWidth > 0 ? image : null);
-    };
-    image.onerror = () => {
-      window.clearTimeout(timer);
-      resolve(null);
-    };
+    const timer = window.setTimeout(() => resolve(null), 2200);
+    image.onload = () => { window.clearTimeout(timer); resolve(image.naturalWidth > 0 ? image : null); };
+    image.onerror = () => { window.clearTimeout(timer); resolve(null); };
     if (/^https?:\/\//i.test(src)) image.crossOrigin = "anonymous";
     image.src = src;
   });
 }
 
-function rowHeight(line: GlassOrderLine | undefined): number {
-  const cam = glassCamLines(line);
-  return Math.max(50, 18 + cam.length * 20);
-}
-
-function drawHairline(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string) {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-}
-
-function drawHeader(
-  ctx: CanvasRenderingContext2D,
-  order: GlassOrder,
-  options: GlassOrderPdfOptions,
-  logo: HTMLImageElement | null,
-  theme: DrawTheme,
-) {
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, A4_CANVAS_WIDTH, A4_CANVAS_HEIGHT);
-  const left = companyLines({ ...options, companyName: options.companyName || "MARH-LAB Software" });
-  ctx.fillStyle = theme.text;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  left.forEach((line, index) => {
-    ctx.font = index === 0 ? `800 28px ${FONT}` : `600 18px ${FONT}`;
-    ctx.fillStyle = index === 0 ? theme.text : theme.muted;
-    ctx.fillText(ellipsis(ctx, line, 520), MARGIN, 58 + index * 26);
-  });
-
-  ctx.textAlign = "center";
-  ctx.fillStyle = theme.text;
-  ctx.font = `800 40px ${FONT}`;
-  ctx.fillText("CAM SİPARİŞİ", A4_CANVAS_WIDTH / 2, 78);
-  ctx.font = `700 22px ${FONT}`;
-  ctx.fillStyle = theme.muted;
-  ctx.fillText(formatGlassOrderDate(order.createdAt) || formatGlassOrderDate(new Date().toISOString()), A4_CANVAS_WIDTH / 2, 112);
-
-  const badge = 132;
-  const badgeX = A4_CANVAS_WIDTH - MARGIN - badge;
-  const badgeY = 36;
-  if (logo) {
-    const scale = Math.min((badge - 12) / logo.naturalWidth, (badge - 12) / logo.naturalHeight);
-    const w = logo.naturalWidth * scale;
-    const h = logo.naturalHeight * scale;
-    ctx.drawImage(logo, badgeX + (badge - w) / 2, badgeY + (badge - h) / 2, w, h);
-  } else {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(badgeX, badgeY, badge, badge);
-    drawHairline(ctx, badgeX, badgeY, badge, badge, theme.line);
-    ctx.fillStyle = theme.text;
-    ctx.font = `800 42px ${FONT}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(firmInitials(options.companyName || "MARH-LAB Software"), badgeX + badge / 2, badgeY + badge / 2 + 2);
-  }
-
-  ctx.strokeStyle = theme.line;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(MARGIN, 188);
-  ctx.lineTo(A4_CANVAS_WIDTH - MARGIN, 188);
-  ctx.stroke();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  return 210;
-}
-
-function drawMeta(ctx: CanvasRenderingContext2D, order: GlassOrder, theme: DrawTheme, y: number) {
-  const left = [
-    ["Ad Soyad", order.customerName],
-    ["Telefon", order.customerPhone],
-    ["Adres", order.customerAddress],
-  ];
-  const right = [
-    ["Proje Adı", order.projectTitle || order.jobName],
-    ["Sipariş Kodu", order.orderCode],
-    ["Teslim Tarihi", formatGlassOrderDate(order.deliveryDate)],
-  ];
-  ctx.font = `800 18px ${FONT}`;
-  ctx.fillStyle = theme.text;
-  ctx.fillText("Müşteri Bilgileri", MARGIN, y);
-  ctx.fillText("Proje Bilgileri", 860, y);
-  y += 28;
-  left.forEach((row, index) => {
-    const top = y + index * 30;
-    ctx.font = `600 18px ${FONT}`;
-    ctx.fillStyle = theme.muted;
-    ctx.fillText(row[0], MARGIN, top);
-    ctx.fillStyle = theme.text;
-    ctx.font = `700 18px ${FONT}`;
-    ctx.fillText(ellipsis(ctx, row[1] || "—", 500), MARGIN + 150, top);
-  });
-  right.forEach((row, index) => {
-    const top = y + index * 30;
-    ctx.font = `600 18px ${FONT}`;
-    ctx.fillStyle = theme.muted;
-    ctx.fillText(row[0], 860, top);
-    ctx.fillStyle = theme.text;
-    ctx.font = `700 18px ${FONT}`;
-    ctx.fillText(ellipsis(ctx, row[1] || "—", 500), 1040, top);
-  });
-  return y + 108;
-}
-
-function drawTableBanner(ctx: CanvasRenderingContext2D, y: number, width: number, theme: DrawTheme) {
-  const height = 40;
-  ctx.fillStyle = theme.banner;
-  ctx.fillRect(MARGIN, y, width, height);
-  drawHairline(ctx, MARGIN, y, width, height, theme.line);
-  ctx.fillStyle = theme.text;
-  ctx.font = `800 20px ${FONT}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("CAM ÖLÇÜLERİ", MARGIN + width / 2, y + height / 2);
-  ctx.textAlign = "left";
-  return height;
-}
-
-function drawColumnHeaders(ctx: CanvasRenderingContext2D, y: number, width: number, theme: DrawTheme) {
-  const cols = tableColumns(width);
-  const height = 40;
-  ctx.fillStyle = theme.headerFill;
-  ctx.fillRect(MARGIN, y, width, height);
-  ctx.fillStyle = theme.text;
-  ctx.font = `800 17px ${FONT}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  let cursor = MARGIN;
-  TABLE_HEADERS.forEach((label, index) => {
-    drawHairline(ctx, cursor, y, cols[index], height, theme.line);
-    ctx.fillText(label, cursor + cols[index] / 2, y + height / 2);
-    cursor += cols[index];
-  });
-  ctx.textAlign = "left";
-  return height;
-}
-
-function drawDataRow(ctx: CanvasRenderingContext2D, line: GlassOrderLine | undefined, y: number, width: number, theme: DrawTheme) {
-  const cols = tableColumns(width);
-  const height = rowHeight(line);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(MARGIN, y, width, height);
-  const values = [
-    String(line?.widthMm || ""),
-    String(line?.heightMm || ""),
-    String(line?.quantity || ""),
-    line ? formatGlassM2(lineM2(line)) : "",
-    line?.glassColor || "",
-  ];
-  ctx.fillStyle = theme.text;
-  ctx.font = `700 18px ${FONT}`;
-  ctx.textBaseline = "middle";
-  let cursor = MARGIN;
-  values.forEach((value, index) => {
-    drawHairline(ctx, cursor, y, cols[index], height, "#475569");
-    ctx.textAlign = "center";
-    ctx.fillText(ellipsis(ctx, value, cols[index] - 12), cursor + cols[index] / 2, y + height / 2);
-    cursor += cols[index];
-  });
-
-  drawHairline(ctx, cursor, y, cols[5], height, "#475569");
-  const cam = glassCamLines(line);
-  const blockH = cam.length * 20;
-  let textY = y + (height - blockH) / 2 + 10;
-  cam.forEach((row) => {
-    ctx.font = row.muted ? `600 15px ${FONT}` : `700 17px ${FONT}`;
-    ctx.fillStyle = row.muted ? theme.muted : theme.text;
-    ctx.textAlign = "center";
-    ctx.fillText(ellipsis(ctx, row.text, cols[5] - 14), cursor + cols[5] / 2, textY);
-    textY += 20;
-  });
-  cursor += cols[5];
-
-  drawHairline(ctx, cursor, y, cols[6], height, "#475569");
-  ctx.fillStyle = theme.text;
-  ctx.font = `600 16px ${FONT}`;
-  ctx.textAlign = "center";
-  const hole = String(line?.holeNote || "").trim();
-  if (hole) {
-    wrapText(ctx, hole, cols[6] - 14, 2).forEach((part, index, arr) => {
-      ctx.fillText(part, cursor + cols[6] / 2, y + height / 2 + (index - (arr.length - 1) / 2) * 18);
-    });
-  }
-  ctx.textAlign = "left";
-  return height;
-}
-
-function drawTotalRow(ctx: CanvasRenderingContext2D, order: GlassOrder, y: number, width: number, theme: DrawTheme) {
-  const cols = tableColumns(width);
-  const height = 48;
-  const summary = summarizeGlassLines(order.lines || []);
-  ctx.fillStyle = theme.totalFill;
-  ctx.fillRect(MARGIN, y, width, height);
-  let cursor = MARGIN;
-  TABLE_HEADERS.forEach((_, index) => {
-    drawHairline(ctx, cursor, y, cols[index], height, theme.line);
-    cursor += cols[index];
-  });
-  ctx.fillStyle = theme.text;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `800 18px ${FONT}`;
-  ctx.fillText("TOPLAM", MARGIN + cols[0] + cols[1] / 2, y + height / 2);
-  ctx.fillText(`${summary.totalQty} Adet`, MARGIN + cols[0] + cols[1] + cols[2] / 2, y + height / 2);
-  ctx.fillText(`${formatGlassM2(summary.totalM2)} m²`, MARGIN + cols[0] + cols[1] + cols[2] + cols[3] / 2, y + height / 2);
-  ctx.textAlign = "left";
-  return height;
-}
-
-function drawNote(ctx: CanvasRenderingContext2D, note: string, y: number, width: number, theme: DrawTheme) {
-  const height = 56;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(MARGIN, y, width, height);
-  drawHairline(ctx, MARGIN, y, width, height, theme.line);
-  ctx.fillStyle = theme.muted;
-  ctx.font = `700 15px ${FONT}`;
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText("Sipariş Notu", MARGIN + 14, y + 20);
-  ctx.fillStyle = theme.text;
-  ctx.font = `600 17px ${FONT}`;
-  ctx.fillText(ellipsis(ctx, note, width - 28), MARGIN + 14, y + 42);
-  return height;
-}
-
-function drawCost(ctx: CanvasRenderingContext2D, order: GlassOrder, options: GlassOrderPdfOptions, y: number, theme: DrawTheme) {
-  const cost = calcGlassOrderCost(order, options.prices || []);
-  ctx.fillStyle = theme.text;
-  ctx.font = `700 17px ${FONT}`;
-  ctx.fillText(`Camcı m²: ${formatTl(cost.unitPrice)}   Ödenecek: ${formatTl(cost.payable)}${order.vatEnabled ? `   KDV: ${formatTl(cost.vatAmount)}` : ""}`, MARGIN, y + 22);
-  return 32;
-}
-
-function drawFooter(ctx: CanvasRenderingContext2D, companyName: string, pageIndex: number, pageCount: number, theme: DrawTheme) {
-  const y = A4_CANVAS_HEIGHT - 36;
-  ctx.strokeStyle = theme.line;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(MARGIN, y - 16);
-  ctx.lineTo(A4_CANVAS_WIDTH - MARGIN, y - 16);
-  ctx.stroke();
-  ctx.fillStyle = theme.muted;
-  ctx.font = `600 15px ${FONT}`;
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(ellipsis(ctx, companyName || "MARH-LAB Software", 900), MARGIN, y);
-  ctx.textAlign = "right";
-  ctx.fillText(`Sayfa ${pageIndex + 1} / ${pageCount}`, A4_CANVAS_WIDTH - MARGIN, y);
-  ctx.textAlign = "left";
-}
-
-function canvasToJpegBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(async (blob) => {
-      if (!blob) {
-        reject(new Error("Sayfa görüntüsü alınamadı."));
-        return;
-      }
-      resolve(new Uint8Array(await blob.arrayBuffer()));
-    }, "image/jpeg", 0.9);
-  });
-}
-
 function createPageCanvas() {
-  const canvas = document.createElement("canvas");
-  canvas.width = A4_CANVAS_WIDTH;
-  canvas.height = A4_CANVAS_HEIGHT;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas desteklenmiyor.");
-  ctx.imageSmoothingEnabled = true;
-  return { canvas, ctx };
+  const canvas=document.createElement("canvas");canvas.width=A4_CANVAS_WIDTH;canvas.height=A4_CANVAS_HEIGHT;
+  const ctx=canvas.getContext("2d");if(!ctx) throw new Error("Canvas desteklenmiyor.");
+  ctx.imageSmoothingEnabled=true;
+  return { canvas,ctx };
 }
 
-function paginateByHeight(order: GlassOrder, firstAvail: number, nextAvail: number, lastReserve: number): number[][] {
-  const lines = order.lines || [];
-  if (!lines.length) return [[]];
-  const pages: number[][] = [];
-  let current: number[] = [];
-  let used = 0;
-  let avail = firstAvail;
-  lines.forEach((line, index) => {
-    const height = rowHeight(line);
-    if (current.length && used + height > avail) {
-      pages.push(current);
-      current = [];
-      used = 0;
-      avail = nextAvail;
-    }
-    current.push(index);
-    used += height;
+function header(ctx: CanvasRenderingContext2D, order: GlassOrder, options: GlassOrderPdfOptions, logo: HTMLImageElement | null, p:Palette) {
+  box(ctx,0,0,A4_CANVAS_WIDTH,A4_CANVAS_HEIGHT,"#ffffff");
+  box(ctx,MARGIN,52,12,116,p.accent);
+  text(ctx,"CAM SİPARİŞİ",MARGIN+32,108,54,p.accent,800);
+  text(ctx,"TEDARİKÇİ / ÜRETİM SİPARİŞ FORMU",MARGIN+32,153,26,p.muted,700);
+  const logoX=A4_CANVAS_WIDTH-MARGIN-119;
+  if(logo){const scale=Math.min(116/logo.naturalWidth,116/logo.naturalHeight);const w=logo.naturalWidth*scale,h=logo.naturalHeight*scale;ctx.drawImage(logo,logoX+(116-w)/2,52+(116-h)/2,w,h);}
+  else {box(ctx,logoX,52,116,116,p.soft,p.line);text(ctx,firmInitials(options.companyName||"MARH-LAB"),logoX+58,125,40,p.accent,800,"center");}
+  horizontal(ctx,188,p.line);
+  text(ctx,options.companyName || "MARH-LAB Software",MARGIN,230,34,p.text,800,"left",740);
+  const contact=[options.contactName,options.companyPhone,options.companyEmail].filter(Boolean).join("  ·  ");
+  text(ctx,contact||"Siparişi veren firma",MARGIN,266,24,p.muted,500,"left",740);
+  text(ctx,"SİPARİŞ KODU",A4_CANVAS_WIDTH-MARGIN,217,23,p.muted,700,"right");
+  text(ctx,order.orderCode||"—",A4_CANVAS_WIDTH-MARGIN,259,38,p.accent,800,"right",610);
+  const gap=14,w=(CONTENT_WIDTH-2*gap)/3,y=288;
+  const cards=[["PROJE / İŞ",order.projectTitle||order.jobName||"—"],["SİPARİŞ TARİHİ",formatGlassOrderDate(order.createdAt)||"—"],["İSTENEN TESLİM",formatGlassOrderDate(order.deliveryDate)||"Belirtilmedi"]];
+  cards.forEach(([title,value],i)=>{
+    const x=MARGIN+i*(w+gap);box(ctx,x,y,w,110,p.soft,p.line);
+    text(ctx,title,x+17,y+31,23,p.muted,700);
+    text(ctx,value,x+17,y+76,31,p.text,750,"left",w-34);
   });
-  if (current.length) pages.push(current);
-  const last = pages[pages.length - 1];
-  const lastUsed = last.reduce((sum, index) => sum + rowHeight(lines[index]), 0);
-  const lastAvail = pages.length === 1 ? firstAvail : nextAvail;
-  if (last.length > 1 && lastUsed + lastReserve > lastAvail) {
-    const moved = last.pop() as number;
-    pages.push([moved]);
+  text(ctx,order.quoteCode?"İş referansı: "+order.quoteCode:"Ölçü birimi: mm · Alan: m²",MARGIN,427,23,p.muted,600,"left",CONTENT_WIDTH);
+}
+
+type RenderRow={ cells:string[][]; number:number; continuation:boolean; height:number; };
+function rowsFor(ctx:CanvasRenderingContext2D, order:GlassOrder):RenderRow[]{
+  return (order.lines||[]).flatMap((line,i)=>{
+    ctx.font=`600 28px ${FONT}`;
+    const vals=[String(i+1),numberTR(line.widthMm),numberTR(line.heightMm),numberTR(line.quantity),formatGlassM2(lineM2(line)),line.glassColor||"—",line.glassFeature||"—",[line.holeNote,line.note].filter(Boolean).join("\n")||"—"];
+    const full=vals.map((v,c)=>wrap(ctx,v,COLUMN_WIDTHS[c]-18));
+    const length=Math.max(...full.map(c=>c.length));
+    const chunks:RenderRow[]=[];
+    for(let offset=0;offset<length;offset+=35){
+      const cells=full.map(c=>c.slice(offset,offset+35));if(offset>0) cells[0]=[String(i+1),"↳"];
+      chunks.push({cells,number:i+1,continuation:offset>0,height:Math.max(73,Math.min(length-offset,35)*LINE_H+24)});
+    }
+    return chunks;
+  });
+}
+function tableHeader(ctx:CanvasRenderingContext2D,y:number,p:Palette){
+  box(ctx,MARGIN,y,CONTENT_WIDTH,TABLE_HEAD,p.header,p.line);let x=MARGIN;
+  COLUMN_TITLES.forEach((v,i)=>{text(ctx,v,x+COLUMN_WIDTHS[i]/2,y+42,23,p.headerText,750,"center",COLUMN_WIDTHS[i]-10);x+=COLUMN_WIDTHS[i];});
+  return y+TABLE_HEAD;
+}
+function drawRow(ctx:CanvasRenderingContext2D,row:RenderRow,y:number,p:Palette){
+  box(ctx,MARGIN,y,CONTENT_WIDTH,row.height,row.number%2===0?p.alternate:"#ffffff",p.line);
+  let x=MARGIN;
+  row.cells.forEach((lines,i)=>{
+    if(i>0){ctx.strokeStyle=p.line;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+row.height);ctx.stroke();}
+    lines.forEach((value,k)=>text(ctx,value,x+(i>=5?10:COLUMN_WIDTHS[i]/2),y+row.height/2-(lines.length-1)*LINE_H/2+10+k*LINE_H,i===0?25:28,p.text,i===1||i===2||i===3?750:550,i>=5?"left":"center",COLUMN_WIDTHS[i]-18));
+    x+=COLUMN_WIDTHS[i];
+  });
+  return y+row.height;
+}
+type Page={rows:RenderRow[];note:string[];summary:boolean;cost:boolean};
+function paginate(rows:RenderRow[],notes:string[],includeCost:boolean):Page[]{
+  const pages:Page[]=[];let page:Page={rows:[],note:[],summary:false,cost:false};let y=TOP+TABLE_HEAD;
+  const push=()=>{pages.push(page);page={rows:[],note:[],summary:false,cost:false};y=TOP;};
+  for(const row of rows){if(y+row.height>BOTTOM&&page.rows.length){push();y+=TABLE_HEAD;}page.rows.push(row);y+=row.height;}
+  if(y+140>BOTTOM)push();
+  page.summary=true;y+=140;
+  if(notes.length){
+    for(let i=0;i<notes.length;){
+      const avail=Math.floor((BOTTOM-y-60)/LINE_H);
+      if(avail<1){push();continue;}
+      const count=Math.min(avail,notes.length-i);page.note=notes.slice(i,i+count);i+=count;y+=60+count*LINE_H;
+      if(i<notes.length)push();
+    }
   }
+  if(includeCost){if(y+130>BOTTOM)push();page.cost=true;}
+  if(page.rows.length||page.note.length||page.summary||page.cost||!pages.length)pages.push(page);
   return pages;
+}
+function drawSummary(ctx:CanvasRenderingContext2D,order:GlassOrder,y:number,p:Palette){
+  y+=15;box(ctx,MARGIN,y,CONTENT_WIDTH,112,p.soft,p.line);
+  const summary=summarizeGlassLines(order.lines||[]);
+  text(ctx,"SİPARİŞ TOPLAMI",MARGIN+22,y+43,25,p.muted,750);
+  text(ctx,`${order.lines.length} ölçü satırı`,MARGIN+22,y+84,31,p.text,650);
+  text(ctx,`${summary.totalQty} ADET`,MARGIN+CONTENT_WIDTH*.58,y+77,40,p.accent,800,"center");
+  text(ctx,`${formatGlassM2(summary.totalM2)} m²`,A4_CANVAS_WIDTH-MARGIN-24,y+77,40,p.accent,800,"right");
+  return y+125;
+}
+function drawNotes(ctx:CanvasRenderingContext2D,notes:string[],y:number,p:Palette){
+  const h=48+notes.length*LINE_H;box(ctx,MARGIN,y+10,CONTENT_WIDTH,h,p.soft,p.line);
+  text(ctx,"SİPARİŞ NOTU",MARGIN+18,y+42,23,p.muted,800);
+  notes.forEach((n,i)=>text(ctx,n,MARGIN+18,y+78+i*LINE_H,27,p.text,550,"left",CONTENT_WIDTH-36));
+  return y+h+12;
+}
+function drawCost(ctx:CanvasRenderingContext2D,order:GlassOrder,options:GlassOrderPdfOptions,y:number,p:Palette){
+  const cost=calcGlassOrderCost(order,options.prices||[]);
+  y+=12;box(ctx,MARGIN,y,CONTENT_WIDTH,104,p.soft,p.line);
+  text(ctx,"CAMCI MALİYETİ",MARGIN+20,y+36,24,p.muted,750);
+  text(ctx,`KDV: ${formatTl(cost.vatAmount)}`,MARGIN+20,y+79,30,p.text,650,"left",CONTENT_WIDTH*.5);
+  text(ctx,formatTl(cost.payable),A4_CANVAS_WIDTH-MARGIN-20,y+76,38,p.accent,800,"right",CONTENT_WIDTH*.45);
+}
+function footer(ctx:CanvasRenderingContext2D,order:GlassOrder,index:number,count:number,p:Palette){
+  horizontal(ctx,A4_CANVAS_HEIGHT-80,p.line);
+  text(ctx,"MARH-LAB · Camcı sipariş formu",MARGIN,A4_CANVAS_HEIGHT-43,23,p.muted,600);
+  text(ctx,`${order.orderCode||"Sipariş"}  ·  Sayfa ${index+1}/${count}`,A4_CANVAS_WIDTH-MARGIN,A4_CANVAS_HEIGHT-43,23,p.muted,650,"right",630);
+}
+function canvasToJpegBytes(canvas:HTMLCanvasElement):Promise<Uint8Array>{
+  return new Promise((resolve,reject)=>canvas.toBlob(async blob=>{if(!blob){reject(new Error("Sayfa görüntüsü alınamadı."));return;}try{resolve(new Uint8Array(await blob.arrayBuffer()));}catch(error){reject(error);}},"image/jpeg",.94));
 }
 
 export async function renderGlassOrderJpegPages(order: GlassOrder, options: GlassOrderPdfOptions = {}): Promise<JpegPdfPage[]> {
-  if (typeof document === "undefined") throw new Error("PDF üretimi tarayıcıda çalışır.");
-  const theme = themeOf(Boolean(options.inkSaver));
-  const companyName = String(options.companyName || "").trim() || "MARH-LAB Software";
-  const logo = await loadLogo(options.logoUrl || "");
-  const tableWidth = A4_CANVAS_WIDTH - MARGIN * 2;
-  const tableChrome = 40 + 40;
-  const firstTop = 210 + 28 + 108 + 18;
-  const nextTop = 210 + 18;
-  const note = String(order.notes || "").trim();
-  const lastReserve = 48 + (note ? 68 : 0) + (options.includeSupplierCost ? 36 : 0);
-  const firstAvail = A4_CANVAS_HEIGHT - firstTop - tableChrome - FOOTER_H;
-  const nextAvail = A4_CANVAS_HEIGHT - nextTop - tableChrome - FOOTER_H;
-  const pages = paginateByHeight(order, firstAvail, nextAvail, lastReserve);
-  const jpegPages: JpegPdfPage[] = [];
-
-  for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
-    const { canvas, ctx } = createPageCanvas();
-    let y = drawHeader(ctx, order, { ...options, companyName }, logo, theme);
-    if (pageIndex === 0) y = drawMeta(ctx, order, theme, y + 8);
-    else y += 8;
-    y += drawTableBanner(ctx, y, tableWidth, theme);
-    y += drawColumnHeaders(ctx, y, tableWidth, theme);
-    for (const lineIndex of pages[pageIndex]) {
-      y += drawDataRow(ctx, order.lines[lineIndex], y, tableWidth, theme);
-    }
-    if (pageIndex === pages.length - 1) {
-      y += drawTotalRow(ctx, order, y, tableWidth, theme);
-      if (note) y += 12 + drawNote(ctx, note, y + 12, tableWidth, theme);
-      if (options.includeSupplierCost) drawCost(ctx, order, options, y + 8, theme);
-    }
-    drawFooter(ctx, companyName, pageIndex, pages.length, theme);
-    jpegPages.push({
-      bytes: await canvasToJpegBytes(canvas),
-      width: canvas.width,
-      height: canvas.height,
-    });
+  if(typeof document==="undefined")throw new Error("Belge üretimi tarayıcıda çalışır.");
+  const p=palette(Boolean(options.inkSaver));
+  const logo=await loadLogo(options.logoUrl||"");
+  const {ctx}=createPageCanvas();
+  const rows=rowsFor(ctx,order);
+  ctx.font=`550 27px ${FONT}`;
+  const note=String(order.notes||"").trim();
+  const pages=paginate(rows,note?wrap(ctx,note,CONTENT_WIDTH-36):[],Boolean(options.includeSupplierCost));
+  const result:JpegPdfPage[]=[];
+  for(const [index,page] of pages.entries()){
+    const {canvas,ctx}=createPageCanvas();header(ctx,order,options,logo,p);
+    let y=TOP;
+    if(page.rows.length){y=tableHeader(ctx,y,p);for(const row of page.rows)y=drawRow(ctx,row,y,p);}
+    if(page.summary)y=drawSummary(ctx,order,y,p);
+    if(page.note.length)y=drawNotes(ctx,page.note,y,p);
+    if(page.cost)drawCost(ctx,order,options,y,p);
+    footer(ctx,order,index,pages.length,p);
+    result.push({bytes:await canvasToJpegBytes(canvas),width:canvas.width,height:canvas.height});
   }
-  return jpegPages;
+  return result;
+}
+
+function jpegDataUrl(page:JpegPdfPage):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onerror=()=>reject(new Error("Yazdırma görüntüsü okunamadı."));
+    reader.onload=()=>resolve(String(reader.result));
+    reader.readAsDataURL(new Blob([new Uint8Array(page.bytes)],{type:"image/jpeg"}));
+  });
+}
+
+/** A standalone A4 document; print and download use identical rendered pages. */
+export async function showGlassOrderPrintPreview(target:Window,pages:JpegPdfPage[],orderCode:string){
+  const doc=target.document;
+  doc.open();
+  doc.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cam siparişi</title><style>
+    *{box-sizing:border-box}body{margin:0;background:#e5eaf0;color:#15283f;font:15px system-ui,sans-serif}
+    .toolbar{position:sticky;top:0;z-index:1;padding:12px 18px;background:#fff;border-bottom:1px solid #cbd5e1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .toolbar strong{flex:1;min-width:180px}.toolbar button{border:0;background:#173e65;color:white;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+    .toolbar button+button{background:#e5eaf0;color:#17283d}.sheet{display:block;width:min(100%,210mm);height:auto;margin:16px auto;background:white;box-shadow:0 4px 18px #25374e35}
+    @page{size:A4 portrait;margin:0}
+    @media print{html,body{margin:0!important;padding:0!important;background:white!important}.toolbar{display:none!important}.sheet{width:210mm!important;height:297mm!important;margin:0!important;box-shadow:none!important;break-after:page;page-break-after:always;object-fit:contain}.sheet:last-child{break-after:auto;page-break-after:auto}}
+  </style></head><body><div class="toolbar"><strong id="caption">Camcı sipariş formu</strong><span>A4 · Dikey · Normal kâğıt</span><button id="print" disabled>Yazdır</button><button id="close">Kapat</button></div><main id="pages"></main></body></html>`);
+  doc.close();
+  doc.title="Cam siparişi · "+orderCode;
+  doc.getElementById("caption")!.textContent="Camcı siparişi · "+orderCode;
+  const print=doc.getElementById("print") as HTMLButtonElement;
+  print.onclick=()=>{target.focus();target.print();};
+  (doc.getElementById("close") as HTMLButtonElement).onclick=()=>target.close();
+  for(const [i,page] of pages.entries()){
+    const img=doc.createElement("img");img.className="sheet";img.alt=`Camcı siparişi, sayfa ${i+1}`;
+    img.src=await jpegDataUrl(page);doc.getElementById("pages")!.append(img);await img.decode();
+  }
+  if(target.closed)return;
+  print.disabled=false;
+  // The decoded images are already available before the first print call.
+  await new Promise<void>(resolve=>target.requestAnimationFrame(()=>target.requestAnimationFrame(()=>resolve())));
+  target.focus();target.print();
 }
 
 export async function generateGlassOrderPdf(order: GlassOrder, options: GlassOrderPdfOptions = {}): Promise<GlassOrderPdfResult> {

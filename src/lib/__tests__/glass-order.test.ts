@@ -11,6 +11,7 @@ import {
   formatGlassWhatsApp,
   glassLinesAreBlank,
   glassWhatsAppUrl,
+  glassSupplierOrderReady,
   normalizeWhatsAppDigits,
   jobGlassProfit,
   matchSupplierPrice,
@@ -146,8 +147,15 @@ describe("sipariş yardımcıları", () => {
     const text = formatGlassWhatsApp(sampleOrder(), prices, "Örnek Yapı");
     expect(text).toContain("CAM SİPARİŞİ");
     expect(text).toContain("2794 × 822");
-    expect(text).toContain("Demo Müşteri");
+    expect(text).not.toContain("Demo Müşteri");
     expect(text).toContain("4.59 m²");
+  });
+
+  it("eksik veya geçersiz ölçülerle camcı belgesi hazırlamaz", () => {
+    expect(glassSupplierOrderReady(sampleOrder())).toBe(true);
+    expect(glassSupplierOrderReady(sampleOrder({ lines: [] }))).toBe(false);
+    expect(glassSupplierOrderReady(sampleOrder({ lines: [emptyGlassLine({ widthMm: 0, heightMm: 900, quantity: 1 })] }))).toBe(false);
+    expect(glassSupplierOrderReady(sampleOrder({ lines: [{ ...sampleOrder().lines[0], quantity: 1.5 }] }))).toBe(false);
   });
 
   it("camcı WhatsApp numarasını uluslararası rakama çevirir", () => {

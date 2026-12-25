@@ -168,6 +168,8 @@ değişiklikleri cihazda tutar ve "N değişiklik kaydedilemedi" bannerıyla gö
 - Teklif revizyonları ve tarih/KDV/müşteri anlık görüntüsü ilk kalemin JSON metadata alanından geriye uyumlu okunur; ek SQL migration gerekmez. Eski istemcilerin aynı kayıtları düzenlemesi yeni metadata alanlarını kaybettirebilir; yeni sürüm yayımlandığında tüm cihazları güncelleyin.
 - Onaylı teklif düzenleme üretim aşamasını ve teslim tarihini korur; iş akışındaki takip uyarıları uygulama içidir, push/SMS bildirimi değildir.
 - Müşteri PDF'si önce hazırlanır, ardından cihazın dosya paylaşımı varsa paylaşılır; yoksa indirilir. WhatsApp metin özeti ayrı bir işlemdir.
-- Girişsiz demodaki fiyatlar ve CAD şeması örnektir, kişisel bilgi istenmez. Gerçek firma hesaplayıcısı ile üretim ölçüsü arasında eşdeğerlik iddiası yoktur.
+- Girişsiz demodaki fiyatlar ve CAD şeması örnektir, kişisel bilgi istenmez. Gerçek firma hesaplayıcısı ile üretim ölçüsü arasında eşdeğerlik iddiası yoktur. Girişsiz demoda belge/PDF indirilmez; gerçek firma teklif çıktıları üyelik içinde korunur.
 - Yayındaki aktif paketleri göstermek için, yetkili Supabase projesine güncellenen `admin-audit-log` Edge Function'ı mevcut yayınlama yöntemiyle deploy edin. Deploy edilene kadar girişsiz sayfa "örnek kapsam, fiyat için görüşün" olarak çalışır.
 - Prod yayından önce: firma ekranından JSON yedeği alın; Supabase'in mevcut yedek politikası/geri yükleme seçeneklerini kontrol edin. Ayrı test firmasıyla müşteriyi kaydetme, çok kalemli teklifi düzeltme, tarayıcı yenileme, onay/montaj, PDF ve ikinci cihaz senkronunu tamamlayın.
+
+- Camcı sipariş çıktısı, müşteri teklifinden ayrıdır. PDF, yazdırma ve WhatsApp metninde müşteri adı, telefon, adres ve satış fiyatı alanları bulunmaz. Serbest proje/not alanlarında kişisel bilgi yazılmamalıdır. Camcı maliyeti yalnızca isteğe bağlı PDF ve yazdırma seçeneğinde gösterilir. Yazdırma, aynı PDF sayfalarının bağımsız A4 ön izlemesini açar; yazıcıdan A4 / dikey seçilmelidir.

@@ -180,7 +180,7 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
         </section>
 
         <section id="dene" className="lp-section" aria-labelledby="lp-demo-title">
-          <div className="lp-head" data-reveal><span className="lp-kicker">Ücretsiz ve girişsiz deneme</span><h2 id="lp-demo-title" className="lp-h2">Kendi ölçünüzle deneyin.</h2><p className="lp-sub">Sistemi seçin, ölçüleri değiştirin ve örnek teklifinizi indirin.</p></div>
+          <div className="lp-head" data-reveal><span className="lp-kicker">Ücretsiz ve girişsiz deneme</span><h2 id="lp-demo-title" className="lp-h2">Kendi ölçünüzle deneyin.</h2><p className="lp-sub">Sistemi ve ölçüleri değiştirin; alanı, teknik çizimi ve örnek tutarı anında görün.</p></div>
           <InteractiveQuoteDemo />
         </section>
         {/* ACI NOKTALARI */}
