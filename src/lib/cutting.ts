@@ -37,9 +37,16 @@ export function optimizeProfileCuts(lengths: number[], options: CutOptions | num
   return { bars, used, purchased, waste, wastePct: purchased ? Math.max(0, (waste / purchased) * 100) : 0 };
 }
 
-export function glassCutSizeMm(widthCm: number, heightCm: number, panels: number, allowanceMm: number) {
+export function glassCutSizeMm(widthCm: number, heightCm: number, panels: number, allowanceMm: number, mechType?: string) {
   const n = Math.max(1, Number(panels) || 1);
   const allow = Math.max(0, Number(allowanceMm) || 0);
+  if (String(mechType || "") === "giyotin") {
+    return {
+      widthMm: Math.max(0, Math.round(Number(widthCm) * 10) - allow * 2),
+      heightMm: Math.max(0, Math.round((Number(heightCm) * 10) / n) - allow),
+      quantity: n,
+    };
+  }
   return {
     widthMm: Math.max(0, Math.round(Number(widthCm) * 10 / n) - allow),
     heightMm: Math.max(0, Number(heightCm) * 10 - allow * 2),

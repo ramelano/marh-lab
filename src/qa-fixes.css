@@ -1,0 +1,127 @@
+/* Customer workspace QA fixes: tab badge, A4 preview fit, print actions. */
+
+.lg-root .lg-tabbar,
+.lg-root .lg-tab,
+.lg-root .lg-tab-ic {
+  overflow: visible !important;
+}
+
+.lg-root[data-lg-view="member"] .lg-tab .lg-tab-ic,
+.lg-root[data-lg-view="member"] .lg-tab .lg-tab-badge {
+  overflow: visible !important;
+  text-overflow: clip;
+  max-width: none;
+}
+
+.lg-root .lg-tab-ic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.lg-root .lg-tab-badge {
+  position: absolute;
+  top: -7px;
+  right: -11px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: center;
+  color: #fff !important;
+  background: #ff3b30;
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / .92);
+  text-shadow: none !important;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lg-root.lg-light .lg-tab-badge {
+  box-shadow: 0 0 0 1.5px #fff, 0 1px 2px rgb(15 23 42 / .18);
+}
+
+.a4-preview-fit {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.a4-preview-fit-sheet {
+  width: 210mm;
+  flex: none;
+}
+
+.print-modal-shell .print-scroll-body {
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.print-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+.print-modal-actions .print-pdf-btn {
+  min-height: 44px;
+  min-width: 44px;
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.print-modal-actions .print-pdf-btn:disabled {
+  opacity: .72;
+  cursor: wait;
+}
+
+@media (max-width: 768px) {
+  .lg-root[data-lg-view="member"] .member-mobile-shell {
+    padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .print-modal-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  .print-modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+    background: inherit;
+  }
+
+  .print-modal-actions .print-pdf-btn {
+    flex: 1 1 180px;
+    justify-content: center;
+  }
+}
+
+@media print {
+  .a4-preview-fit,
+  .a4-preview-fit-sheet {
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+}

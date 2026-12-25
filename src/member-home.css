@@ -279,7 +279,7 @@
   color: var(--lg-text-muted);
 }
 
-.lg-root[data-lg-view="member"] .lg-tab span {
+.lg-root[data-lg-view="member"] .lg-tab > span:last-child {
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;

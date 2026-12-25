@@ -27,7 +27,7 @@ describe("atölye ayarları", () => {
 
   it("camcı WhatsApp numarasını isteğe bağlı saklar", () => {
     expect(DEFAULT_WORKSHOP_SETTINGS.supplierWhatsapp).toBe("");
-    expect(normalizeWorkshopSettings({ supplierWhatsapp: "  0555 111 22 33  " }).supplierWhatsapp).toBe("0555 111 22 33");
+    expect(normalizeWorkshopSettings({ supplierWhatsapp: "  0555 111 22 33  " }).supplierWhatsapp).toBe("+90 555 111 22 33");
     expect(normalizeWorkshopSettings({}).supplierWhatsapp).toBe("");
   });
 

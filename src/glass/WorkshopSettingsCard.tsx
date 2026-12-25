@@ -1,5 +1,6 @@
 import React from "react";
 import { PROFIT_TIER_LABELS, formatProjectCode, type ProfitTier, type WorkshopSettings } from "../lib/workshop-settings";
+import { persistPhone } from "../lib/phone";
 
 type Props = {
   settings: WorkshopSettings;
@@ -119,6 +120,7 @@ export function WorkshopSettingsCard({ settings, onChange }: Props) {
             className={inputClass}
             value={settings.supplierWhatsapp}
             onChange={(e) => onChange({ supplierWhatsapp: e.target.value })}
+            onBlur={() => onChange({ supplierWhatsapp: persistPhone(settings.supplierWhatsapp) || settings.supplierWhatsapp })}
             placeholder="905XXXXXXXXX"
             inputMode="tel"
             autoComplete="tel"

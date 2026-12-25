@@ -30,6 +30,7 @@ import {
 import type { WorkshopSettings } from "../lib/workshop-settings";
 import { OutputModeToggle } from "../components/OutputModeToggle";
 import type { OutputMode } from "../lib/site-output";
+import { persistPhone } from "../lib/phone";
 
 type CustomerLike = { id: string; name: string; phone?: string; address?: string; addresses?: string[] };
 type QuoteLike = { id: string; orderCode?: string; customerName?: string; customerPhone?: string; customerAddress?: string; projectTitle?: string; status?: string; items?: QuoteGlassItem[]; salePrice?: number };
@@ -519,6 +520,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           </select>
         </label>
         <label className="text-[11px] text-slate-400">Müşteri adı<input className={inputClass + " mt-1"} value={order.customerName} onChange={(e) => onChange({ ...order, customerName: e.target.value })} /></label>
+        <label className="text-[11px] text-slate-400">Müşteri telefon<input className={inputClass + " mt-1"} value={order.customerPhone} inputMode="tel" onChange={(e) => onChange({ ...order, customerPhone: e.target.value })} onBlur={() => onChange({ ...order, customerPhone: persistPhone(order.customerPhone) || order.customerPhone })} /></label>
         <label className="text-[11px] text-slate-400">Bağlı teklif
           <select className={inputClass + " mt-1"} value={order.quoteId} onChange={(e) => {
             const quote = quotes.find((row) => String(row.id) === e.target.value) || null;

@@ -1,4 +1,5 @@
 // Subscription and payment tracking helpers (pure, unit tested).
+import { whatsappHref } from "./phone";
 export type Subscription = { tenant_id: string; package: string; monthly_fee: number; currency?: string; billing_day: number; note?: string; updated_at?: string };
 export type Payment = { id?: string; tenant_id: string; period: string; amount: number; due_date: string; paid_at?: string | null; method?: string; note?: string };
 export type PaymentStatus = "paid" | "overdue" | "due_soon" | "upcoming";
@@ -79,7 +80,5 @@ export function reminderMessage(input: { kind: "overdue" | "due_soon" | "expirin
 }
 
 export function whatsappUrl(phone: string | null | undefined, message: string) {
-  const digits = String(phone || "").replace(/\D/g, "");
-  const normalized = digits.startsWith("90") ? digits : digits.startsWith("0") ? "9" + digits : digits.length === 10 ? "90" + digits : digits;
-  return "https://wa.me/" + (normalized.length >= 11 ? normalized : "") + "?text=" + encodeURIComponent(message);
+  return whatsappHref(phone, message);
 }
