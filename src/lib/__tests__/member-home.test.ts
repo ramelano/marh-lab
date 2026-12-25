@@ -23,7 +23,7 @@ describe("member home layout order", () => {
   });
 
   it("places extra quote lists under the primary grid", () => {
-    expect(HOME_SECONDARY_MODULES.map((item) => item.title)).toEqual(["Bekleyenler", "Onaylananlar"]);
+    expect(HOME_SECONDARY_MODULES.map((item) => item.title)).toEqual(["İstatistikler", "Takvim", "Bekleyenler", "Onaylananlar"]);
   });
 
   it("keeps the full square-tile order including secondary quote lists", () => {
@@ -34,6 +34,8 @@ describe("member home layout order", () => {
       "Ön Muhasebe",
       "Müşteri Arşivi",
       "Ayarlar",
+      "İstatistikler",
+      "Takvim",
       "Bekleyenler",
       "Onaylananlar",
     ]);

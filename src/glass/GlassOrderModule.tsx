@@ -28,6 +28,8 @@ import {
   type QuoteGlassItem,
 } from "../lib/glass-order";
 import type { WorkshopSettings } from "../lib/workshop-settings";
+import { OutputModeToggle } from "../components/OutputModeToggle";
+import type { OutputMode } from "../lib/site-output";
 
 type CustomerLike = { id: string; name: string; phone?: string; address?: string; addresses?: string[] };
 type QuoteLike = { id: string; orderCode?: string; customerName?: string; customerPhone?: string; customerAddress?: string; projectTitle?: string; status?: string; items?: QuoteGlassItem[]; salePrice?: number };
@@ -78,6 +80,8 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   const [printId, setPrintId] = useState<string | null>(null);
   const [inkSaver, setInkSaver] = useState(workshop.pdfGlassWhite);
   const [includeSupplierCost, setIncludeSupplierCost] = useState(false);
+  const [outputMode, setOutputMode] = useState<OutputMode>("customer");
+  const hideOutputPrices = outputMode === "site";
   const [pdfBusy, setPdfBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [payAmount, setPayAmount] = useState("");
@@ -140,7 +144,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
       logoUrl,
       prices: livePrices,
       inkSaver,
-      includeSupplierCost,
+      includeSupplierCost: hideOutputPrices ? false : includeSupplierCost,
     });
   };
 
@@ -317,8 +321,10 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           workshop={workshop}
           inkSaver={inkSaver}
           onInkSaver={setInkSaver}
-          includeSupplierCost={includeSupplierCost}
+          includeSupplierCost={hideOutputPrices ? false : includeSupplierCost}
           onIncludeSupplierCost={setIncludeSupplierCost}
+          outputMode={outputMode}
+          onOutputMode={setOutputMode}
           pdfBusy={pdfBusy}
           onSharePdf={() => sharePdf(editing)}
           onDownloadPdf={() => downloadPdf(editing)}
@@ -363,7 +369,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
                 {companyEmail ? <div>{companyEmail}</div> : null}
               </div>
               <div className="glass-print-title">
-                <div>CAM SİPARİŞİ</div>
+                <div>{hideOutputPrices ? "ŞANTİYE / ÜRETİM ÇIKTISI" : "CAM SİPARİŞİ"}</div>
                 <span>{printOrder.createdAt ? new Date(printOrder.createdAt).toLocaleDateString("tr-TR") : ""}</span>
               </div>
               <div className="glass-print-logo">
@@ -418,7 +424,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
               </tbody>
             </table>
             {printOrder.notes ? <div className="glass-print-note"><b>Sipariş Notu</b><div>{printOrder.notes}</div></div> : null}
-            {includeSupplierCost ? <p className="glass-print-cost">Camcıya ödenecek: {formatTl(calcGlassOrderCost(printOrder, livePrices).payable)}</p> : null}
+            {!hideOutputPrices && includeSupplierCost ? <p className="glass-print-cost">Camcıya ödenecek: {formatTl(calcGlassOrderCost(printOrder, livePrices).payable)}</p> : null}
             <footer className="glass-print-foot">{companyName || "MARH-LAB Software"}</footer>
           </article>
         </div>
@@ -427,7 +433,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, outputMode, onOutputMode, pdfBusy, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -438,6 +444,8 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   onInkSaver: (value: boolean) => void;
   includeSupplierCost: boolean;
   onIncludeSupplierCost: (value: boolean) => void;
+  outputMode: OutputMode;
+  onOutputMode: (value: OutputMode) => void;
   pdfBusy: boolean;
   onSharePdf: () => void;
   onDownloadPdf: () => void;
@@ -481,6 +489,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <button type="button" onClick={onDuplicate} className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white"><Copy className="w-3.5 h-3.5" /> Çoğalt</button>
         </div>
       </div>
+      <OutputModeToggle value={outputMode} onChange={(mode) => { onOutputMode(mode); if (mode === "site") onIncludeSupplierCost(false); }} />
       <div className="glass-share-actions">
         <button type="button" disabled={pdfBusy} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
           <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "PDF Paylaş (WhatsApp)"}
@@ -599,8 +608,8 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={order.vatEnabled} onChange={(e) => onChange({ ...order, vatEnabled: e.target.checked })} /> Cama KDV ekle (%{order.vatRate})</label>
         <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={inkSaver} onChange={(e) => onInkSaver(e.target.checked)} /> PDF’te camları beyaz göster</label>
-        <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={includeSupplierCost} onChange={(e) => onIncludeSupplierCost(e.target.checked)} /> PDF’te camcı maliyetini göster</label>
-        <span className="text-xs text-slate-400">Ödeme: {GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>
+        {outputMode !== "site" && <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={includeSupplierCost} onChange={(e) => onIncludeSupplierCost(e.target.checked)} /> PDF’te camcı maliyetini göster</label>}
+        {outputMode !== "site" && <span className="text-xs text-slate-400">Ödeme: {GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>}
       </div>
       <button type="button" onClick={onDelete} className="text-xs font-bold text-rose-300">Siparişi sil</button>
     </div>

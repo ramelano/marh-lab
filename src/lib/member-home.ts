@@ -17,6 +17,8 @@ export const HOME_PRIMARY_MODULES = [
 ] as const;
 
 export const HOME_SECONDARY_MODULES = [
+  { id: "stats", title: "İstatistikler", tab: "stats" },
+  { id: "calendar", title: "Takvim", tab: "calendar" },
   { id: "pending", title: "Bekleyenler", tab: "pending" },
   { id: "approved", title: "Onaylananlar", tab: "approved" },
 ] as const;

@@ -2,6 +2,7 @@ import { supabase } from "./supabase";
 import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
 import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
 import { type FinanceExtras } from "../finance/model";
+import { packQuoteItemsForCloud, unpackQuoteDeliveryDate } from "./quote-schedule";
 import { EXTRA_TABLES, type ExtraKey, accountToRow, billToRow, cashCountToRow, chequeToRow, entryToRow, installmentToRow, isUuidLike, partyToRow, recurringToRow, rowPrint, transferToRow } from "../finance/cloud";
 import { type QueueJob, changedFinanceRows, enqueueJob, financeFingerprint, isAuthRejection, isDue, isStaleAuditJob, isUserVisibleJob, pendingTombstones, queuedRowsFor, recordFailure } from "./sync-utils";
 
@@ -643,7 +644,7 @@ export function quoteToCloud(tenantId: string, quote: QuoteRecord, customerId: s
     project_title: quote.projectTitle || "",
     status: quote.status || "pending",
     stage: quote.productionStage || quote.stage || "",
-    items: quote.items || [],
+    items: packQuoteItemsForCloud(quote.items || [], quote.deliveryDate),
     discount_percent: Number(quote.discountPercent || 0),
     vat_included: Boolean(quote.vatIncluded),
     site_city: quote.siteCity || "",
@@ -659,7 +660,7 @@ export function quoteToCloud(tenantId: string, quote: QuoteRecord, customerId: s
 }
 
 export function quoteFromCloud(row: any) {
-  return {
+  return unpackQuoteDeliveryDate({
     id: row.id,
     orderCode: row.order_code,
     date: row.created_at ? new Date(row.created_at).toLocaleDateString("tr-TR") : "",
@@ -680,7 +681,7 @@ export function quoteFromCloud(row: any) {
     teamSize: Number(row.team_size || 0),
     workDays: Number(row.work_days || 0),
     deletedAt: row.deleted_at || null,
-  };
+  });
 }
 
 function syncKey(tenantId: string, name: string) { return `marhlab.sync.${tenantId}.${name}`; }

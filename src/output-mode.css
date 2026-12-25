@@ -1,0 +1,53 @@
+.output-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: min(100%, 320px);
+  padding: 4px;
+  border-radius: 14px;
+  background: rgb(15 23 42 / .35);
+}
+
+.output-mode-toggle button {
+  min-width: 0;
+  min-height: 38px;
+  border: 0;
+  border-radius: 11px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.output-mode-toggle button.is-active {
+  background: #f59e0b;
+  color: #0f172a;
+}
+
+.lg-light .output-mode-toggle {
+  background: rgb(15 23 42 / .08);
+}
+
+.lg-light .output-mode-toggle button {
+  color: #0f172a;
+}
+
+.lg-root[data-lg-view="member"] .print-modal-shell.fixed.inset-0 {
+  background-color: rgb(4 6 20) !important;
+}
+
+.site-output-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .08em;
+}
