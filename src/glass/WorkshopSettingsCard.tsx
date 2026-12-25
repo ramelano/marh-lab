@@ -121,7 +121,7 @@ export function WorkshopSettingsCard({ settings, onChange }: Props) {
             value={settings.supplierWhatsapp}
             onChange={(e) => onChange({ supplierWhatsapp: e.target.value })}
             onBlur={() => onChange({ supplierWhatsapp: persistPhone(settings.supplierWhatsapp) || settings.supplierWhatsapp })}
-            placeholder="905XXXXXXXXX"
+            placeholder="+90 500 000 00 00"
             inputMode="tel"
             autoComplete="tel"
           />

@@ -146,7 +146,11 @@ export async function generateQuotePdf(orderCode?: string | null, root: ParentNo
   return { blob, file, filename };
 }
 
-export async function shareOrDownloadQuotePdf(file: File): Promise<"shared" | "downloaded"> {
+export function shareResultFromError(error: unknown): "cancelled" | "failed" {
+  return (error as { name?: string })?.name === "AbortError" ? "cancelled" : "failed";
+}
+
+export async function shareOrDownloadQuotePdf(file: File): Promise<"shared" | "downloaded" | "cancelled"> {
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   const mobile = /iphone|ipad|ipod|android/i.test(navigator.userAgent);
   if (mobile && typeof nav.share === "function" && (!nav.canShare || nav.canShare({ files: [file] }))) {
@@ -154,11 +158,30 @@ export async function shareOrDownloadQuotePdf(file: File): Promise<"shared" | "d
       await nav.share({ files: [file], title: file.name });
       return "shared";
     } catch (error) {
-      if ((error as { name?: string })?.name === "AbortError") return "shared";
+      if (shareResultFromError(error) === "cancelled") return "cancelled";
     }
   }
   downloadPdfFile(file);
   return "downloaded";
+}
+
+export function printHtmlFallback(title: string, html: string) {
+  const popup = window.open("", "_blank", "noopener,noreferrer,width=900,height=1200");
+  if (!popup) {
+    window.print();
+    return;
+  }
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
+    @page { size: A4 portrait; margin: 12mm; }
+    html, body { margin: 0; background: #fff; color: #0f172a; font-family: sans-serif; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #cbd5e1; padding: 6px; text-align: left; }
+  </style></head><body>${html}</body></html>`);
+  popup.document.close();
+  popup.focus();
+  window.setTimeout(() => {
+    popup.print();
+  }, 250);
 }
 
 export function printQuoteFallback() {

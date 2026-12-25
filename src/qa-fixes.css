@@ -78,6 +78,9 @@
   justify-content: flex-end;
   gap: 8px;
   width: 100%;
+  padding: 10px 12px;
+  border-top: 1px solid rgb(248 250 252 / .12);
+  background: #0f172a;
 }
 
 .print-modal-actions .print-pdf-btn {
@@ -101,19 +104,32 @@
     position: sticky;
     top: 0;
     z-index: 3;
+    max-height: 34vh;
+    overflow-y: auto;
   }
 
   .print-modal-actions {
     position: sticky;
     bottom: 0;
-    z-index: 4;
-    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
-    background: inherit;
+    z-index: 5;
+    flex-wrap: nowrap;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: #0f172a;
+  }
+
+  .lg-root.lg-light .print-modal-actions {
+    background: #f8fafc;
+    border-top-color: rgb(15 23 42 / .12);
   }
 
   .print-modal-actions .print-pdf-btn {
-    flex: 1 1 180px;
+    flex: 1 1 auto;
     justify-content: center;
+  }
+
+  .print-modal-actions a {
+    flex: 0 1 auto;
+    white-space: nowrap;
   }
 }
 
