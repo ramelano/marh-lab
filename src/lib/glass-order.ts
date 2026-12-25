@@ -1,3 +1,4 @@
+import { selectedGioSafeReference, gioSafeReferenceRows } from "./giosafe-reference";
 import { glassLineFieldErrors } from "./form-validation";
 // Cam siparişi: ölçü, m², camcı alış maliyeti, borç bakiyesi ve paylaşım metni.
 // Saf hesaplar; tarayıcı/Supabase bağımlılığı yok.
@@ -45,6 +46,11 @@ export type QuoteGlassItem = {
   holeNote?: string;
   mechType?: string;
   seriesName?: string;
+  seriesId?: string;
+  glassReferenceId?: string;
+  aluminumColor?: string;
+  motorized?: boolean;
+  openingDirection?: string;
   angleDeg?: number;
 };
 
@@ -315,9 +321,15 @@ export function quoteGlassEstimates(items: unknown, allowanceMm: unknown) {
     const item: QuoteGlassItem = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     const cut = explainGlassCut(item.widthCm, item.heightCm, item.panels, allowanceMm, item.mechType);
     const copies = item.quantity == null ? 1 : Number(item.quantity);
-    const reason = cut.reason || (!Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(copies * cut.panels)
+    const reference = selectedGioSafeReference(item);
+    const reason = item.glassReferenceId && !reference
+      ? "Seçilen Gio-Safe referansı bu yapılandırmayla eşleşmiyor. Referansı kaldırın veya ölçüleri elle doğrulayın."
+      : (!reference ? cut.reason : "") || (!Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(copies * cut.panels)
       ? "Cephe adedi ve toplam cam adedi pozitif tam sayı olmalıdır." : "");
-    return { item, cut, copies, valid: !reason, reason };
+    const rows: Array<{position:string; widthMm:number; heightMm:number; quantity:number}> = reason ? [] : reference
+      ? gioSafeReferenceRows(item)
+      : [{position:"", widthMm:cut.widthMm, heightMm:cut.heightMm, quantity:cut.panels * copies}];
+    return { item, cut, copies, reference, rows, valid: !reason && rows.length > 0, reason: reason || (!rows.length ? "Referans için cephe adedi girin." : "") };
   });
 }
 
@@ -330,18 +342,19 @@ export function buildGlassLinesFromQuoteItems(
   // Never issue a partial set of facades when a source row is invalid.
   if (estimates.some(row => !row.valid)) return [];
   const lines: GlassOrderLine[] = [];
-  for (const { item, cut, copies } of estimates) {
-    const spec = resolveQuoteGlassSpec(item, defaultSpec);
+  for (const { item, rows, reference } of estimates) {
+    // Never downgrade the document's Temper+Rodaj requirement to a merely similar price-list row.
+    const spec = reference ? {glassColor: "Şeffaf+Füme", glassFeature: "4+12+4 Isıcam Temper+Rodaj"} : resolveQuoteGlassSpec(item, defaultSpec);
     const facade = String(item.facadeName || "").trim();
-    lines.push(emptyGlassLine({
+    for (const row of rows) lines.push(emptyGlassLine({
       id: crypto.randomUUID(),
-      widthMm: cut.widthMm,
-      heightMm: cut.heightMm,
-      quantity: cut.panels * copies,
+      widthMm: row.widthMm,
+      heightMm: row.heightMm,
+      quantity: row.quantity,
       glassColor: spec.glassColor,
       glassFeature: spec.glassFeature,
       holeNote: String(item.holeNote || item.hole || "").trim(),
-      note: facade,
+      note: [facade, row.position].filter(Boolean).join(" · "),
     }));
   }
   return lines;

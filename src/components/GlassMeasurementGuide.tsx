@@ -1,3 +1,4 @@
+import { GIOSAFE_REFERENCE_PROFILES } from "../lib/giosafe-reference";
 import React from "react";
 import { quoteGlassEstimates } from "../lib/glass-order";
 
@@ -9,10 +10,35 @@ export function GlassMeasurementGuide({ items, allowanceMm }: { items: unknown; 
   if (!estimates.length) return null;
   return <section className="ml-measure-guide" aria-label="Tahmini cam ölçüsü ve hesaplama">
     <header><strong>Cam ölçüsü nasıl hesaplanıyor?</strong><span className="ml-measure-tag">TAHMİNİ · ÜRETİM ÖLÇÜSÜ DEĞİL</span></header>
-    <p>Teklifte girilen ölçü mm olarak gösterilir, kayıt cm olarak saklanır ve cam siparişine mm olarak çevrilir. Eşit bölmeli genel hesap kullanılır; üretici kataloğu, bindirme, kanal, köşe ve sabit kanat farkları bu hesapla doğrulanmış değildir.</p>
-    {estimates.map(({item, cut, copies, valid, reason}, index) => <article key={index} className="ml-measure-item">
+    <p>Teklifte girilen ölçü mm olarak gösterilir, kayıt cm olarak saklanır. Seçilmiş birebir Gio-Safe referansı dışında eşit bölmeli genel tahmin kullanılır; üreticiye özgü kesim payları doğrulanmış değildir.</p>
+    {estimates.map(({item, cut, copies, valid, reason, reference, rows}, index) => <article key={index} className="ml-measure-item">
       <strong>{item.facadeName || `Cephe ${index + 1}`} · {item.seriesName || systemLabels[cut.type] || (cut.type ? "Bilinmeyen sistem" : "Eski kayıt / sistem belirtilmemiş")}</strong>
-      {!valid ? <p role="status" className="ml-measure-error">{reason} Otomatik aktarım yapılamaz.</p> : <>
+      {!valid ? <p role="status" className="ml-measure-error">{reason} Otomatik aktarım yapılamaz.</p> : reference ? <>
+        <div className="ml-measure-result">Gio-Safe · WinNice belge referansı · yalnızca 3250 × 2500 mm</div>
+        <div className="ml-measure-grid">
+          <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label="Gio-Safe referansında iki üst cam 3094 × 752 mm ve alt açılır cam 3100 × 754 mm">
+            {["3094 × 752 mm", "3094 × 752 mm", "3100 × 754 mm"].map((label, i) => <g key={i}>
+              <rect x="45" y={26 + 57*i} width="250" height="55" rx="3" fill="var(--cf-accent-well)" stroke="var(--cf-accent)" strokeWidth="2"/>
+              <text x="170" y={45+57*i} textAnchor="middle" fill="var(--cf-text)" fontSize="11">{["ÜST", "ORTA", "ALT AÇILIR"][i]}</text>
+              <text x="170" y={64+57*i} textAnchor="middle" fill="var(--cf-accent)" fontSize="13" fontWeight="bold">{label}</text>
+            </g>)}
+            <text x="170" y="15" textAnchor="middle" fill="var(--cf-text)" fontSize="12">3250 mm</text>
+            <text transform="translate(18 108) rotate(-90)" textAnchor="middle" fill="var(--cf-text)" fontSize="12">2500 mm</text>
+            <text x="170" y="218" textAnchor="middle" fill="var(--cf-muted)" fontSize="11">Belge örneği · şematik</text>
+          </svg>
+          <div className="ml-measure-math">
+            {rows.map(row => <p key={row.position}><b>{row.position}:</b> {fmt(row.widthMm)} × {fmt(row.heightMm)} mm · {fmt(row.quantity)} adet · {fmt(row.widthMm*row.heightMm*row.quantity/1000000)} m²</p>)}
+            <p><b>Belgedeki gözlenen en farkı:</b> 3250 − 3094 = 156 mm; alt açılır kanatta 3250 − 3100 = 150 mm. Üç cam boyu toplamı 2258 mm; dış yükseklik farkı 242 mm.</p>
+            <div className="ml-measure-result">Toplam {fmt(rows.reduce((n,row)=>n+row.quantity,0))} cam · {fmt(Math.round(rows.reduce((n,row)=>n+row.widthMm*row.heightMm*row.quantity/1000000,0)*100)/100)} m²</div>
+            <small>Bu ölçüler tek belgeden aynen alınmıştır, genel 20 mm pay eklenmez. Farklar tek örneğin gözlemidir; başka ebatlara formül olarak uygulanmaz. Üretim öncesi onay gerekir.</small>
+          </div>
+        </div>
+        <details className="ml-measure-profiles"><summary>Belgeden alınan profil listesi ({GIOSAFE_REFERENCE_PROFILES.length} kalem)</summary>
+          <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr><th className="text-left p-1">Kod / Profil</th><th className="text-right p-1">Kesim (mm)</th><th className="text-right p-1">Adet</th></tr></thead><tbody>
+          {GIOSAFE_REFERENCE_PROFILES.map(([code,name,mm,perSystem])=><tr key={code+name}><td className="p-1">{code} · {name}</td><td className="text-right p-1">{mm}</td><td className="text-right p-1">{perSystem*copies}</td></tr>)}
+          </tbody></table></div><p>Profil kesimleri yalnızca bu yapılandırmanın kullanıcı tarafından sağlanan imalat formundan alınmıştır. Tekrar genel 80 mm düşüm uygulanmaz.</p>
+        </details>
+      </> : <>
         <div className="ml-measure-grid">
           <svg className="ml-measure-diagram" viewBox="0 0 340 225" role="img" aria-label={`Şematik cephe: ${fmt(cut.width)} mm en, ${fmt(cut.height)} mm boy, ${cut.panels} ${cut.horizontal ? "yatay cam" : "dikey kanat"}`}>
             <rect x="48" y="36" width="244" height="151" rx="3" fill="var(--cf-accent-well)" stroke="var(--cf-accent)" strokeWidth="2"/>

@@ -491,6 +491,9 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
       </div>
 
       {linkedQuote && <GlassMeasurementGuide items={linkedQuote.items} allowanceMm={workshop.cutAllowanceMm} />}
+      {linkedQuote && quoteGlassEstimates(linkedQuote.items, workshop.cutAllowanceMm).some(row => row.reference) &&
+        order.unitPriceOverride == null && !prices.some(price => !price.isDeleted && price.glassColor === "Şeffaf+Füme" && price.glassFeature === "4+12+4 Isıcam Temper+Rodaj") &&
+        <p className="ml-field-error">Referans camın tam özelliği için camcı fiyatı bulunamadı. Maliyet tahminini kullanmadan önce doğru m² fiyatını girin; cam ölçüleri değişmez.</p>}
       {linkedQuote && <p className="text-xs text-slate-400">Yukarıdaki değerler teklif tahminidir. Aşağıdaki cam sipariş satırları gerçek üretici ölçüsüne göre düzenlenebilir; belge yalnızca aşağıdaki satırları kullanır.</p>}
       <div className="glass-line-cards">
         {order.lines.map((line, index) => (
