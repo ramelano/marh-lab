@@ -1,7 +1,7 @@
 import { quoteGlassEstimates, type QuoteGlassSource } from "./glass-order";
 import { profileCutPlans } from "./system-opening";
 import { fitFacadeDimensions } from "./document-layout";
-import { GIOSAFE_REFERENCE_PROFILES } from "./giosafe-reference";
+import { gioSafeReferenceProfiles } from "./giosafe-reference";
 import { A4_CANVAS_HEIGHT, A4_CANVAS_WIDTH, buildPdfFromJpegPages, type JpegPdfPage } from "./glass-order-pdf";
 
 export type ManufacturingQuote = QuoteGlassSource & { date?: string; deliveryDate?: string };
@@ -10,7 +10,7 @@ export function manufacturingPages(quote: ManufacturingQuote, allowanceMm: numbe
   const estimates = quoteGlassEstimates(quote.items, allowanceMm);
   return estimates.flatMap((estimate,index) => {
     const {item,reference,valid,copies,cut,rows,reason} = estimate;
-    const profiles: ProfileRow[] = !valid ? [] : reference ? GIOSAFE_REFERENCE_PROFILES.map(([code,name,mm,perSystem])=>({code,name,mm,quantity:perSystem*copies}))
+    const profiles: ProfileRow[] = !valid ? [] : reference ? gioSafeReferenceProfiles(item).map(([code,name,mm,perSystem])=>({code,name,mm,quantity:perSystem*copies}))
       : profileCutPlans(item).flatMap(group => {
         const counts=new Map<number,number>();
         for(const mm of group.lengths) counts.set(mm,(counts.get(mm)||0)+1);

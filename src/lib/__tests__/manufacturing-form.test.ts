@@ -45,6 +45,13 @@ describe("manufacturing form",()=>{
      expect(labels.some(label=>label.value.includes("Onay")||label.value.includes("ONAY"))).toBe(true);
      expect(labels.every(label=>label.x>=0&&label.x<=1654&&label.y>=0&&label.y<=2339)).toBe(true);
      expect(labels.some(label=>label.value.includes("PRIVATE-TEST-CUSTOMER")||label.value.includes("999999"))).toBe(false);
+     const third={...item,widthCm:280,heightCm:230,quantity:1,glassReferenceId:"giosafe-2800x2300-3-4+12+4-v1"};
+     const [thirdPage]=manufacturingPages({items:[third]},20);
+     expect(thirdPage.rows.map(r=>r.heightMm)).toEqual([686,685,687]);
+     expect(thirdPage.profiles.map(p=>p.mm)).toEqual([2778,2770,2127,2126,1381,1381,1381,706,732,725,689,2611,2616,2616,2622,2622,2739]);
+     labels.length=0;
+     await renderManufacturingJpegPages({items:[third]},"Örnek Firma",20);
+     expect(labels.every(label=>label.x>=0&&label.x<=1654&&label.y>=0&&label.y<=2339)).toBe(true);
      const file=await generateManufacturingPdf(fixture,"Örnek Firma",20);
      expect(file.name).toBe("IMALAT_FORMU_QA-001.pdf");
      expect((await file.text()).startsWith("%PDF-1.4")).toBe(true);

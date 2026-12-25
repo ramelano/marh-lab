@@ -1,4 +1,4 @@
-import { GIOSAFE_REFERENCE_PROFILES, selectedGioSafeReference, type GioSafeReferenceItem } from "./giosafe-reference";
+import { gioSafeReferenceProfiles, selectedGioSafeReference, type GioSafeReferenceItem } from "./giosafe-reference";
 // Cam balkon sistemlerinin gerçek açılım mantığı: giyotin dikey, katlanır/sürme yatay.
 
 import { glassCutSizeMm } from "./cutting";
@@ -112,7 +112,7 @@ export function profileCutPlans(item: GioSafeReferenceItem) {
   const repeat = (values: number[]) => Array.from({length: copies}, () => values).flat();
   if (item.glassReferenceId) {
     if (!selectedGioSafeReference(item)) return [];
-    return GIOSAFE_REFERENCE_PROFILES.map(([code,name,length,perSystem]) => ({name:`${code} · ${name}`, lengths:repeat(Array(perSystem).fill(length))}));
+    return gioSafeReferenceProfiles(item).map(([code,name,length,perSystem]) => ({name:`${code} · ${name}`, lengths:repeat(Array(perSystem).fill(length))}));
   }
   if (isGiyotin(item.mechType)) {
     return [
