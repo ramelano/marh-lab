@@ -28,15 +28,15 @@ import { applyProfitMargin, nextProjectCode, normalizeWorkshopSettings, profitPc
 import { glassCutSizeMm, optimizeProfileCuts as optimizeProfileCutsLib } from "./lib/cutting";
 import { estimateQuoteProfit, quoteMatchesSearch, quoteMatchesSystem } from "./lib/quote-profit";
 import { fetchGlassCloud, mergeGlassCloud, readLocalGlassBundle, syncGlassCloud, writeLocalGlassBundle } from "./lib/glass-store";
-import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
+import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, orderBalance, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
 import { WorkshopSettingsCard } from "./glass/WorkshopSettingsCard";
 import { QuoteFilters, QuoteMoney, type QuoteStatusFilter } from "./glass/QuoteFilters";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
 import { overlayQueuedRecords } from "./lib/sync-plan";
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmInitials, normalizeHexColor, resolveFirmAccent, salesWhatsAppUrl } from "./lib/brand";
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
-import { summarizeHome } from "./lib/home-summary";
-import { HOME_KPIS, HOME_PRIMARY_MODULES, HOME_SECONDARY_MODULES } from "./lib/member-home";
+import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
+import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
 import { DEFAULT_MEMBER_THEME, normalizeMemberTheme } from "./lib/member-theme";
 import Landing from "./components/Landing";
 import LegalPage, { LegalLinks } from "./components/LegalPage";
@@ -2575,9 +2575,22 @@ export default function App() {
   const netCash = financeBalances.total;
   const jobStatusById = useMemo(() => new Map(receivables.jobs.map((item) => [item.job.id, item])), [receivables]);
   // "Bugün / Bu ay" bakış kartı: yalnız cihazdaki teklif ve mali hareketlerden hesaplanır.
-  const homeGlance = useMemo(() => summarizeHome(quotes.map((q) => ({ ...q, total: quoteTotal(q) })), allFinanceEntries), [quotes, allFinanceEntries]);
   const liveGlassOrders = useMemo(() => glassOrders.filter((row) => !row.isDeleted), [glassOrders]);
   const glassDebt = useMemo(() => supplierPayableTotal(liveGlassOrders, glassPrices, glassPayments), [liveGlassOrders, glassPrices, glassPayments]);
+  const homeGlance = useMemo(() => summarizeHome(
+    quotes.map((q) => ({ ...q, total: quoteTotal(q) })),
+    allFinanceEntries,
+    new Date(),
+    liveGlassOrders.map((order) => ({
+      id: order.id,
+      orderCode: order.orderCode,
+      customerName: order.customerName,
+      jobName: order.jobName,
+      date: order.createdAt || order.updatedAt || order.deliveryDate,
+      amount: orderBalance(order, glassPrices, glassPayments).payable,
+      isDeleted: order.isDeleted,
+    })),
+  ), [quotes, allFinanceEntries, liveGlassOrders, glassPrices, glassPayments]);
   const financeReceipts = useMemo(() => (financeCloudEnabled && cloudTenantId && !adminSupportFirm ? createReceiptApi(cloudTenantId) : null), [financeCloudEnabled, cloudTenantId, adminSupportFirm]);
   const visibleCustomers = sortedCustomers.filter((customer) =>
     `${customer.name} ${customer.phone || ""} ${customer.city || ""} ${customer.district || ""} ${customer.address || ""} ${(Array.isArray(customer.addresses) ? customer.addresses : []).join(" ")}`.toLocaleLowerCase("tr").includes(customerSearch.toLocaleLowerCase("tr"))
@@ -3692,60 +3705,71 @@ export default function App() {
                 <div className="member-home-head lg-glass lg-refract">
                   <div>
                     <div className="member-home-kicker">Üye çalışma alanı</div>
-                    <h1>Modüller</h1>
+                    <h1>{firmSettings.companyName || "Firma"}</h1>
                   </div>
                   <div className="member-home-meta">
-                    <b>{firmSettings.companyName || "Firma"}</b>
-                    <span>{quotes.length} teklif • {customers.length} müşteri</span>
+                    <b>{quotes.length} teklif</b>
+                    <span>{customers.length} müşteri</span>
                   </div>
                 </div>
 
-                {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
-                  <div className="member-home-kpis" aria-busy="true" aria-label="Veriler yükleniyor">
-                    {HOME_KPIS.map((item) => <div key={item.id} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
-                  </div>
-                ) : (
-                  <div className="member-home-kpis" aria-label="Özet göstergeler">
-                    <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>{HOME_KPIS[0].label}</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
-                    <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[1].label}</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
-                    <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[2].label}</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>
-                    <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("glass")}><span>{HOME_KPIS[3].label}</span><b>{formatMoney(glassDebt)}</b><em>{liveGlassOrders.length} cam siparişi</em></button>
-                  </div>
-                )}
+                <section className="member-home-section" aria-labelledby="member-home-kpi-label">
+                  <div id="member-home-kpi-label" className="member-home-section-label">Özet</div>
+                  {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
+                    <div className="member-home-kpis" aria-busy="true" aria-label="Veriler yükleniyor">
+                      {HOME_KPIS.map((item) => <div key={item.id} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
+                    </div>
+                  ) : (
+                    <div className="member-home-kpis" aria-label="Özet göstergeler">
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>{HOME_KPIS[0].label}</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[1].label}</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[2].label}</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("glass")}><span>{HOME_KPIS[3].label}</span><b>{formatMoney(glassDebt)}</b><em>{liveGlassOrders.length} cam siparişi</em></button>
+                    </div>
+                  )}
+                </section>
 
-                <div className="member-home-grid" aria-label="Ana modüller">
-                  {HOME_PRIMARY_MODULES.map((mod) => {
-                    const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : Settings;
-                    const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen • ${approvedQuotes.length} onaylı`
-                      : mod.id === "quotes" ? `${quotes.length} kayıt`
-                      : mod.id === "glass" ? `${liveGlassOrders.length} sipariş • ${formatMoney(glassDebt)}`
-                      : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paketinizde yok")
-                      : mod.id === "archive" ? `${customers.length} müşteri`
-                      : (syncState === "synced" ? "Bulut eşitlendi" : syncState === "queued" ? "Senkron kuyruğunda" : syncState === "error" ? "Senkron hatası" : "Yerel çalışma modu");
-                    const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
-                    return (
-                      <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract">
-                        <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
-                        <strong>{mod.title}</strong>
-                        <small>{summary}</small>
-                      </button>
-                    );
-                  })}
-                </div>
+                <section className="member-home-activity lg-glass lg-refract" aria-labelledby="member-home-activity-label">
+                  <h2 id="member-home-activity-label">Son Hareketler</h2>
+                  {homeGlance.recent.length === 0 ? (
+                    <p className="member-home-empty">Henüz hareket yok. İlk teklif veya tahsilat burada görünür.</p>
+                  ) : (
+                    <ul>
+                      {homeGlance.recent.map((item) => (
+                        <li key={item.id} className="member-home-activity-row">
+                          <span className="member-home-activity-ic" aria-hidden="true">{item.kind === "income" ? <WalletCards className="w-3.5 h-3.5" /> : item.kind === "expense" ? <ArrowLeft className="w-3.5 h-3.5 rotate-[-45deg]" /> : item.kind === "quote-approved" ? <CheckCircle2 className="w-3.5 h-3.5" /> : item.kind === "glass-order" ? <Layers className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}</span>
+                          <span className="member-home-activity-main"><strong>{item.title}</strong><small>{item.detail} • {relativeDayLabel(item.date)}</small></span>
+                          <span className="member-home-activity-amt">{item.kind === "expense" ? "−" : item.kind === "income" ? "+" : ""}{formatMoney(item.amount)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
 
-                <div className="member-home-secondary" aria-label="Teklif listeleri">
-                  {HOME_SECONDARY_MODULES.map((mod) => {
-                    const Icon = mod.id === "pending" ? Clock : CheckCircle2;
-                    const summary = mod.id === "pending" ? `${pendingQuotes.length} bekleyen` : `${approvedQuotes.length} onaylı`;
-                    return (
-                      <button key={mod.id} type="button" onClick={() => requestMemberNavigation(mod.tab)} className="member-home-tile lg-glass lg-refract">
-                        <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
-                        <strong>{mod.title}</strong>
-                        <small>{summary}</small>
-                      </button>
-                    );
-                  })}
-                </div>
+                <section className="member-home-section" aria-labelledby="member-home-modules-label">
+                  <div id="member-home-modules-label" className="member-home-section-label">Modüller</div>
+                  <div className="member-home-grid" aria-label="Ana modüller">
+                    {HOME_MODULES.map((mod) => {
+                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "pending" ? Clock : CheckCircle2;
+                      const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen`
+                        : mod.id === "quotes" ? `${quotes.length} kayıt`
+                        : mod.id === "glass" ? `${liveGlassOrders.length} sipariş`
+                        : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paket yok")
+                        : mod.id === "archive" ? `${customers.length} müşteri`
+                        : mod.id === "settings" ? (syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel")
+                        : mod.id === "pending" ? `${pendingQuotes.length} bekleyen`
+                        : `${approvedQuotes.length} onaylı`;
+                      const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
+                      return (
+                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract">
+                          <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
+                          <strong>{mod.title}</strong>
+                          <small>{summary}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
               </section>
             )}
 

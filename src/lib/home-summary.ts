@@ -24,12 +24,13 @@ const sameDay = (a: Date, b: Date) => sameMonth(a, b) && a.getDate() === b.getDa
 
 export type SummaryQuote = { id?: unknown; orderCode?: unknown; customerName?: unknown; status?: unknown; date?: unknown; total: number };
 export type SummaryEntry = { id?: unknown; kind?: unknown; amount?: unknown; date?: unknown; customerName?: unknown; dueDate?: unknown; isClosed?: unknown };
-export type ActivityItem = { id: string; kind: "quote-pending" | "quote-approved" | "income" | "expense"; title: string; detail: string; amount: number; date: Date };
+export type SummaryGlassOrder = { id?: unknown; orderCode?: unknown; customerName?: unknown; jobName?: unknown; date?: unknown; amount?: unknown; isDeleted?: unknown };
+export type ActivityItem = { id: string; kind: "quote-pending" | "quote-approved" | "income" | "expense" | "glass-order"; title: string; detail: string; amount: number; date: Date };
 
 const INCOME = ["income", "adjustment_in"];
 const OUTGO = ["expense", "refund", "adjustment_out"];
 
-export function summarizeHome(quotes: SummaryQuote[], entries: SummaryEntry[], now = new Date()) {
+export function summarizeHome(quotes: SummaryQuote[], entries: SummaryEntry[], now = new Date(), glassOrders: SummaryGlassOrder[] = []) {
   const pending = quotes.filter((q) => q.status === "pending");
   const cash = entries.filter((e) => !e.dueDate || e.isClosed);
   let monthIncome = 0, todayIncome = 0, monthOutgo = 0;
@@ -52,6 +53,18 @@ export function summarizeHome(quotes: SummaryQuote[], entries: SummaryEntry[], n
     const d = parseLooseDate(e.date); if (!d) continue;
     const income = INCOME.includes(String(e.kind));
     activity.push({ id: "f-" + String(e.id), kind: income ? "income" : "expense", title: String(e.customerName || (income ? "Tahsilat" : "Genel gider")), detail: income ? "Tahsilat" : "Gider / ödeme", amount: Number(e.amount) || 0, date: d });
+  }
+  for (const order of glassOrders) {
+    if (order.isDeleted) continue;
+    const d = parseLooseDate(order.date); if (!d) continue;
+    activity.push({
+      id: "g-" + String(order.id ?? order.orderCode),
+      kind: "glass-order",
+      title: String(order.customerName || order.jobName || "Cam siparişi"),
+      detail: "Cam siparişi • " + String(order.orderCode || ""),
+      amount: Number(order.amount) || 0,
+      date: d,
+    });
   }
   activity.sort((a, b) => b.date.getTime() - a.date.getTime());
   return {

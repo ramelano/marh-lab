@@ -40,6 +40,13 @@ describe("summarizeHome", () => {
     expect(s.recent).toHaveLength(4);
     expect(s.recent[0].date.getDate()).toBe(17);
   });
+  it("includes glass orders in the newest-first activity list", () => {
+    const withGlass = summarizeHome(quotes, entries, now, [
+      { id: "g1", orderCode: "CAM-11", customerName: "Demo Müşteri", date: "2026-12-18", amount: 3672 },
+    ]);
+    expect(withGlass.recent[0]).toMatchObject({ kind: "glass-order", title: "Demo Müşteri", amount: 3672 });
+    expect(withGlass.recent).toHaveLength(4);
+  });
   it("labels relative days in Turkish", () => {
     expect(relativeDayLabel(new Date(2026, 11, 17), now)).toBe("Bugün");
     expect(relativeDayLabel(new Date(2026, 11, 16), now)).toBe("Dün");

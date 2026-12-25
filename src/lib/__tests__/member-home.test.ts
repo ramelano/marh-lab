@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOME_KPIS, HOME_PRIMARY_MODULES, HOME_SECONDARY_MODULES } from "../member-home";
+import { HOME_KPIS, HOME_MODULES, HOME_PRIMARY_MODULES, HOME_SECONDARY_MODULES } from "../member-home";
 
 describe("member home layout order", () => {
   it("shows the four KPI labels in the required 2×2 order", () => {
@@ -24,5 +24,18 @@ describe("member home layout order", () => {
 
   it("places extra quote lists under the primary grid", () => {
     expect(HOME_SECONDARY_MODULES.map((item) => item.title)).toEqual(["Bekleyenler", "Onaylananlar"]);
+  });
+
+  it("keeps the full square-tile order including secondary quote lists", () => {
+    expect(HOME_MODULES.map((item) => item.title)).toEqual([
+      "Yeni Teklif",
+      "Teklifler",
+      "Cam Siparişi",
+      "Ön Muhasebe",
+      "Müşteri Arşivi",
+      "Ayarlar",
+      "Bekleyenler",
+      "Onaylananlar",
+    ]);
   });
 });

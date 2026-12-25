@@ -21,5 +21,8 @@ export const HOME_SECONDARY_MODULES = [
   { id: "approved", title: "Onaylananlar", tab: "approved" },
 ] as const;
 
+export const HOME_MODULES = [...HOME_PRIMARY_MODULES, ...HOME_SECONDARY_MODULES] as const;
+
 export type HomeKpiId = (typeof HOME_KPIS)[number]["id"];
 export type HomePrimaryModuleId = (typeof HOME_PRIMARY_MODULES)[number]["id"];
+export type HomeModuleId = (typeof HOME_MODULES)[number]["id"];
