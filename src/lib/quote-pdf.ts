@@ -76,9 +76,31 @@ function resetPreviewScale(root: ParentNode) {
   });
 }
 
+// SVG foreignObject documents cannot reliably load external image URLs. Embed already
+// loaded, canvas-safe company artwork; if unavailable, let the initials beneath show.
+function embedQuoteImages(source: HTMLElement, clone: HTMLElement) {
+  const images=Array.from(source.querySelectorAll("img"));
+  Array.from(clone.querySelectorAll("img")).forEach((target,index)=>{
+    const image=images[index];
+    const src=image?.currentSrc||image?.src||"";
+    if(src.startsWith("data:image/")){target.src=src;return;}
+    try {
+      if(!image?.complete||!image.naturalWidth||!image.naturalHeight)throw new Error("Logo unavailable");
+      const canvas=document.createElement("canvas");
+      const scale=Math.min(1,640/Math.max(image.naturalWidth,image.naturalHeight));
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const ctx=canvas.getContext("2d");if(!ctx)throw new Error("No canvas");
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      target.src=canvas.toDataURL("image/png");
+    } catch { target.removeAttribute("src");target.style.display="none"; }
+  });
+}
+
 async function rasterizeSheet(sheet: HTMLElement): Promise<HTMLCanvasElement> {
   const clone = sheet.cloneNode(true) as HTMLElement;
   inlineComputedStyles(sheet, clone);
+  embedQuoteImages(sheet, clone);
   clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
   clone.style.transform = "none";
   clone.style.width = "794px";

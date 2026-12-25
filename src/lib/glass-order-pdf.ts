@@ -203,7 +203,7 @@ export function buildPdfFromJpegPages(pages: JpegPdfPage[]): Uint8Array {
 // A4 typography is specified at the actual 200 dpi output size. Technical
 // specifications wrap instead of being cut off, including multi-page orders.
 const CONTENT_WIDTH = A4_CANVAS_WIDTH - MARGIN * 2;
-const TOP = 440;
+const TOP = 484;
 const BOTTOM = A4_CANVAS_HEIGHT - 102;
 const TABLE_HEAD = 66;
 const LINE_H = 36;
@@ -212,7 +212,7 @@ const COLUMN_TITLES = ["NO", "EN (mm)", "BOY (mm)", "ADET", "m²", "CAM RENGİ",
 type Palette = { text: string; muted: string; accent: string; soft: string; header: string; headerText: string; line: string; alternate: string };
 const palette = (ink: boolean): Palette => ink
   ? { text:"#111827",muted:"#475569",accent:"#111827",soft:"#ffffff",header:"#ffffff",headerText:"#111827",line:"#94a3b8",alternate:"#ffffff" }
-  : { text:"#15283f",muted:"#4b5e73",accent:"#173e65",soft:"#edf4fa",header:"#173e65",headerText:"#ffffff",line:"#c7d5e3",alternate:"#f4f7fa" };
+  : { text:"#263f45",muted:"#536b71",accent:"#35675b",soft:"#e8f1ed",header:"#dcebe5",headerText:"#274e44",line:"#c8dad5",alternate:"#f6f9f8" };
 const numberTR = (v: number) => Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 2, useGrouping: false });
 
 function wrap(ctx: CanvasRenderingContext2D, raw: string, width: number): string[] {
@@ -269,9 +269,9 @@ function createPageCanvas() {
 
 function header(ctx: CanvasRenderingContext2D, order: GlassOrder, options: GlassOrderPdfOptions, logo: HTMLImageElement | null, p:Palette) {
   box(ctx,0,0,A4_CANVAS_WIDTH,A4_CANVAS_HEIGHT,"#ffffff");
-  box(ctx,MARGIN,52,12,116,p.accent);
+  box(ctx,MARGIN,52,8,116,p.line);
   text(ctx,"CAM SİPARİŞİ",MARGIN+32,108,54,p.accent,800);
-  text(ctx,"TEDARİKÇİ / ÜRETİM SİPARİŞ FORMU",MARGIN+32,153,26,p.muted,700);
+  text(ctx,"CAMCI NÜSHASI · TÜM ÖLÇÜLER mm",MARGIN+32,153,26,p.muted,700);
   const logoX=A4_CANVAS_WIDTH-MARGIN-119;
   if(logo){const scale=Math.min(116/logo.naturalWidth,116/logo.naturalHeight);const w=logo.naturalWidth*scale,h=logo.naturalHeight*scale;ctx.drawImage(logo,logoX+(116-w)/2,52+(116-h)/2,w,h);}
   else {box(ctx,logoX,52,116,116,p.soft,p.line);text(ctx,firmInitials(options.companyName||"MARH-LAB"),logoX+58,125,40,p.accent,800,"center");}
@@ -289,6 +289,7 @@ function header(ctx: CanvasRenderingContext2D, order: GlassOrder, options: Glass
     text(ctx,value,x+17,y+76,31,p.text,750,"left",w-34);
   });
   text(ctx,order.quoteCode?"İş referansı: "+order.quoteCode:"Ölçü birimi: mm · Alan: m²",MARGIN,427,23,p.muted,600,"left",CONTENT_WIDTH);
+  text(ctx,"Üretimden önce ölçü, cam işlemi ve delik bilgisini karşılıklı teyit edin.",MARGIN,463,24,p.accent,650,"left",CONTENT_WIDTH);
 }
 
 type RenderRow={ cells:string[][]; number:number; continuation:boolean; height:number; };

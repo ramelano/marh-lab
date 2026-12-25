@@ -198,7 +198,7 @@ describe("teklif kalemlerinden cam satırı", () => {
     expect(lines[0].quantity).toBe(cut.quantity);
     expect(lines[0].note).toBe("1. Salon Cephesi");
     expect(lines[0].glassColor).toBe("Şeffaf");
-    expect(lines[0].glassFeature).toBe("8mm Temperli");
+    expect(lines[0].glassFeature).toBe("8mm Temperli + Rodaj");
   });
 
   it("birden fazla cepheyi ayrı satırlara böler ve kopya adedini çarpar", () => {
@@ -209,11 +209,11 @@ describe("teklif kalemlerinden cam satırı", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0].quantity).toBe(7);
     expect(lines[0].glassColor).toBe("Füme");
-    expect(lines[0].glassFeature).toBe("8mm Temperli");
+    expect(lines[0].glassFeature).toBe("8mm Temperli + Rodaj");
     expect(lines[1].quantity).toBe(6);
     expect(lines[1].note).toBe("2. Yan Balkon");
     expect(lines[1].glassColor).toBe("Şeffaf+Füme");
-    expect(lines[1].glassFeature).toBe("4+12+4 Isıcam");
+    expect(lines[1].glassFeature).toBe("4+12+4 Isıcam Temper+Rodaj");
     const summary = summarizeGlassLines(lines);
     expect(summary.totalQty).toBe(13);
     expect(summary.totalM2).toBeGreaterThan(0);

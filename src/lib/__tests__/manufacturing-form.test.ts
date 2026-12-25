@@ -23,6 +23,13 @@ describe("manufacturing form",()=>{
    expect(generic.profiles.every(r=>r.code==="—")).toBe(true);
    expect(manufacturingFilename("PRJ/42")).toBe("IMALAT_FORMU_PRJ_42.pdf");
  });
+ it("keeps PRJ-817-style dimensions as estimates, never a manufacturer's profile code",()=>{
+   const [page]=manufacturingPages({items:[{...item,widthCm:100,heightCm:200,quantity:1,glassReferenceId:undefined}]},20);
+   expect(page.reference).toBe(false);
+   expect(page.rows).toMatchObject([{widthMm:960,heightMm:647,quantity:3}]);
+   expect(page.profiles.map(p=>[p.mm,p.quantity])).toEqual([[1000,2],[2000,2],[920,4],[1000,1]]);
+   expect(page.profiles.every(p=>p.code==="—")).toBe(true);
+ });
  it("runs the canvas document path with all labels inside the A4 page and no customer prices",async()=>{
    const labels:Array<{value:string,x:number,y:number}>=[];
    const ctx={fillRect:vi.fn(),fillText:(value:string,x:number,y:number)=>labels.push({value,x,y})};
@@ -34,6 +41,8 @@ describe("manufacturing form",()=>{
      expect(pages).toHaveLength(1);
      expect(pages[0]).toMatchObject({width:1654,height:2339});
      expect(labels.some(label=>label.value==="153-15-04-29")).toBe(true);
+     expect(labels.some(label=>label.value.includes("SOL / SAĞ"))).toBe(true);
+     expect(labels.some(label=>label.value.includes("Onay")||label.value.includes("ONAY"))).toBe(true);
      expect(labels.every(label=>label.x>=0&&label.x<=1654&&label.y>=0&&label.y<=2339)).toBe(true);
      expect(labels.some(label=>label.value.includes("PRIVATE-TEST-CUSTOMER")||label.value.includes("999999"))).toBe(false);
      const file=await generateManufacturingPdf(fixture,"Örnek Firma",20);
