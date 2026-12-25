@@ -28,12 +28,82 @@
   color: #0f172a;
 }
 
-.lg-light .output-mode-toggle {
+.lg-root .print-modal-shell.fixed.inset-0 > .print-modal-toolbar.bg-slate-900 {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  border-bottom: 1px solid rgb(248 250 252 / .12) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.lg-root .print-modal-toolbar,
+.lg-root .print-modal-toolbar .text-white,
+.lg-root .print-modal-toolbar .text-slate-200,
+.lg-root .print-modal-toolbar .text-slate-300,
+.lg-root .print-modal-toolbar label,
+.lg-root .print-modal-toolbar span {
+  color: #f8fafc !important;
+}
+
+.lg-root .print-modal-toolbar .text-amber-400 {
+  color: #fbbf24 !important;
+}
+
+.lg-root.lg-light .print-modal-shell.fixed.inset-0 > .print-modal-toolbar.bg-slate-900 {
+  background: #f8fafc !important;
+  color: #0b1220 !important;
+  border-bottom: 1px solid rgb(15 23 42 / .12) !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar,
+.lg-root.lg-light .print-modal-toolbar .text-white,
+.lg-root.lg-light .print-modal-toolbar .text-slate-200,
+.lg-root.lg-light .print-modal-toolbar .text-slate-300,
+.lg-root.lg-light .print-modal-toolbar label,
+.lg-root.lg-light .print-modal-toolbar span {
+  color: #0b1220 !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar .text-amber-400 {
+  color: #b45309 !important;
+}
+
+.lg-root .print-modal-toolbar .output-mode-toggle {
+  background: rgb(248 250 252 / .12);
+}
+
+.lg-root .print-modal-toolbar .output-mode-toggle button {
+  color: #f8fafc !important;
+}
+
+.lg-root .print-modal-toolbar .output-mode-toggle button.is-active {
+  background: #f59e0b;
+  color: #0f172a !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar .output-mode-toggle {
   background: rgb(15 23 42 / .08);
 }
 
-.lg-light .output-mode-toggle button {
-  color: #0f172a;
+.lg-root.lg-light .print-modal-toolbar .output-mode-toggle button {
+  color: #0b1220 !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar .output-mode-toggle button.is-active {
+  background: #f59e0b;
+  color: #0f172a !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar a {
+  color: #065f46 !important;
+  background: rgb(16 185 129 / .16) !important;
+}
+
+.lg-root.lg-light .print-modal-toolbar button.bg-slate-800 {
+  background: #e2e8f0 !important;
+  color: #0b1220 !important;
 }
 
 .lg-root[data-lg-view="member"] .print-modal-shell.fixed.inset-0 {

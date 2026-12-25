@@ -3,7 +3,7 @@
 .lg-root[data-lg-view="member"] .member-home {
   max-width: 720px;
   margin: 0 auto;
-  padding: 10px 12px 124px;
+  padding: 10px 12px calc(156px + env(safe-area-inset-bottom, 0px));
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -223,6 +223,8 @@
   aspect-ratio: 1 / 1;
   width: 100%;
   height: auto;
+  min-width: 0;
+  overflow: hidden;
   padding: 10px 8px 8px;
   text-align: center;
   display: flex;
@@ -284,12 +286,23 @@
   text-overflow: ellipsis;
 }
 
+.lg-root[data-lg-view="member"] .member-mobile-shell > footer {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 768px) {
+  .lg-root[data-lg-view="member"] .member-mobile-shell {
+    padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  }
+  .lg-root[data-lg-view="member"] .member-mobile-shell > footer {
+    margin-bottom: 8px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (min-width: 769px) {
   .lg-root[data-lg-view="member"] .member-home {
     padding: 16px 18px 40px;
     gap: 14px;
-  }
-  .lg-root[data-lg-view="member"] .member-home-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

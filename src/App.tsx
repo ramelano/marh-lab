@@ -3775,10 +3775,10 @@ export default function App() {
                         : `${approvedQuotes.length} onaylı`;
                       const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
                       return (
-                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract">
+                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract min-w-0 overflow-hidden">
                           <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
-                          <strong>{mod.title}</strong>
-                          <small>{summary}</small>
+                          <strong className="truncate">{mod.title}</strong>
+                          <small className="truncate">{summary}</small>
                         </button>
                       );
                     })}
@@ -5412,7 +5412,7 @@ export default function App() {
 
       {pdfQuote && pdfTotals && (
         <div className="print-modal-shell fixed inset-0 z-50 bg-slate-950 flex flex-col">
-          <div className="no-print bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="print-modal-toolbar no-print bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex flex-wrap items-center gap-5">
               <div className="font-extrabold text-sm text-white">
                 {pdfOutputMode === "site" ? "A4 Şantiye / Üretim Çıktısı" : "A4 Müşteri Teklif Formu"} —{" "}

@@ -1,7 +1,7 @@
 .lg-root[data-lg-view="member"] .wc-page {
   max-width: 720px;
   margin: 0 auto;
-  padding: 10px 12px 124px;
+  padding: 10px 12px calc(156px + env(safe-area-inset-bottom, 0px));
   display: grid;
   gap: 12px;
   min-width: 0;
