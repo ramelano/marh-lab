@@ -37,7 +37,7 @@ export function tiltAxes(px: number, py: number, rect: LensRect, maxDeg = 2.5) {
 }
 
 const LENS_SELECTOR = ".lg-tabbar, .fx-seg, .glass-seg, .ax-segment, .member-desktop-nav";
-const TILT_SELECTOR = ".lg-stat, .fx-kpis > div, .kpi-card, .firm-summary-modal, .fx-sheet";
+const TILT_SELECTOR = ".lg-stat, .fx-kpis > div, .kpi-card, .firm-summary-modal";
 
 function activeLensTarget(bar: HTMLElement): HTMLElement | null {
   if (bar.classList.contains("lg-tabbar")) return bar.querySelector<HTMLElement>(":scope > .lg-tab.is-active");
@@ -136,7 +136,7 @@ export function startLiquidTilt() {
     current = next;
     if (!next) return;
     const rect = next.getBoundingClientRect();
-    const max = next.matches(".firm-summary-modal, .fx-sheet") ? 1.4 : 2.5;
+    const max = next.matches(".firm-summary-modal") ? 1.4 : 2.5;
     const tilt = tiltAxes(event.clientX, event.clientY, rect, max);
     next.style.setProperty("--lg-rx", tilt.rx.toFixed(2));
     next.style.setProperty("--lg-ry", tilt.ry.toFixed(2));

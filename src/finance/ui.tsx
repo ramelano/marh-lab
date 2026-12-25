@@ -33,6 +33,45 @@ export function parseAmount(input: unknown) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 }
 
+/** Strict, positive TL entry parser. Accepts TR grouping or a decimal dot with 1–2 digits;
+ * refuses ambiguous malformed grouping and values that cannot safely be represented in kuruş. */
+export function parseMoneyEntry(input: unknown): number {
+  const raw=String(input??"").trim().replace(/^₺\s*/,"").replace(/\s*TL$/i,"").trim();
+  if(!raw) return NaN;
+  const s=raw.replace(/[\u00a0\u202f]/g," ");
+  const tr=/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?: \d{3})+)(?:,\d{0,2})?$/;
+  const decimalDot=/^\d+\.\d{1,2}$/;
+  let normalized:string;
+  if(tr.test(s)) normalized=s.replace(/[. ]/g,"").replace(",",".");
+  else if(decimalDot.test(s)) normalized=s;
+  else return NaN;
+  const [whole,fraction=""]=normalized.split(".");
+  const cents=Number(whole)*100+Number(fraction.padEnd(2,"0"));
+  return Number.isSafeInteger(cents) && cents>=0 ? cents/100 : NaN;
+}
+export function formatMoneyEntry(value: number): string {
+  return Number.isFinite(value) && value>=0 ? value.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2}) : "";
+}
+export function normalizeMoneyEntry(value: string): string {
+  const amount=parseMoneyEntry(value);
+  return Number.isFinite(amount)?formatMoneyEntry(amount):value;
+}
+
+export function MoneyAmountInput({value,onChange,autoFocus=false,label="Tutar (KDV dahil)"}:{value:string;onChange:(v:string)=>void;autoFocus?:boolean;label?:string}) {
+  const amount=parseMoneyEntry(value);
+  const invalid=Boolean(value.trim())&&(!Number.isFinite(amount)||amount<=0);
+  return <label className="fx-amount">
+    <span>{label}</span>
+    <div className="fx-amount-control" data-invalid={invalid}><i aria-hidden="true">₺</i>
+      <input autoFocus={autoFocus} inputMode="decimal" enterKeyHint="done" value={value}
+        onChange={e=>onChange(e.target.value)} onBlur={()=>onChange(normalizeMoneyEntry(value))}
+        placeholder="0,00" aria-label="Tutar (TL)" aria-invalid={invalid} />
+    </div>
+    {invalid?<small role="alert" className="fx-money-error">Geçerli bir tutar girin (ör. 13.300,50).</small>:
+      <small>{Number.isFinite(amount)&&amount>0? "Tutar: ₺"+formatMoneyEntry(amount):"Örn. 13.300,50"}</small>}
+  </label>;
+}
+
 export function Sheet({ title, subtitle, onClose, children, footer, wide = false, labelledBy }: { title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; labelledBy?: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
