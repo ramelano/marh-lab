@@ -1,3 +1,4 @@
+import { quoteItemFieldErrors } from "./form-validation";
 import { normalizeIsoDate, readQuoteDeliveryDate } from "./quote-schedule";
 import { toIsoDate } from "./plans";
 export type QuoteItem = Record<string, any>;
@@ -8,7 +9,7 @@ export function quoteItemsForSave(basket: QuoteItem[], current: QuoteItem, editi
   return basket.map(item => editingItemId && item.id === editingItemId ? { ...current, id: item.id } : { ...item });
 }
 export function validQuoteItems(items: QuoteItem[]) {
-  return items.length > 0 && items.every(i => Number.isFinite(Number(i.widthCm)) && Number(i.widthCm) > 0 && Number.isFinite(Number(i.heightCm)) && Number(i.heightCm) > 0 && Number.isInteger(Number(i.quantity)) && Number(i.quantity) > 0 && Number.isFinite(Number(i.unitPrice)) && Number(i.unitPrice) >= 0 && Number.isInteger(Number(i.panels)) && Number(i.panels) > 0);
+  return items.length > 0 && items.every(item => quoteItemFieldErrors(item).length === 0);
 }
 export function preserveQuoteState(existing: QuoteRecord | undefined, fields: QuoteRecord, status: string): QuoteRecord {
   return {

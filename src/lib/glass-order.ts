@@ -1,3 +1,4 @@
+import { glassLineFieldErrors } from "./form-validation";
 // Cam siparişi: ölçü, m², camcı alış maliyeti, borç bakiyesi ve paylaşım metni.
 // Saf hesaplar; tarayıcı/Supabase bağımlılığı yok.
 
@@ -431,11 +432,7 @@ export function duplicateGlassOrder(order: GlassOrder, existing: GlassOrder[], n
 
 /** A supplier document must not turn unfinished draft measurements into an order. */
 export function glassSupplierOrderReady(order: Pick<GlassOrder, "lines">) {
-  return order.lines.length > 0 && order.lines.every(line =>
-    Number.isFinite(line.widthMm) && line.widthMm > 0 &&
-    Number.isFinite(line.heightMm) && line.heightMm > 0 &&
-    Number.isSafeInteger(line.quantity) && line.quantity > 0
-  );
+  return order.lines.length > 0 && order.lines.every(line => Object.values(glassLineFieldErrors(line)).every(message => !message));
 }
 
 /** Session-only production review. No cloud schema or historical status changes. */
