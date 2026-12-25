@@ -1,3 +1,4 @@
+import { GIOSAFE_REFERENCE_ID, gioSafeReferenceMatches, selectedGioSafeReference } from "./lib/giosafe-reference";
 import { quoteItemFieldErrors } from "./lib/form-validation";
 import { GlassMeasurementGuide } from "./components/GlassMeasurementGuide";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
@@ -29,10 +30,10 @@ import "./finance/finance.css";
 import { friendlyErrorMessage } from "./lib/friendly-error";
 import { calcQuoteTotals as calcQuoteTotalsPure } from "./lib/pricing";
 import { applyProfitMargin, nextProjectCode, normalizeWorkshopSettings, profitPctForTier, readWorkshopSettings, writeWorkshopSettings, type ProfitTier, type WorkshopSettings } from "./lib/workshop-settings";
-import { glassCutSizeMm, optimizeProfileCuts as optimizeProfileCutsLib } from "./lib/cutting";
+import { optimizeProfileCuts as optimizeProfileCutsLib } from "./lib/cutting";
 import { estimateQuoteProfit, quoteMatchesSearch, quoteMatchesSystem } from "./lib/quote-profit";
 import { fetchGlassCloud, mergeGlassCloud, readLocalGlassBundle, syncGlassCloud, writeLocalGlassBundle } from "./lib/glass-store";
-import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, orderBalance, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
+import { quoteGlassEstimates, buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, orderBalance, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
 import { WorkshopSettingsCard } from "./glass/WorkshopSettingsCard";
 import { QuoteFilters, QuoteMoney, type QuoteStatusFilter } from "./glass/QuoteFilters";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
@@ -1124,6 +1125,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                   return Array.from({ length: rowCount }).map((_, rIdx) => {
                     const py = innerY + rIdx * rowH;
                     const role = giyotinPanelRole(item.openingDirection, rIdx, rowCount);
+                    const referenceBottom = selectedGioSafeReference(item) && rIdx === rowCount - 1;
                     const isFixed = role.fixed;
                     const midX = innerX + innerW / 2;
                     const midY = py + rowH / 2;
@@ -1169,7 +1171,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                           strokeWidth="1.1"
                         />
 
-                        {isFixed ? (
+                        {referenceBottom ? <text x={midX} y={midY+3} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#0f172a">ALT AÇILIR</text> : isFixed ? (
                           <g>
                             <polygon
                               points={`${midX},${midY - 7} ${midX - 7},${midY + 6} ${
@@ -2009,6 +2011,7 @@ export default function App() {
   const [aluminumColor, setAluminumColor] = useState("Antrasit Gri");
   const [motorized, setMotorized] = useState(true);
   const [customUnitPrice, setCustomUnitPrice] = useState(13300);
+  const [glassReferenceId, setGlassReferenceId] = useState("");
 
   const [basketItems, setBasketItems] = useState([]);
   const [discountPercent, setDiscountPercent] = useState(0);
@@ -2485,7 +2488,7 @@ export default function App() {
       ((Number(widthCm) || 0) * (Number(heightCm) || 0) * (Number(quantity) || 1)) / 10000;
     const total = Math.round(areaM2 * (Number(customUnitPrice) || 0));
     const glassLabelObj = GLASS_OPTIONS.find((g) => g.id === glassType);
-    return {
+    const item = {
       id: "draft-current",
       facadeName: facadeName.trim() || "1. Salon Balkonu",
       seriesId: activeSeriesObj.id,
@@ -2507,6 +2510,7 @@ export default function App() {
       areaM2,
       total,
     };
+    return { ...item, glassReferenceId: glassReferenceId === GIOSAFE_REFERENCE_ID && gioSafeReferenceMatches(item) ? glassReferenceId : undefined };
   }, [
     facadeName,
     activeSeriesObj,
@@ -2521,7 +2525,11 @@ export default function App() {
     aluminumColor,
     motorized,
     customUnitPrice,
+    glassReferenceId,
   ]);
+
+  const referenceMatches = gioSafeReferenceMatches(currentDraftItem);
+  useEffect(() => { if (glassReferenceId && !referenceMatches) setGlassReferenceId(""); }, [glassReferenceId, referenceMatches]);
 
   // The same committed basket (or the active edited item) powers totals, CAD, PDF and saving.
   const effectiveItems = useMemo(() => quoteItemsForSave(
@@ -2531,7 +2539,7 @@ export default function App() {
 
   const draftValues = { editingQuoteId, editingItemId, orderCode, projectTitle, customerName, customerPhone, customerAddress,
     selectedArchiveCustomerId: selectedArchiveCustomer?.id || "", selectedCategory, facadeName, selectedSeriesId, widthCm, heightCm,
-    panels, openingDirection, angleDeg, quantity, glassType, glassColor, aluminumColor, motorized, customUnitPrice, basketItems,
+    panels, openingDirection, angleDeg, quantity, glassType, glassColor, aluminumColor, motorized, customUnitPrice, glassReferenceId, basketItems,
     discountPercent, vatIncluded, showValidity, validityDays, quoteTerms, siteCity, travelCost, teamSize, workDays, profitTier,
     targetProfit, priceMode, siteMode };
   const draftSignature = JSON.stringify(draftValues);
@@ -2542,11 +2550,12 @@ export default function App() {
 
   const restoreDraftFields = (values: Record<string, any>) => {
     setQuoteValidationMode(null);
+    setGlassReferenceId("");
     const setters: Record<string, (value: any) => void> = { editingQuoteId: setEditingQuoteId, editingItemId: setEditingItemId, orderCode: setOrderCode,
       projectTitle: setProjectTitle, customerName: setCustomerName, customerPhone: setCustomerPhone, customerAddress: setCustomerAddress,
       selectedCategory: setSelectedCategory, facadeName: setFacadeName, selectedSeriesId: setSelectedSeriesId, widthCm: setWidthCm,
       heightCm: setHeightCm, panels: setPanels, openingDirection: setOpeningDirection, angleDeg: setAngleDeg, quantity: setQuantity,
-      glassType: setGlassType, glassColor: setGlassColor, aluminumColor: setAluminumColor, motorized: setMotorized, customUnitPrice: setCustomUnitPrice,
+      glassType: setGlassType, glassColor: setGlassColor, aluminumColor: setAluminumColor, motorized: setMotorized, customUnitPrice: setCustomUnitPrice, glassReferenceId: setGlassReferenceId,
       basketItems: setBasketItems, discountPercent: setDiscountPercent, vatIncluded: setVatIncluded, showValidity: setShowValidity,
       validityDays: setValidityDays, quoteTerms: setQuoteTerms, siteCity: setSiteCity, travelCost: setTravelCost, teamSize: setTeamSize,
       workDays: setWorkDays, profitTier: setProfitTier, targetProfit: setTargetProfit, priceMode: setPriceMode, siteMode: setSiteMode };
@@ -2985,6 +2994,7 @@ export default function App() {
       facadeName: facadeName.trim() || `${nextIndex}. Cephe / Balkon` };
     setBasketItems(prev => editingItemId ? prev.map(it => it.id === editingItemId ? item : it) : [...prev, item]);
     setEditingItemId(null);
+    setGlassReferenceId("");
     setFacadeName(`${editingItemId ? basketItems.length + 1 : nextIndex + 1}. Cephe / Balkon`);
     showToast(editingItemId ? "Teklif kalemi güncellendi." : `"${item.facadeName}" teklif sepetine eklendi.`);
   };
@@ -3217,6 +3227,7 @@ export default function App() {
     setQuoteTerms(q.terms || firmSettings.termsTemplate);
     setBasketItems(q.items || []);
     setEditingItemId(q.items?.[0]?.id || null);
+    setGlassReferenceId(q.items?.[0]?.glassReferenceId || "");
     if (q.items?.[0]) {
       const first = q.items[0];
       setFacadeName(first.facadeName);
@@ -4271,6 +4282,12 @@ export default function App() {
                       </div>
                     </div>
 
+                    {activeSeriesObj.id === "giosafe-giyotin" && <section className="ml-measure-review" aria-label="Gio-Safe örnek ölçü referansı">
+                      <strong>WinNice Gio-Safe örneği</strong>
+                      <p>Elimizdeki imalat formu 3250 × 2500 mm, 3 cam, 4+12+4 Şeffaf+Füme, Antrasit Gri, düz cephe ve motorlu sistem içindir. Farklı ebatlar için üretici formülü henüz doğrulanmadı.</p>
+                      {referenceMatches ? <label><input type="checkbox" checked={glassReferenceId === GIOSAFE_REFERENCE_ID} onChange={e => setGlassReferenceId(e.target.checked ? GIOSAFE_REFERENCE_ID : "")} /> Aynı profil/alt açılır kanat, 140'lık Mosel motor ve bağlantı yapısını kullandığımı kontrol ettim; belge referansındaki cam ve profil ölçülerini kullan.</label> : <p>Bu yapılandırma belge örneğiyle birebir eşleşmiyor. Aşağıdaki değerler genel tahmindir.</p>}
+                      <p>Seçilmediğinde mevcut genel tahmin gösterilir. Üretim onayı ayrıca gerekir.</p>
+                    </section>}
                     <GlassMeasurementGuide items={[currentDraftItem]} allowanceMm={workshopSettings.cutAllowanceMm} />
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -4408,7 +4425,7 @@ export default function App() {
                               <span className="font-bold text-amber-400">
                                 ₺{rowTotal.toLocaleString("tr-TR")}
                               </span>
-                              <button type="button" data-quote-row-edit onClick={() => { if (editingItemId && editingItemId !== it.id) setBasketItems(prev => prev.map(row => row.id === editingItemId ? { ...currentDraftItem, id: row.id } : row)); setEditingItemId(it.id); setFacadeName(it.facadeName); setSelectedCategory(SYSTEM_SERIES.find(series => series.id === it.seriesId)?.category || selectedCategory); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
+                              <button type="button" data-quote-row-edit onClick={() => { if (editingItemId && editingItemId !== it.id) setBasketItems(prev => prev.map(row => row.id === editingItemId ? { ...currentDraftItem, id: row.id } : row)); setEditingItemId(it.id); setFacadeName(it.facadeName); setSelectedCategory(SYSTEM_SERIES.find(series => series.id === it.seriesId)?.category || selectedCategory); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setGlassReferenceId(it.glassReferenceId || ""); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDialog({
@@ -5672,7 +5689,7 @@ export default function App() {
       )}
 
       {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Tahmini Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><p className="text-xs font-bold text-amber-300">ÜRETİM ÖLÇÜSÜ DEĞİLDİR. Üretici teknik ölçüleri ile kontrol edilmelidir.</p>
-<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Tahmini Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const cut = glassCutSizeMm(Number(it.widthCm), Number(it.heightCm), Number(it.panels), workshopSettings.cutAllowanceMm, it.mechType); return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{cut.quantity > 0 && Number.isSafeInteger(Number(it.quantity ?? 1)) && Number(it.quantity ?? 1) > 0 ? `${cut.widthMm} × ${cut.heightMm} mm × ${cut.quantity * Number(it.quantity ?? 1)} adet` : "Ölçü kontrolü gerekli"}</td><td className="p-2 text-amber-300">{it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{!plans.length && <tr><td colSpan={4} className="p-2 text-amber-300">Geçersiz veya çok büyük ölçü/adet; profil planı elle kontrol edilmeli.</td></tr>}{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.unplaced.length ? "Standart boya sığmaz" : `${r.bars.length} boy`}</td><td className="p-2 text-right text-amber-300">{r.unplaced.length ? "Plan doğrulanmalı" : `${r.wastePct.toFixed(1)}% (${Math.round(r.waste)} mm)`}</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button type="button" onClick={() => { const root = document.getElementById("cutting-print-root"); printHtmlFallback("TAHMİNİ Atölye Kesim Listesi — üretim ölçüsü değildir", root ? root.innerHTML : ""); showToast("Kesim listesi yazdırma penceresi açıldı."); }} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
+<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Tahmini Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const estimate = quoteGlassEstimates([it], workshopSettings.cutAllowanceMm)[0]; return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{estimate?.valid ? estimate.rows.map(row => <div key={row.position || "estimate"}>{row.position && `${row.position}: `}{row.widthMm} × {row.heightMm} mm × {row.quantity} adet</div>) : "Ölçü kontrolü gerekli"}</td><td className="p-2 text-amber-300">{selectedGioSafeReference(it) ? "WinNice örnek profil listesi (aşağıda)" : it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{!plans.length && <tr><td colSpan={4} className="p-2 text-amber-300">Geçersiz veya çok büyük ölçü/adet; profil planı elle kontrol edilmeli.</td></tr>}{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.unplaced.length ? "Standart boya sığmaz" : `${r.bars.length} boy`}</td><td className="p-2 text-right text-amber-300">{r.unplaced.length ? "Plan doğrulanmalı" : `${r.wastePct.toFixed(1)}% (${Math.round(r.waste)} mm)`}</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button type="button" onClick={() => { const root = document.getElementById("cutting-print-root"); printHtmlFallback("TAHMİNİ Atölye Kesim Listesi — üretim ölçüsü değildir", root ? root.innerHTML : ""); showToast("Kesim listesi yazdırma penceresi açıldı."); }} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
