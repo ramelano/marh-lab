@@ -1,3 +1,4 @@
+import { packWorkflowMeta, unpackWorkflowMeta } from "./quote-workflow";
 import { supabase } from "./supabase";
 import { AUTH_MODE, TENANT_PUBLIC_COLUMNS } from "./auth";
 import { changedRows, indexCloudRows, rememberRows, resolveCloudId, stampUpdatedAt } from "./sync-plan";
@@ -644,7 +645,7 @@ export function quoteToCloud(tenantId: string, quote: QuoteRecord, customerId: s
     project_title: quote.projectTitle || "",
     status: quote.status || "pending",
     stage: quote.productionStage || quote.stage || "",
-    items: packQuoteItemsForCloud(quote.items || [], quote.deliveryDate),
+    items: packWorkflowMeta(packQuoteItemsForCloud(quote.items || [], quote.deliveryDate), quote),
     discount_percent: Number(quote.discountPercent || 0),
     vat_included: Boolean(quote.vatIncluded),
     site_city: quote.siteCity || "",
@@ -660,7 +661,7 @@ export function quoteToCloud(tenantId: string, quote: QuoteRecord, customerId: s
 }
 
 export function quoteFromCloud(row: any) {
-  return unpackQuoteDeliveryDate({
+  return unpackWorkflowMeta(unpackQuoteDeliveryDate({
     id: row.id,
     orderCode: row.order_code,
     date: row.created_at ? new Date(row.created_at).toLocaleDateString("tr-TR") : "",
@@ -681,7 +682,7 @@ export function quoteFromCloud(row: any) {
     teamSize: Number(row.team_size || 0),
     workDays: Number(row.work_days || 0),
     deletedAt: row.deleted_at || null,
-  });
+  }));
 }
 
 function syncKey(tenantId: string, name: string) { return `marhlab.sync.${tenantId}.${name}`; }
