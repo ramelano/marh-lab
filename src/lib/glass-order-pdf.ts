@@ -403,7 +403,7 @@ function jpegDataUrl(page:JpegPdfPage):Promise<string>{
 }
 
 /** A standalone A4 document; print and download use identical rendered pages. */
-export async function showGlassOrderPrintPreview(target:Window,pages:JpegPdfPage[],orderCode:string){
+export async function showGlassOrderPrintPreview(target:Window,pages:JpegPdfPage[],orderCode:string,documentLabel="Camcı siparişi"){
   const doc=target.document;
   doc.open();
   doc.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cam siparişi</title><style>
@@ -415,13 +415,13 @@ export async function showGlassOrderPrintPreview(target:Window,pages:JpegPdfPage
     @media print{html,body{margin:0!important;padding:0!important;background:white!important}.toolbar{display:none!important}.sheet{width:210mm!important;height:297mm!important;margin:0!important;box-shadow:none!important;break-after:page;page-break-after:always;object-fit:contain}.sheet:last-child{break-after:auto;page-break-after:auto}}
   </style></head><body><div class="toolbar"><strong id="caption">Camcı sipariş formu</strong><span>A4 · Dikey · Normal kâğıt</span><button id="print" disabled>Yazdır</button><button id="close">Kapat</button></div><main id="pages"></main></body></html>`);
   doc.close();
-  doc.title="Cam siparişi · "+orderCode;
-  doc.getElementById("caption")!.textContent="Camcı siparişi · "+orderCode;
+  doc.title=documentLabel+" · "+orderCode;
+  doc.getElementById("caption")!.textContent=documentLabel+" · "+orderCode;
   const print=doc.getElementById("print") as HTMLButtonElement;
   print.onclick=()=>{target.focus();target.print();};
   (doc.getElementById("close") as HTMLButtonElement).onclick=()=>target.close();
   for(const [i,page] of pages.entries()){
-    const img=doc.createElement("img");img.className="sheet";img.alt=`Camcı siparişi, sayfa ${i+1}`;
+    const img=doc.createElement("img");img.className="sheet";img.alt=`${documentLabel}, sayfa ${i+1}`;
     img.src=await jpegDataUrl(page);doc.getElementById("pages")!.append(img);await img.decode();
   }
   if(target.closed)return;
