@@ -48,7 +48,7 @@ import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAp
 import { defaultOpeningDirection, giyotinPanelRole, normalizeOpeningDirection, openingFieldLabel, openingOptions, openingSummary, panelFieldLabel, profileCutPlans, surmePanelRole } from "./lib/system-opening";
 import { renameCustomerRecords } from "./lib/customer-rename";
 import { cleanCustomerName, customerNameCollision, customerNameKey, mergeContactAddress, resolveQuoteCustomer } from "./lib/customer-identity";
-import { quoteItemsForSave, preserveQuoteState, withQuoteRevision, unpackWorkflowMeta, PRODUCTION_STAGES, projectActions } from "./lib/quote-workflow";
+import { quoteItemsForSave, preserveQuoteState, withQuoteRevision, unpackWorkflowMeta, PRODUCTION_STAGES, projectActions, quoteStatusOnSave, quoteInFormsFilter, formsDocumentAccess } from "./lib/quote-workflow";
 import { readQuoteDraft, saveQuoteDraft, removeQuoteDraft, type QuoteDraft } from "./lib/quote-draft";
 import { LEGAL_DEFAULTS } from "./config/legal";
 import { downloadPdfFile } from "./lib/glass-order-pdf";
@@ -2195,7 +2195,6 @@ export default function App() {
   const [targetProfit, setTargetProfit] = useState(185000);
   const [priceMode, setPriceMode] = useState("unit");
   const [siteMode, setSiteMode] = useState(false);
-  const [approvedSearch, setApprovedSearch] = useState("");
   const [approvedStage, setApprovedStage] = useState("Tümü");
   const [quoteStatusFilter, setQuoteStatusFilter] = useState<QuoteStatusFilter>("pending");
   const [quoteSearch, setQuoteSearch] = useState("");
@@ -3109,10 +3108,11 @@ export default function App() {
   });
   const quoteFieldError = (field: string) => quoteError(field) ? <p className="ml-field-error" id={`quote-error-${field}`}>{quoteError(field)}</p> : null;
 
-  const saveQuote = (targetStatus) => {
+  const saveQuote = () => {
     if (!checkQuoteForm("save")) return;
     const { existing, contact } = currentQuoteContact();
     if (contact.error) return;
+    const targetStatus = quoteStatusOnSave(existing);
     const qObj = withQuoteRevision(existing, { ...buildQuoteObject(targetStatus), customerName: contact.name, customerPhone: contact.phone });
     upsertCustomerInArchive(qObj.customerName, qObj.customerPhone, qObj.customerAddress);
     setQuotes(prev => prev.some(q => q.id === qObj.id) ? prev.map(q => q.id === qObj.id ? qObj : q) : [qObj, ...prev]);
@@ -3124,33 +3124,33 @@ export default function App() {
     discardStoredDraft();
     setEditingQuoteId(qObj.id); setEditingItemId(null); setBasketItems(qObj.items); setCustomerName(qObj.customerName); setCustomerPhone(qObj.customerPhone);
     draftBaselineRef.current = null;
-    setQuoteStatusFilter(targetStatus === "approved" ? "approved" : "pending");
+    setQuoteSearch(""); setQuoteSystemFilter("Tümü"); setApprovedStage("Tümü");
+    setQuoteStatusFilter(targetStatus);
     navigateRoute({ viewMode: "member", memberTab: targetStatus === "approved" ? "approved" : "pending", overlay: null });
-    showToast(targetStatus === "pending" ? `${qObj.orderCode} bekleyen tekliflere kaydedildi.` : `${qObj.orderCode} onaylandı.`);
+    showToast(`${qObj.orderCode} Formlar'a kaydedildi.`);
+    setConfirmDialog({
+      title: "Teklif kaydedildi. Müşteriye gönderelim mi?",
+      message: `${qObj.orderCode} · ${qObj.customerName}. Müşteriye yalnızca teklif PDF'i hazırlanır. Cam ve imalat belgeleri gönderilmez. Onay durumu değişmez.`,
+      confirmLabel: "Evet, müşteri formunu aç", cancelLabel: "Şimdi değil", positive: true,
+      onConfirm: () => openCustomerQuotePdf(qObj),
+    });
   };
 
   const openPdfPreview = (quote) => {
     setPdfQuote(quote);
     navigateRoute({ viewMode: "member", overlay: "pdf" }, { pdfQuote: quote });
   };
+  const openCustomerQuotePdf = (quote) => {
+    setPdfOutputMode("customer");
+    setPdfIncludePage2(false);
+    setPdfShowUnitPrices(true);
+    openPdfPreview(quote);
+  };
   const openCurrentInPdf = () => {
     if (!checkQuoteForm("items")) return;
     const previewObj = buildQuoteObject("preview");
     setPdfIncludePage2(false);
     openPdfPreview(previewObj);
-  };
-
-  const copyWhatsAppSummary = async () => {
-    if (!checkQuoteForm("items")) return;
-    const qObj = buildQuoteObject("preview");
-    const text = pdfOutputMode === "site"
-      ? formatSiteQuoteWhatsApp({ ...qObj, deliveryDate: readQuoteDeliveryDate(qObj) }, firmSettings.companyName)
-      : formatCustomerQuoteWhatsApp(qObj, firmSettings.companyName, financialSummary.grandTotal, vatIncluded, financialSummary.totalArea);
-    try {
-      if (!navigator.clipboard) throw new Error("Pano kullanılamıyor");
-      await navigator.clipboard.writeText(text);
-      showToast(pdfOutputMode === "site" ? "Şantiye özeti panoya kopyalandı." : "WhatsApp teklif özeti panoya kopyalandı!");
-    } catch { showToast("Hata: Özeti panoya kopyalayamadık. PDF önizlemesindeki WhatsApp özeti bağlantısını kullanın."); }
   };
 
   const whatsappHref = (q) => pdfOutputMode === "site"
@@ -3271,7 +3271,7 @@ export default function App() {
     setQuotes((prev) =>
       prev.map((q) => (q.id === quoteId ? { ...q, status: "approved", productionStage: q.productionStage || "Üretimde" } : q))
     );
-    showToast("✅ Teklif onaylandı ve Onaylananlar sekmesine taşındı!");
+    showToast("Teklif onaylandı. Formlar → Onaylananlar bölümünde.");
   };
 
   const updateProductionStage = (quoteId, stage) => {
@@ -3283,13 +3283,13 @@ export default function App() {
 
   const unapproveQuote = (quoteId) => {
     setQuotes((prev) => prev.map((quote) => quote.id === quoteId ? { ...quote, status: "pending" } : quote));
-    showToast("Teklif provizyona alındı; müşteri alacağı anında güncellendi.");
+    showToast("Teklif bekleyenlere alındı; müşteri alacağı güncellendi.");
   };
 
   const moveQuoteToTrash = (quote) => {
     setConfirmDialog({
-      title: "Onaylı Teklifi Çöp Kutusuna Taşı",
-      message: `${quote.orderCode} (${quote.customerName}) silinsin mi? İş tutarı ve alacak bakiyeden düşecektir.`,
+      title: "Teklifi Çöp Kutusuna Taşı",
+      message: `${quote.orderCode} (${quote.customerName}) silinsin mi?${quote.status === "approved" ? " İş tutarı ve alacak bakiyeden düşecektir." : ""}`,
       onConfirm: () => {
         setQuotes((prev) => prev.filter((item) => item.id !== quote.id));
         setTrash((prev) => [...prev, { type: "quote", deletedAt: new Date().toISOString(), data: quote }]);
@@ -3488,7 +3488,7 @@ export default function App() {
   const quoteProfitOf = (q) => estimateQuoteProfit(quoteTotal(q), Array.isArray(q?.items) ? q.items : [], SYSTEM_SERIES, { aluminumKgPrice: Number(firmSettings.aluminumKgPrice || 0), glassPricePerM2: Number(firmSettings.glassPricePerM2 ?? 850), workshop: workshopSettings });
   const visibleQuoteList = (fallbackStatus: "pending" | "approved") => {
     const status = quoteStatusFilter === "all" ? "all" : fallbackStatus;
-    return quotes.filter((q) => (status === "all" || q.status === status) && quoteMatchesSearch(q, quoteSearch || (fallbackStatus === "approved" ? approvedSearch : "")) && quoteMatchesSystem(q, quoteSystemFilter));
+    return quotes.filter((q) => quoteInFormsFilter(q, status) && quoteMatchesSearch(q, quoteSearch) && quoteMatchesSystem(q, quoteSystemFilter) && (status !== "approved" || approvedStage === "Tümü" || (q.productionStage || "Üretimde") === approvedStage));
   };
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
@@ -3590,23 +3590,23 @@ export default function App() {
       {/* ÖZEL ONAY MODALI */}
       {confirmDialog && (
         <div className="no-print fixed inset-0 z-[170] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+          <div className="lg-glass lg-sheet lg-refract bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4" role="dialog" aria-modal="true" aria-label={confirmDialog.title} onKeyDown={e => { if (e.key === "Escape") setConfirmDialog(null); }}>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5" />
+              <div className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${confirmDialog.positive ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+                {confirmDialog.positive ? <CheckCircle2 className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white">{confirmDialog.title}</h3>
                 <p className="text-xs text-slate-400 mt-0.5">{confirmDialog.message}</p>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setConfirmDialog(null)}
+                autoFocus onClick={() => setConfirmDialog(null)}
                 className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300"
               >
-                Vazgeç
+                {confirmDialog.cancelLabel || "Vazgeç"}
               </button>
               <button
                 type="button"
@@ -3614,7 +3614,7 @@ export default function App() {
                   confirmDialog.onConfirm();
                   setConfirmDialog(null);
                 }}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white"
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold ${confirmDialog.positive ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950" : "bg-rose-600 hover:bg-rose-500 text-white"}`}
               >
                 {confirmDialog.confirmLabel || "Evet, Sil"}
               </button>
@@ -3782,18 +3782,16 @@ export default function App() {
                       <button type="button" onClick={() => requestMemberNavigation("studio")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "studio" ? "is-active bg-slate-800 text-amber-300" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Compass className="w-3.5 h-3.5" /> Teklif &amp; CAD
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("pending")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "pending" ? "is-active bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <Clock className="w-3.5 h-3.5" /> Bekleyenler <span className="rounded-full bg-amber-500/20 px-1.5 text-[10px] text-amber-300">{pendingQuotes.length}</span>
+                      <button type="button" onClick={() => requestMemberNavigation("pending")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab !== "studio" ? "is-active bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
+                        <FileText className="w-3.5 h-3.5" /> Formlar <span>({quotes.length})</span>
                       </button>
-                      <button type="button" onClick={() => requestMemberNavigation("approved")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "approved" ? "is-active bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Onaylananlar <span className="rounded-full bg-emerald-500/20 px-1.5 text-[10px] text-emerald-300">{approvedQuotes.length}</span>
-                      </button>
-                      <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition">
+                      {memberTab === "studio" && <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition">
                         <FileText className="w-3.5 h-3.5" /> A4 Teklif PDF
-                      </button>
+                      </button>}
                     </>
                   ) : (
                     <>
+                      <button type="button" onClick={() => requestMemberNavigation("pending")} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-300 hover:bg-slate-800/70"><FileText className="w-3.5 h-3.5" /> Formlar</button>
                       <button type="button" onClick={() => requestMemberNavigation("archive")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "archive" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
                         <Users className="w-3.5 h-3.5" /> Müşteri Arşivi
                       </button>
@@ -3859,7 +3857,7 @@ export default function App() {
             <nav className="lg-tabbar lg-glass lg-refract no-print" aria-label="Alt sekme çubuğu">
               {[
                 { tab: "home", label: "Modüller", icon: Layers },
-                { tab: "pending", label: "Teklifler", icon: FileText, count: pendingQuotes.length },
+                { tab: "pending", label: "Formlar", icon: FileText, count: pendingQuotes.length },
                 { tab: "new", label: "Yeni Teklif", icon: Plus },
                 { tab: "archive", label: "Müşteriler", icon: Users },
                 { tab: "accounting", label: "Muhasebe", icon: WalletCards },
@@ -3869,7 +3867,7 @@ export default function App() {
                     <span className="lg-tab-fab-orb lg-refract"><TabIcon className="w-6 h-6" aria-hidden="true" /></span>
                   </button>
                 );
-                const active = tab === "pending" ? isQuoteSection : memberTab === tab;
+                const active = tab === "pending" ? ["pending", "approved"].includes(memberTab) : memberTab === tab;
                 return (
                   <button key={tab} type="button" className={"lg-tab" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
                     <span className="lg-tab-ic"><TabIcon className="w-5 h-5" aria-hidden="true" />{typeof count === "number" && count > 0 && <b className="lg-tab-badge" aria-label={`${count} bekleyen teklif`}>{formatTabBadge(count)}</b>}</span>
@@ -3894,8 +3892,7 @@ export default function App() {
                 {[
                   { tab: "home", label: "Modüller", icon: Layers },
                   { tab: "studio", label: "Yeni Teklif", icon: Plus },
-                  { tab: "pending", label: "Bekleyenler", icon: Clock, count: pendingQuotes.length },
-                  { tab: "approved", label: "Onaylananlar", icon: CheckCircle2, count: approvedQuotes.length },
+                  { tab: "pending", label: "Formlar", icon: FileText, count: pendingQuotes.length },
                   { tab: "archive", label: "Müşteri Arşivi", icon: Users },
                   { tab: "accounting", label: "Ön Muhasebe", icon: WalletCards },
                   { tab: "glass", label: "Cam Siparişi", icon: Layers },
@@ -3903,7 +3900,7 @@ export default function App() {
                   { tab: "calendar", label: "Takvim", icon: CalendarDays },
                   { tab: "settings", label: "Ayarlar", icon: Settings },
                 ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: Icon, count }) => (
-                  <button key={tab} type="button" className={`member-mobile-dock-item ${memberTab === tab ? "is-active" : ""}`} onClick={() => navigateFromMobileDock(tab)}>
+                  <button key={tab} type="button" className={`member-mobile-dock-item ${(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "is-active" : ""}`} onClick={() => navigateFromMobileDock(tab)}>
                     <Icon className="w-4 h-4" />
                     <span>{label}</span>
                     {typeof count === "number" && <b>{count}</b>}
@@ -3977,17 +3974,16 @@ export default function App() {
                   <div id="member-home-modules-label" className="member-home-section-label">Modüller</div>
                   <div className="member-home-grid" aria-label="Ana modüller">
                     {HOME_MODULES.map((mod) => {
-                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "stats" ? BarChart3 : mod.id === "calendar" ? CalendarDays : mod.id === "pending" ? Clock : CheckCircle2;
+                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "stats" ? BarChart3 : mod.id === "calendar" ? CalendarDays : CheckCircle2;
                       const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen`
-                        : mod.id === "quotes" ? `${quotes.length} kayıt`
+                        : mod.id === "quotes" ? `${pendingQuotes.length} bekleyen · ${approvedQuotes.length} onaylı`
                         : mod.id === "glass" ? `${liveGlassOrders.length} sipariş`
                         : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paket yok")
                         : mod.id === "archive" ? `${customers.length} müşteri`
                         : mod.id === "settings" ? (syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel")
                         : mod.id === "stats" ? "Ciro ve kâr"
                         : mod.id === "calendar" ? "Montaj planı"
-                        : mod.id === "pending" ? `${pendingQuotes.length} bekleyen`
-                        : `${approvedQuotes.length} onaylı`;
+                        : "";
                       const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
                       return (
                         <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract min-w-0 overflow-hidden">
@@ -4572,35 +4568,13 @@ export default function App() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveQuote("pending")}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300 transition"
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        Provizyona Kaydet
+                      <button type="button" onClick={saveQuote} className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition">
+                        <CheckCircle2 className="w-4 h-4" /> Kaydet
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => saveQuote("approved")}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Onayla
-                      </button>
+                      <p className="text-xs text-slate-400 self-center">Formlar'a kaydedilir. Yeni teklifler onay bekler.</p>
                     </div>
 
-                    <div className="flex flex-col items-stretch gap-2 min-w-[220px]">
-                      <OutputModeToggle value={pdfOutputMode} onChange={(mode) => { setPdfOutputMode(mode); if (mode === "site") setPdfShowUnitPrices(false); }} />
-                      <button
-                        type="button"
-                        onClick={copyWhatsAppSummary}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        WhatsApp Özeti
-                      </button>
-                    </div>
+
                   </div>
                 </div>
 
@@ -4814,249 +4788,71 @@ export default function App() {
               </Suspense>
             )}
 
-            {memberTab === "pending" && (
+            {/* Formlar merkezi: eski pending/approved rotaları korunur. */}
+            {(memberTab === "pending" || memberTab === "approved") && (
               <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 space-y-4">
-                <QuoteFilters status={quoteStatusFilter} search={quoteSearch} system={quoteSystemFilter} onStatus={(value) => { setQuoteStatusFilter(value); if (value === "approved") requestMemberNavigation("approved"); if (value === "pending") requestMemberNavigation("pending"); }} onSearch={setQuoteSearch} onSystem={setQuoteSystemFilter} />
-                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+                <header className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                      MÜŞTERİ ONAYI BEKLEYEN TEKLİFLER
-                    </span>
-                    <h2 className="text-lg font-bold text-white">
-                      {quoteStatusFilter === "all" ? `Tüm teklifler (${visibleQuoteList("pending").length} Kayıt)` : `Provizyonda Bekleyenler (${pendingQuotes.length} Kayıt)`}
-                    </h2>
+                    <h1 className="text-xl font-black text-white">Formlar</h1>
+                    <p className="text-sm text-slate-400 mt-1">Teklif, cam siparişi ve imalat belgelerini proje bazında takip edin.</p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                  {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!pendingQuotes.length} build={() => quotesExportSpec(pendingQuotes, "bekleyen-teklifler", "Onay bekleyen teklifler")} />}
-                  <button
-                    type="button"
-                    onClick={() => resetForNewQuote()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Yeni Teklif Oluştur
-                  </button>
-                  </div>
-                </div>
-
-                {visibleQuoteList("pending").length === 0 ? (
-                  <EmptyState icon={Clock} title="Bekleyen teklif yok" text="Hazırlayıp henüz onaylanmamış teklifleriniz burada durur. Sahadaysanız ilk teklifi şimdi oluşturun." actionLabel="Yeni Teklif Oluştur" onAction={() => resetForNewQuote()} />
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {visibleQuoteList("pending").map((q) => {
-                      const total = quoteTotal(q);
-                      const profit = quoteProfitOf(q);
-                      return (
-                        <div
-                          key={q.id}
-                          className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-lg"
-                        >
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <span className="text-xs font-extrabold text-amber-400">
-                                {q.orderCode}
-                              </span>
-                              <h3 className="text-base font-bold text-white">{q.customerName}</h3>
-                              <p className="text-xs text-slate-400">
-                                {q.projectTitle} • {q.customerAddress || "Adres belirtilmedi"}
-                              </p>
-                            </div>
-                            <div className="text-right min-w-0">
-                              <QuoteMoney total={total} net={profit.net} marginPct={profit.marginPct} />
-                              <div className="text-[11px] text-slate-400">{q.date}</div>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPdfIncludePage2(false);
-                                  openPdfPreview(q);
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
-                              >
-                                <Printer className="w-3.5 h-3.5 text-amber-400" />
-                                A4 PDF
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => loadQuoteIntoStudio(q)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                Düzenle
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openGlassOrderFromQuote(q)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
-                              >
-                                <Layers className="w-3.5 h-3.5" />
-                                Cam Siparişi Oluştur
-                              </button>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              {q.status === "pending" && <button
-                                type="button"
-                                onClick={() => approvePendingQuote(q.id)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Onayla
-                              </button>}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmDialog({
-                                    title: "Provizyon Kaydını Sil",
-                                    message: `${q.orderCode} (${q.customerName}) teklifini silmek istediğinize emin misiniz?`,
-                                    onConfirm: () => {
-                                      setQuotes((prev) => prev.filter((item) => item.id !== q.id));
-                                      setTrash((prev) => [...prev, { type: "quote", deletedAt: new Date().toISOString(), data: q }]);
-                                      showToast(`${q.orderCode} çöp kutusuna taşındı.`);
-                                    },
-                                  })
-                                }
-                                className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SEKME 3: ONAYLANANLAR */}
-            {memberTab === "approved" && (
-              <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 space-y-4">
-                <QuoteFilters status={quoteStatusFilter} search={quoteSearch} system={quoteSystemFilter} onStatus={(value) => { setQuoteStatusFilter(value); if (value === "approved") requestMemberNavigation("approved"); if (value === "pending") requestMemberNavigation("pending"); }} onSearch={(value) => { setQuoteSearch(value); setApprovedSearch(value); }} onSystem={setQuoteSystemFilter} />
-                <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                      ONAYLANMIŞ &amp; İMALATA ALINAN İŞLER
-                    </span>
-                    <h2 className="text-lg font-bold text-white">
-                      {quoteStatusFilter === "all" ? `Tüm teklifler (${visibleQuoteList("approved").length} Kayıt)` : `Onaylanan Teklifler (${approvedQuotes.length} Aktif İş)`}
-                    </h2>
-                  </div>
-                  {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!approvedQuotes.length} build={() => quotesExportSpec(approvedQuotes, "onaylanan-teklifler", "Onaylanan teklifler")} />}
-                  <div className="flex flex-wrap gap-2">
-                    <input value={approvedSearch} onChange={(e) => setApprovedSearch(e.target.value)} placeholder="Müşteri / teklif ara" className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
-                    <select value={approvedStage} onChange={(e) => setApprovedStage(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Tümü</option>{PRODUCTION_STAGES.map(stage => <option key={stage}>{stage}</option>)}</select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button type="button" onClick={() => resetForNewQuote()} className="cf-primary"><Plus className="w-4 h-4" /> Yeni Teklif</button>
+                </header>
+                <QuoteFilters status={quoteStatusFilter} search={quoteSearch} system={quoteSystemFilter} pendingCount={pendingQuotes.length} approvedCount={approvedQuotes.length}
+                  onStatus={(value) => { setApprovedStage("Tümü"); setQuoteStatusFilter(value); if (value !== "all" && value !== memberTab) requestMemberNavigation(value); }}
+                  onSearch={setQuoteSearch} onSystem={setQuoteSystemFilter} />
+                {quoteStatusFilter === "approved" && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(financeEnabled ? [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)], ['Tahsil Edilen', receivables.jobs.reduce((a,item)=>a+item.collected,0)], ['Kalan Alacak', receivables.totalRemaining]] : [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)]]).map(([label,value]) => <div key={label} className="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div className="text-[11px] font-bold text-slate-400 uppercase">{label}</div><div className="text-xl font-black text-emerald-400 mt-1">₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
-                </div>
-
-                {visibleQuoteList("approved").filter((q) => approvedStage === "Tümü" || q.status !== "approved" || (q.productionStage || "Üretimde") === approvedStage).length === 0 ? (
-                  <EmptyState icon={CheckCircle2} title="Henüz onaylanan iş yok" text="Müşteriniz onay verdiğinde işi buradan üretim, montaj ve tahsilata kadar takip edersiniz." actionLabel="Bekleyen Tekliflere Git" onAction={() => requestMemberNavigation("pending")} />
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {visibleQuoteList("approved").filter((q) => approvedStage === "Tümü" || q.status !== "approved" || (q.productionStage || "Üretimde") === approvedStage).map((q) => {
-                      const total = quoteTotal(q);
-                      const profit = quoteProfitOf(q);
-                      return (
-                        <div
-                          key={q.id}
-                          className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-lg"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-extrabold text-emerald-400">
-                                  {q.orderCode}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
-                                  Onaylandı
-                                </span>
-                              </div>
-                              <h3 className="text-base font-bold text-white mt-0.5">
-                                {q.customerName}
-                              </h3>
-                              <p className="text-xs text-slate-400">
-                                {q.projectTitle} • {q.customerAddress || "Şantiye adresi yok"}
-                              </p>
-                            </div>
-                            <div className="text-right min-w-0">
-                              <QuoteMoney total={total} net={profit.net} marginPct={profit.marginPct} />
-                              <div className="text-[11px] text-slate-400">{q.date}</div>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPdfIncludePage2(false);
-                                  openPdfPreview(q);
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                                A4 PDF Aç / Yazdır
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  resetForNewQuote({
-                                    name: q.customerName,
-                                    phone: q.customerPhone,
-                                    addresses: q.customerAddress ? [q.customerAddress] : [],
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold text-amber-300"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                Aynı Müşteriye Yeni Teklif
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openGlassOrderFromQuote(q)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300"
-                              >
-                                <Layers className="w-3.5 h-3.5" />
-                                Cam Siparişi
-                              </button>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                              {financeEnabled && (jobStatusById.get(String(q.id))?.done
-                                ? <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><CheckCircle2 className="w-3.5 h-3.5" /> Tahsil edildi</span>
-                                : <button type="button" onClick={() => setMoneyIntent({ direction: "in", quoteId: String(q.id) })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold" title="Bu işe tahsilat / kapora ekle"><WalletCards className="w-3.5 h-3.5" /> Tahsilat ekle{jobStatusById.get(String(q.id)) ? " • kalan " + formatMoney(jobStatusById.get(String(q.id))!.remaining) : ""}</button>)}
-                              <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp Özeti</a>
-                              {hasFeature("cut_list") ? <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> İmalat Formu</button> : <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-500/10 border border-slate-500/30 text-slate-400 text-xs font-bold" title="İmalat formu / kesim listesi paketinizde yok"><Layers className="w-3.5 h-3.5" /> İmalat Formu (paketinizde yok)</span>}
-                            </div>
-                            <select
-                              value={q.productionStage || "Üretimde"}
-                              onChange={(e) => updateProductionStage(q.id, e.target.value)}
-                              className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200"
-                            >
-                              {PRODUCTION_STAGES.map(stage => <option key={stage} value={stage}>{stage}</option>)}
-                            </select>
-                            <button type="button" className="cf-ghost" onClick={() => setRevisionDialog(q)}>Revizyon geçmişi</button>
-                            <button type="button" onClick={() => unapproveQuote(q.id)} className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-[11px] font-bold text-amber-300">
-                              <Clock className="w-3.5 h-3.5" /> Onayı Kaldır / Bekleyene Al
-                            </button>
-                            <button type="button" onClick={() => moveQuoteToTrash(q)} className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 text-[11px] font-bold text-rose-300">
-                              <Trash2 className="w-3.5 h-3.5" /> Sil (Çöp Kutusuna Taşı)
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                </div>}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-white">{quoteStatusFilter === "all" ? "Tüm teklifler" : quoteStatusFilter === "approved" ? "Onaylanan işler" : "Onay bekleyen teklifler"} ({visibleQuoteList(memberTab).length})</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {quoteStatusFilter === "approved" && <select aria-label="Üretim aşaması" value={approvedStage} onChange={(e) => setApprovedStage(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Tümü</option>{PRODUCTION_STAGES.map(stage => <option key={stage}>{stage}</option>)}</select>}
+                    {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!visibleQuoteList(memberTab).length} build={() => quotesExportSpec(visibleQuoteList(memberTab), "formlar", "Filtrelenen teklifler")} />}
                   </div>
-                )}
+                </div>
+                {!visibleQuoteList(memberTab).length ? <EmptyState icon={FileText} title="Bu görünümde teklif yok" text="Filtreleri değiştirin veya yeni teklif oluşturun." actionLabel="Yeni Teklif Oluştur" onAction={() => resetForNewQuote()} /> :
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {visibleQuoteList(memberTab).map(q => {
+                      const approved = q.status === "approved";
+                      const profit = quoteProfitOf(q);
+                      const glass = findLiveGlassOrderForQuote(glassOrders, q.id);
+                      const access = formsDocumentAccess(q, Boolean(glass), hasFeature("cut_list"));
+                      return <article key={q.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-4 min-w-0">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-extrabold text-sky-400">{q.orderCode}</span><span className={`px-2 py-1 rounded-full text-[11px] font-bold ${approved ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>{approved ? "Onaylandı" : "Onay bekliyor"}</span></div>
+                            <h3 className="text-base font-bold text-white mt-1 break-words">{q.customerName}</h3>
+                            <p className="text-xs text-slate-400 break-words">{q.projectTitle} · {q.customerAddress || "Adres belirtilmedi"}</p>
+                            <p className="text-xs text-slate-400 mt-1">{q.date}</p>
+                          </div>
+                          <QuoteMoney total={quoteTotal(q)} net={profit.net} marginPct={profit.marginPct} />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" aria-label="Proje belgeleri">
+                          <button type="button" onClick={() => openCustomerQuotePdf(q)} className="forms-doc forms-doc-customer"><FileText className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">Teklif Formu</strong><span className="block text-[11px] text-slate-400">Müşteri · PDF / paylaş</span></button>
+                          <button type="button" disabled={!access.glass} onClick={() => openGlassOrderFromQuote(q)} className="forms-doc"><Layers className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">Camcı Formu</strong><span className="block text-[11px] text-slate-400">{glass ? `${glass.orderCode} · ${glass.orderStatus === "received" ? "Teslim alındı" : glass.orderStatus === "ordered" ? "Sipariş verildi" : "Taslak"}` : approved ? "Camcı · Taslak oluştur" : "Onay sonrası açılır"}</span></button>
+                          <button type="button" disabled={!access.manufacturing} onClick={() => openCuttingQuote(q)} className="forms-doc"><Layers className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">İmalat Formu</strong><span className="block text-[11px] text-slate-400">{!hasFeature("cut_list") ? "Paketinizde yok" : approved ? "Atölye · Kesim listesi" : "Onay sonrası açılır"}</span></button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800">
+                          {!approved && <button type="button" onClick={() => setConfirmDialog({title:"Müşteri teklifi onayladı mı?",message:`${q.orderCode} onaylanan işlere taşınacak; müşteri alacağı oluşacak. Üretim ölçüsü onayı ayrı bir adımdır.`,confirmLabel:"Evet, onayla",positive:true,onConfirm:()=>approvePendingQuote(q.id)})} className="cf-primary"><CheckCircle2 className="w-4 h-4" /> Onayla</button>}
+                          <button type="button" onClick={() => loadQuoteIntoStudio(q)} className="cf-ghost"><Edit3 className="w-3.5 h-3.5" /> Düzenle</button>
+                          <button type="button" onClick={() => setRevisionDialog(q)} className="cf-ghost">Revizyonlar</button>
+                          {approved && <>
+                            {financeEnabled && (jobStatusById.get(String(q.id))?.done ? <span className="text-xs font-bold text-emerald-300">Tahsil edildi</span> : <button type="button" onClick={() => setMoneyIntent({ direction: "in", quoteId: String(q.id) })} className="cf-ghost"><WalletCards className="w-3.5 h-3.5" /> Tahsilat ekle</button>)}
+                            <select aria-label="İşin üretim aşaması" value={q.productionStage || "Üretimde"} onChange={e => updateProductionStage(q.id,e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-slate-200">{PRODUCTION_STAGES.map(stage => <option key={stage}>{stage}</option>)}</select>
+                            <button type="button" onClick={() => resetForNewQuote({name:q.customerName, phone:q.customerPhone, addresses:q.customerAddress?[q.customerAddress]:[]})} className="cf-ghost"><Copy className="w-3.5 h-3.5" /> Aynı müşteriye yeni teklif</button>
+                            <button type="button" onClick={() => setConfirmDialog({title:"Onayı kaldır?",message:"Teklif bekleyenlere alınacak, müşteri alacağı yeniden hesaplanacak. Mevcut cam siparişi silinmez.",confirmLabel:"Bekleyene al",onConfirm:()=>unapproveQuote(q.id)})} className="cf-ghost text-amber-300">Onayı kaldır</button>
+                          </>}
+                          <button type="button" onClick={() => moveQuoteToTrash(q)} className="cf-ghost text-rose-400" aria-label={`${q.orderCode} çöp kutusuna taşı`}><Trash2 className="w-3.5 h-3.5" /> Sil</button>
+                        </div>
+                      </article>;
+                    })}
+                  </div>}
+                <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap justify-between items-center gap-2"><div><h2 className="font-bold text-white">Bağımsız cam siparişleri</h2><p className="text-xs text-slate-400">Bir teklife bağlı olmayan veya teklifi arşivden kaldırılmış camcı formları.</p></div><button type="button" className="cf-ghost" onClick={() => { setGlassFocusOrderId(null); requestMemberNavigation("glass"); }}>Tüm cam siparişleri <ArrowRight className="w-4 h-4" /></button></div>
+                  {liveGlassOrders.filter(order => !quotes.some(q => String(q.id) === String(order.quoteId))).map(order => <button type="button" key={order.id} onClick={() => { setGlassFocusOrderId(order.id); requestMemberNavigation("glass"); }} className="w-full flex flex-wrap gap-2 justify-between text-left rounded-xl bg-slate-800/60 border border-slate-700 p-3"><strong className="text-sm text-white">{order.orderCode} · {order.customerName || order.jobName || "Cam siparişi"}</strong><span className="text-xs text-slate-400">Camcı formunu aç →</span></button>)}
+                  {!liveGlassOrders.some(order => !quotes.some(q => String(q.id) === String(order.quoteId))) && <p className="text-xs text-slate-400">Bağımsız cam siparişi yok.</p>}
+                </section>
               </div>
             )}
 

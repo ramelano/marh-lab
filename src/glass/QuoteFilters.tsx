@@ -4,10 +4,12 @@ export type QuoteStatusFilter = "all" | "pending" | "approved";
 
 const SYSTEMS = ["Tümü", "Giyotin", "Katlanır", "Sürme", "Isıcamlı"];
 
-export function QuoteFilters({ status, search, system, onStatus, onSearch, onSystem }: {
+export function QuoteFilters({ status, search, system, pendingCount, approvedCount, onStatus, onSearch, onSystem }: {
   status: QuoteStatusFilter;
   search: string;
   system: string;
+  pendingCount: number;
+  approvedCount: number;
   onStatus: (value: QuoteStatusFilter) => void;
   onSearch: (value: string) => void;
   onSystem: (value: string) => void;
@@ -16,9 +18,9 @@ export function QuoteFilters({ status, search, system, onStatus, onSearch, onSys
     <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Teklif durumu">
         {([
-          ["all", "Hepsi"],
-          ["pending", "Teklif Verilen"],
-          ["approved", "Onaylanan"],
+          ["pending", `Bekleyenler (${pendingCount})`],
+          ["approved", `Onaylananlar (${approvedCount})`],
+          ["all", `Tümü (${pendingCount + approvedCount})`],
         ] as Array<[QuoteStatusFilter, string]>).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={status === id} onClick={() => onStatus(id)} className={`rounded-xl px-3 py-2 text-xs font-bold ${status === id ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>{label}</button>
         ))}

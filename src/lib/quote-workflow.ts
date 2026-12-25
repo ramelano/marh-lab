@@ -70,3 +70,15 @@ export function projectActions(quotes: QuoteRecord[], today: string, soon: strin
     return [];
   }).sort((a,b) => a.date.localeCompare(b.date));
 }
+
+// Studio never grants approval; editing an existing approved job retains its status.
+export function quoteStatusOnSave(existing?: QuoteRecord): "pending" | "approved" {
+  return existing?.status === "approved" ? "approved" : "pending";
+}
+export function quoteInFormsFilter(quote: QuoteRecord, status: "all" | "pending" | "approved"): boolean {
+  return (quote.status === "pending" || quote.status === "approved") && (status === "all" || quote.status === status);
+}
+export function formsDocumentAccess(quote: QuoteRecord, hasGlassOrder: boolean, manufacturingEnabled: boolean) {
+  const approved = quote.status === "approved";
+  return { customer: true, glass: approved || hasGlassOrder, manufacturing: approved && manufacturingEnabled };
+}
