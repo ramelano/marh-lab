@@ -100,22 +100,27 @@ export function giyotinPanelRole(direction: unknown, index: number, count: numbe
   return index === count - 1 ? { fixed: true, slide: "none" } : { fixed: false, slide: "up" };
 }
 
-export function profileCutPlans(item: { widthCm?: unknown; heightCm?: unknown; panels?: unknown; mechType?: unknown }) {
+export function profileCutPlans(item: { widthCm?: unknown; heightCm?: unknown; panels?: unknown; mechType?: unknown; quantity?: unknown }) {
   const w = Math.round(Number(item.widthCm) * 10);
   const h = Math.round(Number(item.heightCm) * 10);
-  const n = Math.max(1, Number(item.panels) || 1);
+  const n = Number(item.panels);
+  const copies = item.quantity == null ? 1 : Number(item.quantity);
+  if (![w,h].every(v => Number.isSafeInteger(v) && v > 80) || !Number.isSafeInteger(n) || n < 1 ||
+      !Number.isSafeInteger(copies) || copies < 1 || n * copies > 10000 ||
+      !["", "giyotin", "katlanir", "surme", "isicamli"].includes(String(item.mechType || ""))) return [];
+  const repeat = (values: number[]) => Array.from({length: copies}, () => values).flat();
   if (isGiyotin(item.mechType)) {
     return [
-      { name: "Kasa üst / alt ray", lengths: [w, w] },
-      { name: "Yan kılavuz ray", lengths: [h, h] },
-      { name: "Yatay kayıt / travers", lengths: Array(n + 1).fill(Math.max(0, w - 80)) },
-      { name: "Alt baza", lengths: [w] },
+      { name: "Kasa üst / alt ray", lengths: repeat([w, w]) },
+      { name: "Yan kılavuz ray", lengths: repeat([h, h]) },
+      { name: "Yatay kayıt / travers", lengths: repeat(Array(n + 1).fill(w - 80)) },
+      { name: "Alt baza", lengths: repeat([w]) },
     ];
   }
   return [
-    { name: "Kasa üst / alt", lengths: [w, w] },
-    { name: "Kasa yan dikme", lengths: [h, h] },
-    { name: "Kanat dikey kayıt", lengths: Array(n * 2).fill(Math.max(0, h - 80)) },
-    { name: "Baza", lengths: [w] },
+    { name: "Kasa üst / alt", lengths: repeat([w, w]) },
+    { name: "Kasa yan dikme", lengths: repeat([h, h]) },
+    { name: "Kanat dikey kayıt", lengths: repeat(Array(n * 2).fill(h - 80)) },
+    { name: "Baza", lengths: repeat([w]) },
   ];
 }

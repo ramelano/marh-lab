@@ -12,6 +12,9 @@ import {
   glassLinesAreBlank,
   glassWhatsAppUrl,
   glassSupplierOrderReady,
+  glassOrderCanIssue,
+  glassOrderReviewFingerprint,
+  quoteGlassEstimates,
   normalizeWhatsAppDigits,
   jobGlassProfit,
   matchSupplierPrice,
@@ -234,7 +237,7 @@ describe("teklif kalemlerinden cam satırı", () => {
     expect(cost.payable).toBe(Math.round(cost.totalM2 * 980));
   });
 
-  it("eksik ölçü, sıfır boyut ve geçersiz kalemleri atlar; panels < 1 değerini 1 kabul eder", () => {
+  it("eksik ölçü ve geçersiz kanat adedinde aktarımı engeller", () => {
     expect(buildGlassLinesFromQuoteItems(null, workshop)).toEqual([]);
     expect(buildGlassLinesFromQuoteItems([], workshop)).toEqual([]);
     expect(buildGlassLinesFromQuoteItems([
@@ -247,9 +250,7 @@ describe("teklif kalemlerinden cam satırı", () => {
     const recovered = buildGlassLinesFromQuoteItems([
       { widthCm: 200, heightCm: 140, panels: 0, quantity: 1, glassColor: "Şeffaf", glassType: "8mm" },
     ], { cutAllowanceMm: 20 });
-    expect(recovered).toHaveLength(1);
-    expect(recovered[0].quantity).toBe(1);
-    expect(recovered[0].widthMm).toBe(glassCutSizeMm(200, 140, 1, 20).widthMm);
+    expect(recovered).toEqual([]);
   });
 
   it("boş ölçü satırını tanır ve dolu satırları teklifle sessizce ezmez", () => {
@@ -277,5 +278,34 @@ describe("teklif kalemlerinden cam satırı", () => {
     const deleted = sampleOrder({ id: "33333333-3333-4333-8333-333333333333", quoteId: "quote-demo-3", isDeleted: true });
     expect(findLiveGlassOrderForQuote([deleted, live], "quote-demo-3")?.id).toBe(live.id);
     expect(findLiveGlassOrderForQuote([deleted], "quote-demo-3")).toBeNull();
+  });
+});
+
+describe("production measurement review", () => {
+  const item = { widthCm: 300, heightCm: 250, panels: 5, quantity: 2, mechType: "giyotin" };
+  it("shows 2500 / 5 - 20 = 480 on height, transfers ten panes", () => {
+    const [row] = quoteGlassEstimates([item], 20);
+    expect(row.cut.height).toBe(2500);
+    expect(row.cut.heightBase).toBe(500);
+    expect(row.cut.heightDeduction).toBe(20);
+    expect(buildGlassLinesFromQuoteItems([item], {cutAllowanceMm:20})[0]).toMatchObject({widthMm:2960,heightMm:480,quantity:10});
+    expect(glassCutSizeMm(250,300,5,20,"katlanir")).toEqual({widthMm:480,heightMm:2960,quantity:5});
+  });
+  it("rejects fractional, zero, unknown and partial transfers", () => {
+    for (const invalid of [{...item,panels:2.5},{...item,quantity:0},{...item,quantity:1.5},{...item,mechType:"unknown"},{...item,heightCm:0},{...item,panels:undefined}]) {
+      expect(buildGlassLinesFromQuoteItems([item,invalid], {cutAllowanceMm:20})).toEqual([]);
+    }
+    const original = sampleOrder();
+    expect(applyQuoteToGlassOrder(original,{items:[{...item,panels:0}]},{cutAllowanceMm:20},{fillLines:true}).lines).toEqual(original.lines);
+  });
+  it("requires a review and invalidates it for edited measurements, glass specs and order identity", () => {
+    const order = sampleOrder();
+    const approval = glassOrderReviewFingerprint(order);
+    expect(glassOrderCanIssue(order,null)).toBe(false);
+    expect(glassOrderCanIssue(order,approval)).toBe(true);
+    for(const change of [{widthMm:3000},{heightMm:0},{quantity:1.5},{glassFeature:"10mm Temperli"},{holeNote:"Ø12"}]) {
+      expect(glassOrderCanIssue({...order,lines:[{...order.lines[0],...change}]},approval)).toBe(false);
+    }
+    expect(glassOrderCanIssue({...order,id:"other"},approval)).toBe(false);
   });
 });

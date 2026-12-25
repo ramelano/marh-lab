@@ -1,7 +1,7 @@
 // Cam siparişi: ölçü, m², camcı alış maliyeti, borç bakiyesi ve paylaşım metni.
 // Saf hesaplar; tarayıcı/Supabase bağımlılığı yok.
 
-import { glassCutSizeMm } from "./cutting";
+import { explainGlassCut } from "./cutting";
 import { persistPhone, whatsappDigits } from "./phone";
 import type { WorkshopSettings } from "./workshop-settings";
 
@@ -43,6 +43,8 @@ export type QuoteGlassItem = {
   hole?: string;
   holeNote?: string;
   mechType?: string;
+  seriesName?: string;
+  angleDeg?: number;
 };
 
 export type QuoteGlassSource = {
@@ -240,7 +242,7 @@ export function emptyGlassLine(partial: Partial<GlassOrderLine> = {}): GlassOrde
     id: partial.id || `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     widthMm: Number(partial.widthMm) || 0,
     heightMm: Number(partial.heightMm) || 0,
-    quantity: Math.max(1, Number(partial.quantity) || 1),
+    quantity: partial.quantity == null ? 1 : Number(partial.quantity) || 0,
     glassColor: partial.glassColor || "Şeffaf",
     glassFeature: partial.glassFeature || "8mm Temperli",
     holeNote: partial.holeNote || "",
@@ -292,7 +294,6 @@ export function matchQuoteSupplierSpec(prices: GlassSupplierPrice[] | undefined,
   const sameColor = live.filter((row) => fold(row.glassColor) === fold(color));
   const byToken = token ? sameColor.find((row) => glassTypeToken(row.glassFeature) === token || glassTypeToken(row.label) === token) : undefined;
   if (byToken) return { glassColor: byToken.glassColor, glassFeature: byToken.glassFeature };
-  if (sameColor[0]) return { glassColor: sameColor[0].glassColor, glassFeature: sameColor[0].glassFeature };
   return { glassColor: color, glassFeature: feature };
 }
 
@@ -308,32 +309,34 @@ export function glassLinesAreBlank(lines: Array<Pick<GlassOrderLine, "widthMm" |
   return list.every((line) => !(Number(line?.widthMm) > 0) && !(Number(line?.heightMm) > 0));
 }
 
+export function quoteGlassEstimates(items: unknown, allowanceMm: unknown) {
+  return (Array.isArray(items) ? items : []).map(raw => {
+    const item: QuoteGlassItem = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const cut = explainGlassCut(item.widthCm, item.heightCm, item.panels, allowanceMm, item.mechType);
+    const copies = item.quantity == null ? 1 : Number(item.quantity);
+    const reason = cut.reason || (!Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(copies * cut.panels)
+      ? "Cephe adedi ve toplam cam adedi pozitif tam sayı olmalıdır." : "");
+    return { item, cut, copies, valid: !reason, reason };
+  });
+}
+
 export function buildGlassLinesFromQuoteItems(
   items: unknown,
   workshop?: Pick<WorkshopSettings, "cutAllowanceMm"> | null,
   defaultSpec?: GlassLineDefaultSpec,
 ): GlassOrderLine[] {
-  const list = Array.isArray(items) ? items : [];
-  const allowance = Math.max(0, Number(workshop?.cutAllowanceMm) || 0);
+  const estimates = quoteGlassEstimates(items, workshop?.cutAllowanceMm ?? 0);
+  // Never issue a partial set of facades when a source row is invalid.
+  if (estimates.some(row => !row.valid)) return [];
   const lines: GlassOrderLine[] = [];
-  for (const raw of list) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as QuoteGlassItem;
-    const widthCm = Number(item.widthCm) || 0;
-    const heightCm = Number(item.heightCm) || 0;
-    if (!(widthCm > 0) || !(heightCm > 0)) continue;
-    const panelsRaw = Number(item.panels);
-    const panels = Number.isFinite(panelsRaw) && panelsRaw >= 1 ? panelsRaw : 1;
-    const copies = Math.max(1, Math.round(Number(item.quantity) || 1));
-    const cut = glassCutSizeMm(widthCm, heightCm, panels, allowance, item.mechType);
-    if (!(cut.widthMm > 0) || !(cut.heightMm > 0)) continue;
+  for (const { item, cut, copies } of estimates) {
     const spec = resolveQuoteGlassSpec(item, defaultSpec);
     const facade = String(item.facadeName || "").trim();
     lines.push(emptyGlassLine({
       id: crypto.randomUUID(),
       widthMm: cut.widthMm,
       heightMm: cut.heightMm,
-      quantity: Math.max(1, cut.quantity * copies),
+      quantity: cut.panels * copies,
       glassColor: spec.glassColor,
       glassFeature: spec.glassFeature,
       holeNote: String(item.holeNote || item.hole || "").trim(),
@@ -371,7 +374,7 @@ export function applyQuoteToGlassOrder(
   const shouldFill = options.fillLines ?? glassLinesAreBlank(order.lines);
   if (shouldFill) {
     const lines = buildGlassLinesFromQuoteItems(quote.items, workshop, { prices: options.prices });
-    next.lines = lines.length ? lines : [emptyGlassLine({ id: crypto.randomUUID() })];
+    if (lines.length) next.lines = lines; // Invalid estimates never erase existing measurements.
   }
   return next;
 }
@@ -431,8 +434,19 @@ export function glassSupplierOrderReady(order: Pick<GlassOrder, "lines">) {
   return order.lines.length > 0 && order.lines.every(line =>
     Number.isFinite(line.widthMm) && line.widthMm > 0 &&
     Number.isFinite(line.heightMm) && line.heightMm > 0 &&
-    Number.isInteger(line.quantity) && line.quantity > 0
+    Number.isSafeInteger(line.quantity) && line.quantity > 0
   );
+}
+
+/** Session-only production review. No cloud schema or historical status changes. */
+export function glassOrderReviewFingerprint(order: GlassOrder) {
+  return JSON.stringify([order.id, order.orderCode, order.quoteId, order.quoteCode, order.projectTitle,
+    order.jobName, order.deliveryDate, order.notes, order.lines.map(line => [line.id, line.widthMm,
+      line.heightMm, line.quantity, line.glassColor, line.glassFeature, line.note, line.holeNote])]);
+}
+
+export function glassOrderCanIssue(order: GlassOrder, approved: string | null) {
+  return glassSupplierOrderReady(order) && approved === glassOrderReviewFingerprint(order);
 }
 
 export function formatGlassWhatsApp(order: GlassOrder, prices: GlassSupplierPrice[], companyName = ""): string {
@@ -469,7 +483,7 @@ export function normalizeGlassLine(value: unknown): GlassOrderLine {
     id: typeof src.id === "string" ? src.id : undefined,
     widthMm: Number(src.widthMm) || 0,
     heightMm: Number(src.heightMm) || 0,
-    quantity: Number(src.quantity) || 1,
+    quantity: src.quantity == null ? 1 : Number(src.quantity) || 0,
     glassColor: typeof src.glassColor === "string" ? src.glassColor : "Şeffaf",
     glassFeature: typeof src.glassFeature === "string" ? src.glassFeature : "8mm Temperli",
     holeNote: typeof src.holeNote === "string" ? src.holeNote : "",
