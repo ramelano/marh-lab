@@ -93,3 +93,23 @@
 .glass-document-warning{font-size:12px;font-weight:650;color:var(--cf-danger)}
 .glass-share-actions a[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
 }
+
+/* Measurement explanation is a screen-only, theme-aware technical worksheet. */
+.ml-measure-guide,.ml-measure-review{min-width:0;display:grid;gap:12px;padding:14px;border:1px solid var(--cf-border);border-radius:16px;background:var(--cf-surface);color:var(--cf-text);text-shadow:none;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.ml-measure-guide header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ml-measure-guide header strong,.ml-measure-review strong{font-size:15px}
+.ml-measure-tag{font-size:10px;font-weight:800;letter-spacing:.02em;color:var(--cf-accent);background:var(--cf-accent-well);padding:4px 8px;border-radius:7px}
+.ml-measure-guide p,.ml-measure-guide small,.ml-measure-review p{margin:0;color:var(--cf-muted)}
+.ml-measure-item{display:grid;gap:9px;min-width:0;border-top:1px solid var(--cf-border);padding-top:12px}
+.ml-measure-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:center}
+.ml-measure-diagram{display:block;width:100%;max-width:350px;margin:auto}
+.ml-measure-math{display:grid;gap:8px;min-width:0}
+.ml-measure-result{font-size:15px;font-weight:800;padding:9px;border-radius:10px;color:var(--cf-accent);background:var(--cf-accent-well)}
+.ml-measure-guide .ml-measure-error{color:var(--cf-danger);font-weight:650}
+.ml-measure-profiles{padding:8px 10px;border:1px solid var(--cf-border);border-radius:10px}
+.ml-measure-profiles summary{font-weight:700;cursor:pointer;color:var(--cf-text)}
+.ml-measure-profiles p{margin-top:7px}
+.ml-measure-review label{display:flex;gap:10px;align-items:flex-start;font-weight:650;cursor:pointer}
+.ml-measure-review input{margin-top:4px;width:18px;height:18px;flex:none;accent-color:var(--cf-accent)}
+.ml-measure-review[data-approved="true"]{border-color:var(--cf-success);background:var(--cf-success-well)}
+@media(min-width:760px){.ml-measure-grid{grid-template-columns:minmax(0,.85fr) minmax(0,1fr)}}

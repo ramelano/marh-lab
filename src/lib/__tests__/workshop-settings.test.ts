@@ -74,6 +74,12 @@ describe("kesim ve tahmini kâr", () => {
     expect(plan.waste).toBeGreaterThanOrEqual(0);
   });
 
+  it("marks a piece too long for the stock instead of allocating a negative remainder", () => {
+    const plan = optimizeProfileCuts([6000,1000], {stockLength:6000,kerfMm:3,cutAllowanceMm:20});
+    expect(plan.unplaced).toEqual([6000]);
+    expect(plan.bars.every(bar => bar.remaining >= 0)).toBe(true);
+  });
+
   it("cam kesim ölçüsünden başlangıç/bitiş payını düşer", () => {
     expect(glassCutSizeMm(200, 140, 4, 20)).toEqual({ widthMm: 480, heightMm: 1360, quantity: 4 });
   });

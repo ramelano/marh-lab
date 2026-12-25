@@ -1,3 +1,4 @@
+import { GlassMeasurementGuide } from "../components/GlassMeasurementGuide";
 import React, { useEffect, useMemo, useState } from "react";
 import { Copy, Download, MessageCircle, Plus, Printer, Share2, Trash2 } from "lucide-react";
 import {
@@ -12,6 +13,9 @@ import {
   emptyGlassLine,
   formatTl,
   glassSupplierOrderReady,
+  glassOrderReviewFingerprint,
+  glassOrderCanIssue,
+  quoteGlassEstimates,
   glassLinesAreBlank,
   glassWhatsAppUrl,
   jobGlassProfit,
@@ -80,9 +84,12 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   const [inkSaver, setInkSaver] = useState(workshop.pdfGlassWhite);
   const [includeSupplierCost, setIncludeSupplierCost] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [approvedFingerprint, setApprovedFingerprint] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [payAmount, setPayAmount] = useState("");
   const editing = liveOrders.find((row) => row.id === editingId) || null;
+  const reviewContext = JSON.stringify([editingId, view, editing ? glassOrderReviewFingerprint(editing) : null, workshop.cutAllowanceMm, quotes.find(q => q.id === editing?.quoteId)?.items]);
+  useEffect(() => setApprovedFingerprint(null), [reviewContext]);
   const payable = supplierPayableTotal(liveOrders, livePrices, payments);
 
   useEffect(() => {
@@ -98,6 +105,9 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   }, [liveOrders, search]);
 
   const saveOrder = (order: GlassOrder) => {
+    if (editing && order.id === editing.id && order.orderStatus !== editing.orderStatus && order.orderStatus !== "draft"
+      && !glassOrderCanIssue(order, approvedFingerprint)) { showToast("Önce üretim ölçülerini onaylayın."); return; }
+    if (approvedFingerprint !== glassOrderReviewFingerprint(order)) setApprovedFingerprint(null);
     const next = { ...order, updatedAt: new Date().toISOString() };
     onOrders(orders.some((row) => row.id === next.id) ? orders.map((row) => row.id === next.id ? next : row) : [next, ...orders]);
   };
@@ -124,7 +134,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   // Open within the click gesture so Edge/Chrome do not block the window.
   // The dedicated document is outside the application's .no-print ancestor.
   const printNow = async (order: GlassOrder) => {
-    if (!glassSupplierOrderReady(order)) { showToast("Geçerli en, boy ve adet bilgilerini girin."); return; }
+    if (!glassOrderCanIssue(order, approvedFingerprint)) { showToast("Önce geçerli ölçüleri kontrol edip onaylayın."); return; }
     const target = window.open("", "_blank");
     if (!target) { showToast("Yazdırma penceresi engellendi. Açılır pencerelere izin verin veya PDF indirin."); return; }
     target.opener = null;
@@ -141,7 +151,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
     } finally { setPdfBusy(false); }
   };
   const buildPdf = async (order: GlassOrder) => {
-    if (!glassSupplierOrderReady(order)) throw new Error("Cam ölçülerini tamamlayın.");
+    if (!glassOrderCanIssue(order, approvedFingerprint)) throw new Error("Önce cam ölçülerini onaylayın.");
     const { generateGlassOrderPdf } = await import("../lib/glass-order-pdf");
     return generateGlassOrderPdf(order, pdfOptions);
   };
@@ -220,8 +230,8 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
             {livePrices.map((row) => (
               <div key={row.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input className={inputClass + " sm:col-span-4"} value={row.label} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, label: e.target.value, updatedAt: new Date().toISOString() } : item))} />
-                <select className={inputClass + " sm:col-span-2"} value={row.glassColor} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, glassColor: e.target.value, updatedAt: new Date().toISOString() } : item))}>{GLASS_COLORS.map((color) => <option key={color}>{color}</option>)}</select>
-                <select className={inputClass + " sm:col-span-3"} value={row.glassFeature} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, glassFeature: e.target.value, updatedAt: new Date().toISOString() } : item))}>{GLASS_FEATURES.map((feature) => <option key={feature}>{feature}</option>)}</select>
+                <select className={inputClass + " sm:col-span-2"} value={row.glassColor} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, glassColor: e.target.value, updatedAt: new Date().toISOString() } : item))}>{(GLASS_COLORS.includes(row.glassColor) ? GLASS_COLORS : [row.glassColor, ...GLASS_COLORS]).map((color) => <option key={color}>{color}</option>)}</select>
+                <select className={inputClass + " sm:col-span-3"} value={row.glassFeature} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, glassFeature: e.target.value, updatedAt: new Date().toISOString() } : item))}>{(GLASS_FEATURES.includes(row.glassFeature) ? GLASS_FEATURES : [row.glassFeature, ...GLASS_FEATURES]).map((feature) => <option key={feature}>{feature}</option>)}</select>
                 <input className={inputClass + " sm:col-span-2"} type="number" value={row.pricePerM2} onChange={(e) => onPrices(prices.map((item) => item.id === row.id ? { ...item, pricePerM2: Number(e.target.value) || 0, updatedAt: new Date().toISOString() } : item))} />
                 <button type="button" className="sm:col-span-1 rounded-lg bg-rose-500/15 text-rose-300" onClick={() => onPrices(prices.map((item) => item.id === row.id ? { ...item, isDeleted: true, updatedAt: new Date().toISOString() } : item))} aria-label="Fiyatı sil"><Trash2 className="w-4 h-4 mx-auto" /></button>
               </div>
@@ -321,6 +331,8 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           includeSupplierCost={includeSupplierCost}
           onIncludeSupplierCost={setIncludeSupplierCost}
           pdfBusy={pdfBusy}
+          approved={glassOrderCanIssue(editing, approvedFingerprint)}
+          onApprove={checked => setApprovedFingerprint(checked && glassSupplierOrderReady(editing) ? glassOrderReviewFingerprint(editing) : null)}
           onSharePdf={() => sharePdf(editing)}
           onDownloadPdf={() => downloadPdf(editing)}
           onChange={saveOrder}
@@ -358,7 +370,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -370,6 +382,8 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   includeSupplierCost: boolean;
   onIncludeSupplierCost: (value: boolean) => void;
   pdfBusy: boolean;
+  approved: boolean;
+  onApprove: (checked: boolean) => void;
   onSharePdf: () => void;
   onDownloadPdf: () => void;
   onChange: (order: GlassOrder) => void;
@@ -384,11 +398,19 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   const cost = calcGlassOrderCost(order, prices);
   const balance = orderBalance(order, prices, payments);
   const profit = jobGlassProfit(order, prices);
-  const documentReady = glassSupplierOrderReady(order);
+  const measuresValid = glassSupplierOrderReady(order);
+  const documentReady = measuresValid && approved;
   const patchLine = (id: string, patch: Partial<GlassOrder["lines"][number]>) => onChange({ ...order, lines: order.lines.map((line) => line.id === id ? { ...line, ...patch } : line) });
   const linkedQuote = quotes.find((row) => String(row.id) === String(order.quoteId)) || null;
   const fillFromQuote = (quote: QuoteLike | null, force: boolean) => {
     if (!quote) { showToast("Önce bağlı teklifi seçin."); return; }
+    const shouldFill = force || glassLinesAreBlank(order.lines);
+    const estimates = quoteGlassEstimates(quote.items, workshop.cutAllowanceMm);
+    if (shouldFill && (!estimates.length || estimates.some(row => !row.valid))) {
+      // Link a blank draft to its source so the user can see the error, but preserve existing measurements.
+      if (!force) onChange({ ...order, quoteId: quote.id, quoteCode: quote.orderCode || "" });
+      showToast("Teklifte eksik/geçersiz ölçü veya adet var; mevcut cam satırları değiştirilmedi."); return;
+    }
     const filled = applyQuoteToGlassOrder(order, quote, workshop, { fillLines: force || glassLinesAreBlank(order.lines), prices, salePrice: quote.salePrice });
     const matchedCustomer = customers.find((row) => String(row.name || "").toLocaleLowerCase("tr") === String(quote.customerName || "").toLocaleLowerCase("tr"));
     if (matchedCustomer) {
@@ -399,7 +421,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
     if ((force || glassLinesAreBlank(order.lines)) && glassLinesAreBlank(filled.lines)) {
       showToast("Teklifte cam ölçüsü bulunamadı.");
     } else if (force || glassLinesAreBlank(order.lines)) {
-      showToast("Cam ölçüleri tekliften dolduruldu.");
+      showToast("Tahmini cam ölçüleri aktarıldı. Üretici ölçüleriyle kontrol edin.");
     }
     onChange(filled);
   };
@@ -417,27 +439,6 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         <div><h3>Camcı sipariş formu</h3><p>Yalnızca tedarikçiye gönderilecek ölçü, renk, cam özelliği ve teslim bilgileri.</p></div>
         <span>Müşteri teklifinden ayrı</span>
       </div>
-      <div className="glass-document-options">
-        <label><input type="checkbox" checked={includeSupplierCost} onChange={e => onIncludeSupplierCost(e.target.checked)}/> Camcı maliyetini belgeye ekle</label>
-        <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
-      </div>
-      <div className="glass-share-actions">
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
-          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "Camcı PDF’sini paylaş"}
-        </button>
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onDownloadPdf} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
-          <Download className="w-4 h-4" /> Camcı PDF indir
-        </button>
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
-          <Printer className="w-4 h-4" /> Yazdır
-        </button>
-        <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} aria-disabled={!documentReady} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
-          <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
-        </a>
-      </div>
-      {!documentReady && <p role="status" className="glass-document-warning">Belge oluşturmak için tüm satırlarda geçerli en, boy ve adet girin.</p>}
-      <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="text-[11px] text-slate-400">Sipariş kodu<input className={inputClass + " mt-1"} value={order.orderCode} onChange={(e) => onChange({ ...order, orderCode: e.target.value })} /></label>
         <label className="text-[11px] text-slate-400">İş / proje adı<input className={inputClass + " mt-1"} value={order.jobName} onChange={(e) => onChange({ ...order, jobName: e.target.value, projectTitle: order.projectTitle || e.target.value })} /></label>
@@ -479,6 +480,8 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         <label className="text-[11px] text-slate-400">Müşteri satış tutarı (₺) · yalnızca firma içi<input className={inputClass + " mt-1"} type="number" value={order.salePrice} onChange={(e) => onChange({ ...order, salePrice: Number(e.target.value) || 0 })} /></label>
       </div>
 
+      {linkedQuote && <GlassMeasurementGuide items={linkedQuote.items} allowanceMm={workshop.cutAllowanceMm} />}
+      {linkedQuote && <p className="text-xs text-slate-400">Yukarıdaki değerler teklif tahminidir. Aşağıdaki cam sipariş satırları gerçek üretici ölçüsüne göre düzenlenebilir; belge yalnızca aşağıdaki satırları kullanır.</p>}
       <div className="glass-line-cards">
         {order.lines.map((line, index) => (
           <div key={line.id} className="rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-2">
@@ -486,11 +489,11 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
             <div className="grid grid-cols-3 gap-2">
               <label className="text-[11px] text-slate-400">EN (mm)<input className={inputClass + " mt-1"} type="number" value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} /></label>
               <label className="text-[11px] text-slate-400">BOY (mm)<input className={inputClass + " mt-1"} type="number" value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} /></label>
-              <label className="text-[11px] text-slate-400">ADET<input className={inputClass + " mt-1"} type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 1 })} /></label>
+              <label className="text-[11px] text-slate-400">ADET<input className={inputClass + " mt-1"} type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} /></label>
             </div>
             <div className="grid grid-cols-1 gap-2">
-              <select className={inputClass} value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{GLASS_COLORS.map((color) => <option key={color}>{color}</option>)}</select>
-              <select className={inputClass} value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{GLASS_FEATURES.map((feature) => <option key={feature}>{feature}</option>)}</select>
+              <select className={inputClass} value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{(GLASS_COLORS.includes(line.glassColor) ? GLASS_COLORS : [line.glassColor, ...GLASS_COLORS]).map((color) => <option key={color}>{color}</option>)}</select>
+              <select className={inputClass} value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{(GLASS_FEATURES.includes(line.glassFeature) ? GLASS_FEATURES : [line.glassFeature, ...GLASS_FEATURES]).map((feature) => <option key={feature}>{feature}</option>)}</select>
               <input className={inputClass} value={line.note} onChange={(e) => patchLine(line.id, { note: e.target.value })} placeholder="Cephe / not (opsiyonel)" />
               <input className={inputClass} value={line.holeNote} onChange={(e) => patchLine(line.id, { holeNote: e.target.value })} placeholder="Delik (opsiyonel)" />
             </div>
@@ -510,10 +513,10 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
               <tr key={line.id}>
                 <td><input type="number" value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} /></td>
                 <td><input type="number" value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} /></td>
-                <td><input type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 1 })} /></td>
+                <td><input type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} /></td>
                 <td className="glass-money text-sky-300 font-bold">{lineM2(line).toFixed(2)}</td>
-                <td><select value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{GLASS_COLORS.map((color) => <option key={color}>{color}</option>)}</select></td>
-                <td><select value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{GLASS_FEATURES.map((feature) => <option key={feature}>{feature}</option>)}</select></td>
+                <td><select value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{(GLASS_COLORS.includes(line.glassColor) ? GLASS_COLORS : [line.glassColor, ...GLASS_COLORS]).map((color) => <option key={color}>{color}</option>)}</select></td>
+                <td><select value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{(GLASS_FEATURES.includes(line.glassFeature) ? GLASS_FEATURES : [line.glassFeature, ...GLASS_FEATURES]).map((feature) => <option key={feature}>{feature}</option>)}</select></td>
                 <td><input value={line.note} onChange={(e) => patchLine(line.id, { note: e.target.value })} placeholder="cephe" /></td>
                 <td><input value={line.holeNote} onChange={(e) => patchLine(line.id, { holeNote: e.target.value })} placeholder="opsiyonel" /></td>
                 <td><button type="button" className="text-rose-300" onClick={() => onChange({ ...order, lines: order.lines.filter((row) => row.id !== line.id) })} aria-label="Satırı sil"><Trash2 className="w-4 h-4" /></button></td>
@@ -528,6 +531,33 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <button type="button" onClick={() => fillFromQuote(linkedQuote, true)} className="rounded-xl bg-sky-500/20 border border-sky-500/30 px-3 py-2 text-xs font-bold text-sky-200">Ölçüleri Tekliften Doldur</button>
         )}
       </div>
+
+      <section className="ml-measure-review" data-approved={approved} aria-label="Üretim öncesi ölçü onayı">
+        <strong>{approved ? "✓ Ölçüler bu oturumda onaylandı" : "Üretim öncesi ölçü onayı gerekli"}</strong>
+        <p>Camcıya göndermeden önce en, boy, adet, renk, cam özelliği ve delikleri üretici teknik ölçüleri ile karşılaştırın. Tahmini değerler otomatik olarak doğru kabul edilmez.</p>
+        <label><input type="checkbox" checked={approved} disabled={!measuresValid} onChange={e => onApprove(e.target.checked)} /> Bu siparişin tüm ölçülerini ve cam özelliklerini kontrol ettim, camcıya gönderilmesini onaylıyorum.</label>
+        <p>Onay yalnızca bu oturum içindir; ölçü, sipariş veya bağlı teklif değişirse ve ekran yeniden açılırsa tekrar gerekir.</p>
+      </section>
+      <div className="glass-document-options">
+        <label><input type="checkbox" checked={includeSupplierCost} onChange={e => onIncludeSupplierCost(e.target.checked)}/> Camcı maliyetini belgeye ekle</label>
+        <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
+      </div>
+      <div className="glass-share-actions">
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
+          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "Camcı PDF’sini paylaş"}
+        </button>
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onDownloadPdf} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
+          <Download className="w-4 h-4" /> Camcı PDF indir
+        </button>
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
+          <Printer className="w-4 h-4" /> Yazdır
+        </button>
+        <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} aria-disabled={!documentReady} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
+          <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
+        </a>
+      </div>
+      {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : "Belge oluşturmak için tüm satırlarda geçerli en, boy ve adet girin."}</p>}
+      <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl bg-slate-950 p-3 min-w-0"><div className="text-[11px] text-slate-500">TOPLAM ADET</div><div className="glass-money font-black text-white">{cost.totalQty}</div></div>

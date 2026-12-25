@@ -1,3 +1,4 @@
+import { GlassMeasurementGuide } from "./components/GlassMeasurementGuide";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
 import AdminPanel, { type AdminAudit, type AdminFirm, type AdminFirmTombstone, type AdminBrandSettings, type AdminUiSettings } from "./AdminPanel";
@@ -512,13 +513,13 @@ function readableError(error: unknown, fallback = "Beklenmeyen hata") {
   return text && text !== "[object Object]" ? text : fallback;
 }
 
-function NumericInput({ value, onChange, fallback = 0, ...props }) {
+function NumericInput({ value, onChange, fallback = 0, live = false, ...props }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(value === undefined || value === null ? "" : String(value));
   useEffect(() => {
     if (document.activeElement !== inputRef.current) setDraft(value === undefined || value === null ? "" : String(value));
   }, [value]);
-  return <input ref={inputRef} {...props} type="number" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={() => {
+  return <input ref={inputRef} {...props} type="number" value={draft} onChange={(event) => { const next = event.target.value; setDraft(next); if (live) onChange(next.trim() && Number.isFinite(Number(next)) ? Number(next) : fallback); }} onBlur={() => {
     const parsed = Number(draft);
     onChange(draft.trim() === "" || !Number.isFinite(parsed) ? fallback : parsed);
   }} />;
@@ -1680,8 +1681,8 @@ function normalizeQuoteItem(value: any) {
     facadeName: typeof source.facadeName === "string" ? source.facadeName : "Adsız cephe",
     widthCm: numberOr(source.widthCm, 0),
     heightCm: numberOr(source.heightCm, 0),
-    panels: Math.max(1, numberOr(source.panels, 1)),
-    quantity: Math.max(1, numberOr(source.quantity, 1)),
+    panels: numberOr(source.panels, 0),
+    quantity: source.quantity == null ? 1 : numberOr(source.quantity, 0),
     unitPrice: numberOr(source.unitPrice, 0),
   };
 }
@@ -2491,10 +2492,10 @@ export default function App() {
       mechType: activeSeriesObj.mechType,
       widthCm: Number(widthCm) || 0,
       heightCm: Number(heightCm) || 0,
-      panels: Math.max(1, Number(panels) || 1),
+      panels: Number(panels) || 0,
       openingDirection: normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection),
       angleDeg: Number(angleDeg) || 0,
-      quantity: Math.max(1, Number(quantity) || 1),
+      quantity: Number(quantity) || 0,
       glassType,
       glassShortLabel: glassLabelObj ? glassLabelObj.short : glassType,
       glassColor,
@@ -2671,7 +2672,7 @@ export default function App() {
     setGlassOrders((prev) => [order, ...prev]);
     setGlassFocusOrderId(order.id);
     requestMemberNavigation("glass");
-    showToast(`${order.orderCode} cam siparişi tekliften oluşturuldu.`);
+    showToast(order.lines.some(line => line.widthMm > 0 && line.heightMm > 0) ? `${order.orderCode} tahmini ölçülerle oluşturuldu; üretim onayı gerekli.` : "Taslak açıldı; teklif ölçüleri geçersiz, elle kontrol edin.");
   };
 
   const financialSummary = useMemo(() => {
@@ -4144,6 +4145,7 @@ export default function App() {
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Genişlik (mm)</label>
                         <NumericInput
+                          live
                           value={Number(widthCm) * 10}
                           onChange={(value) => setWidthCm(value / 10)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
@@ -4154,6 +4156,7 @@ export default function App() {
                           Yükseklik (mm)
                         </label>
                         <NumericInput
+                          live
                           value={Number(heightCm) * 10}
                           onChange={(value) => setHeightCm(value / 10)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
@@ -4166,8 +4169,9 @@ export default function App() {
                         <NumericInput
                           min="1"
                           max="14"
+                          live
                           value={panels}
-                          onChange={(value) => setPanels(Math.max(1, value))}
+                          onChange={setPanels}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
                         />
                       </div>
@@ -4192,12 +4196,15 @@ export default function App() {
                         <label className="block text-[11px] text-slate-400 mb-1">Adet</label>
                         <NumericInput
                           min="1"
+                          live
                           value={quantity}
-                          onChange={(value) => setQuantity(Math.max(1, value))}
+                          onChange={setQuantity}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-amber-300"
                         />
                       </div>
                     </div>
+
+                    <GlassMeasurementGuide items={[currentDraftItem]} allowanceMm={workshopSettings.cutAllowanceMm} />
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -5583,8 +5590,8 @@ export default function App() {
         </div>
       )}
 
-      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div>
-<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const cut = glassCutSizeMm(Number(it.widthCm), Number(it.heightCm), Number(it.panels), workshopSettings.cutAllowanceMm, it.mechType); return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{cut.widthMm} × {cut.heightMm} mm × {cut.quantity} adet</td><td className="p-2 text-amber-300">{it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button type="button" onClick={() => { const root = document.getElementById("cutting-print-root"); printHtmlFallback("Atölye Kesim Listesi", root ? root.innerHTML : ""); showToast("Kesim listesi yazdırma penceresi açıldı."); }} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
+      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Tahmini Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div><p className="text-xs font-bold text-amber-300">ÜRETİM ÖLÇÜSÜ DEĞİLDİR. Üretici teknik ölçüleri ile kontrol edilmelidir.</p>
+<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Tahmini Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const cut = glassCutSizeMm(Number(it.widthCm), Number(it.heightCm), Number(it.panels), workshopSettings.cutAllowanceMm, it.mechType); return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{cut.quantity > 0 && Number.isSafeInteger(Number(it.quantity ?? 1)) && Number(it.quantity ?? 1) > 0 ? `${cut.widthMm} × ${cut.heightMm} mm × ${cut.quantity * Number(it.quantity ?? 1)} adet` : "Ölçü kontrolü gerekli"}</td><td className="p-2 text-amber-300">{it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{!plans.length && <tr><td colSpan={4} className="p-2 text-amber-300">Geçersiz veya çok büyük ölçü/adet; profil planı elle kontrol edilmeli.</td></tr>}{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.unplaced.length ? "Standart boya sığmaz" : `${r.bars.length} boy`}</td><td className="p-2 text-right text-amber-300">{r.unplaced.length ? "Plan doğrulanmalı" : `${r.wastePct.toFixed(1)}% (${Math.round(r.waste)} mm)`}</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button type="button" onClick={() => { const root = document.getElementById("cutting-print-root"); printHtmlFallback("TAHMİNİ Atölye Kesim Listesi — üretim ölçüsü değildir", root ? root.innerHTML : ""); showToast("Kesim listesi yazdırma penceresi açıldı."); }} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}

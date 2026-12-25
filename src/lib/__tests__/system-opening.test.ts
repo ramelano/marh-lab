@@ -61,6 +61,12 @@ describe("system-specific opening logic", () => {
     expect(plans.map((plan) => plan.name).join(" ")).not.toMatch(/Kanat dikey kayıt/);
   });
 
+  it("includes facade copies and rejects invalid profile counts", () => {
+    const [group] = profileCutPlans({widthCm:300,heightCm:240,panels:4,quantity:2,mechType:"giyotin"});
+    expect(group.lengths).toEqual([3000,3000,3000,3000]);
+    expect(profileCutPlans({widthCm:300,heightCm:240,panels:2.5})).toEqual([]);
+  });
+
   it("carries giyotin panel count and vertical cut into the glass order", () => {
     const lines = buildGlassLinesFromQuoteItems([
       { widthCm: 300, heightCm: 240, panels: 3, quantity: 1, glassColor: "Şeffaf", glassType: "8mm", facadeName: "1. Salon", mechType: "giyotin" },
