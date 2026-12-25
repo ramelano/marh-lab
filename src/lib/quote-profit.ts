@@ -15,7 +15,7 @@ export type QuoteCostItem = {
 
 export type SeriesCost = { id: string; baseCostPerM2: number; weightPerM2: number; mechType?: string };
 
-const GLASS_BASE: Record<string, number> = { "8mm": 850, "10mm": 1100, "4+12+4": 1850, "4+16+4": 2150 };
+const GLASS_BASE: Record<string, number> = { "8mm": 850, "10mm": 1100, "4+12+4": 1850, "4+22+4": 2000, "4+16+4": 2150 };
 const GLASS_EXTRA: Record<string, number> = { "Şeffaf": 0, "Füme": 100, "Şeffaf+Füme": 100, "Bronz": 100, "Mavi": 150, "Yeşil": 150, "Buzlu": 120 };
 
 export function estimateItemCostPerM2(item: QuoteCostItem, series: SeriesCost[], aluminumKgPrice: number, glassPricePerM2: number) {

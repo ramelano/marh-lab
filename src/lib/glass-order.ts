@@ -1,4 +1,4 @@
-import { selectedGioSafeReference, gioSafeReferenceRows } from "./giosafe-reference";
+import { selectedDocumentReference, documentReferenceRows, documentReferenceGlassFeature } from "./document-reference";
 import { glassLineFieldErrors } from "./form-validation";
 // Cam siparişi: ölçü, m², camcı alış maliyeti, borç bakiyesi ve paylaşım metni.
 // Saf hesaplar; tarayıcı/Supabase bağımlılığı yok.
@@ -126,6 +126,7 @@ export const GLASS_FEATURES = [
   "4+12+4 Isıcam",
   "4+12+4 Isıcam Temper+Rodaj",
   "4+16+4 Isıcam",
+  "4+22+4 Isıcam Temper+Rodaj",
 ];
 
 export const DEFAULT_GLASS_SUPPLIER_PRICES: Array<Omit<GlassSupplierPrice, "id">> = [
@@ -262,10 +263,12 @@ const QUOTE_GLASS_FEATURE: Record<string, string> = {
   "10mm": "10mm Temperli + Rodaj",
   "4+12+4": "4+12+4 Isıcam Temper+Rodaj",
   "4+16+4": "4+16+4 Isıcam",
+  "4+22+4": "4+22+4 Isıcam Temper+Rodaj",
 };
 
 function glassTypeToken(value: unknown) {
   const text = fold(value);
+  if (text.includes("4+22+4") || text.includes("4 + 22 + 4")) return "4+22+4";
   if (text.includes("4+16+4") || text.includes("4 + 16 + 4")) return "4+16+4";
   if (text.includes("4+12+4") || text.includes("4 + 12 + 4")) return "4+12+4";
   if (text.includes("10mm") || text.includes("10 mm")) return "10mm";
@@ -318,13 +321,13 @@ export function quoteGlassEstimates(items: unknown, allowanceMm: unknown) {
     const item: QuoteGlassItem = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     const cut = explainGlassCut(item.widthCm, item.heightCm, item.panels, allowanceMm, item.mechType);
     const copies = item.quantity == null ? 1 : Number(item.quantity);
-    const reference = selectedGioSafeReference(item);
+    const reference = selectedDocumentReference(item);
     const reason = item.glassReferenceId && !reference
-      ? "Seçilen Gio-Safe referansı bu yapılandırmayla eşleşmiyor. Referansı kaldırın veya ölçüleri elle doğrulayın."
+      ? "Seçilen belge referansı bu yapılandırmayla eşleşmiyor. Referansı kaldırın veya ölçüleri elle doğrulayın."
       : (!reference ? cut.reason : "") || (!Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(copies * cut.panels)
       ? "Cephe adedi ve toplam cam adedi pozitif tam sayı olmalıdır." : "");
     const rows: Array<{position:string; widthMm:number; heightMm:number; quantity:number}> = reason ? [] : reference
-      ? gioSafeReferenceRows(item)
+      ? documentReferenceRows(item)
       : [{position:"", widthMm:cut.widthMm, heightMm:cut.heightMm, quantity:cut.panels * copies}];
     return { item, cut, copies, reference, rows, valid: !reason && rows.length > 0, reason: reason || (!rows.length ? "Referans için cephe adedi girin." : "") };
   });
@@ -341,7 +344,7 @@ export function buildGlassLinesFromQuoteItems(
   const lines: GlassOrderLine[] = [];
   for (const { item, rows, reference } of estimates) {
     // Never downgrade the document's Temper+Rodaj requirement to a merely similar price-list row.
-    const spec = reference ? {glassColor: "Şeffaf+Füme", glassFeature: "4+12+4 Isıcam Temper+Rodaj"} : resolveQuoteGlassSpec(item, defaultSpec);
+    const spec = reference ? {glassColor: "Şeffaf+Füme", glassFeature: documentReferenceGlassFeature(item)} : resolveQuoteGlassSpec(item, defaultSpec);
     const facade = String(item.facadeName || "").trim();
     for (const row of rows) lines.push(emptyGlassLine({
       id: crypto.randomUUID(),

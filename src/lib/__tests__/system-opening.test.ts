@@ -29,7 +29,7 @@ describe("system-specific opening logic", () => {
   it("keeps folding and sliding directions on the matching systems", () => {
     expect(openingOptions("katlanir")).toContain("Sola Toplanır");
     expect(openingOptions("isicamli")).toContain("Ortadan İki Yana");
-    expect(openingOptions("surme")).toEqual(["Sola Kayar", "Sağa Kayar", "Ortadan Açılır"]);
+    expect(openingOptions("surme")).toEqual(["Sola Kayar", "Sağa Kayar", "Ortadan Açılır", "Çift Yönlü Kayar"]);
     expect(normalizeOpeningDirection("surme", "Sola Toplanır")).toBe("Sola Kayar");
   });
 
