@@ -1,3 +1,4 @@
+import { quoteItemFieldErrors } from "./lib/form-validation";
 import { GlassMeasurementGuide } from "./components/GlassMeasurementGuide";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
@@ -46,7 +47,7 @@ import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAp
 import { defaultOpeningDirection, giyotinPanelRole, normalizeOpeningDirection, openingFieldLabel, openingOptions, openingSummary, panelFieldLabel, profileCutPlans, surmePanelRole } from "./lib/system-opening";
 import { renameCustomerRecords } from "./lib/customer-rename";
 import { cleanCustomerName, customerNameCollision, customerNameKey, mergeContactAddress, resolveQuoteCustomer } from "./lib/customer-identity";
-import { quoteItemsForSave, validQuoteItems, preserveQuoteState, withQuoteRevision, unpackWorkflowMeta, PRODUCTION_STAGES, projectActions } from "./lib/quote-workflow";
+import { quoteItemsForSave, preserveQuoteState, withQuoteRevision, unpackWorkflowMeta, PRODUCTION_STAGES, projectActions } from "./lib/quote-workflow";
 import { readQuoteDraft, saveQuoteDraft, removeQuoteDraft, type QuoteDraft } from "./lib/quote-draft";
 import { LEGAL_DEFAULTS } from "./config/legal";
 import { downloadPdfFile } from "./lib/glass-order-pdf";
@@ -1683,7 +1684,7 @@ function normalizeQuoteItem(value: any) {
     heightCm: numberOr(source.heightCm, 0),
     panels: numberOr(source.panels, 0),
     quantity: source.quantity == null ? 1 : numberOr(source.quantity, 0),
-    unitPrice: numberOr(source.unitPrice, 0),
+    unitPrice: source.unitPrice == null || source.unitPrice === "" ? null : numberOr(source.unitPrice, null),
   };
 }
 
@@ -1974,6 +1975,7 @@ export default function App() {
   // TEKLİF STÜDYOSU DURUMLARI
   const [editingQuoteId, setEditingQuoteId] = useState(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [quoteValidationMode, setQuoteValidationMode] = useState<"save" | "items" | "current" | null>(null);
   const [draftAvailable, setDraftAvailable] = useState<QuoteDraft | null>(null);
   const [draftStatus, setDraftStatus] = useState<"idle" | "saved" | "failed">("idle");
   const draftOwnerRef = useRef("");
@@ -2501,7 +2503,7 @@ export default function App() {
       glassColor,
       aluminumColor,
       motorized,
-      unitPrice: Number(customUnitPrice) || 0,
+      unitPrice: customUnitPrice == null || String(customUnitPrice).trim() === "" ? null : Number(customUnitPrice),
       areaM2,
       total,
     };
@@ -2539,6 +2541,7 @@ export default function App() {
     ? firmSettings.username : "";
 
   const restoreDraftFields = (values: Record<string, any>) => {
+    setQuoteValidationMode(null);
     const setters: Record<string, (value: any) => void> = { editingQuoteId: setEditingQuoteId, editingItemId: setEditingItemId, orderCode: setOrderCode,
       projectTitle: setProjectTitle, customerName: setCustomerName, customerPhone: setCustomerPhone, customerAddress: setCustomerAddress,
       selectedCategory: setSelectedCategory, facadeName: setFacadeName, selectedSeriesId: setSelectedSeriesId, widthCm: setWidthCm,
@@ -2975,7 +2978,8 @@ export default function App() {
   };
 
   const addCurrentFacadeToBasket = () => {
-    if (!validQuoteItems([currentDraftItem])) { showToast("Hata: Pozitif ölçü, kanat ve adet; geçerli birim fiyat girin."); return; }
+    if (!checkQuoteForm("current")) return;
+    setQuoteValidationMode(null);
     const nextIndex = basketItems.length + 1;
     const item = { ...currentDraftItem, id: editingItemId || (crypto.randomUUID?.() || `item-${Date.now()}-${Math.random()}`),
       facadeName: facadeName.trim() || `${nextIndex}. Cephe / Balkon` };
@@ -3021,21 +3025,68 @@ export default function App() {
     }, targetStatus);
   };
 
-  const saveQuote = (targetStatus) => {
+  type QuoteValidationIssue = { target: string; message: string; rowId?: string };
+  const currentQuoteContact = () => {
     const existing = quotes.find(q => q.id === editingQuoteId || (editingQuoteId && String(q.orderCode) === String(orderCode)));
-    if (editingQuoteId && !existing) { showToast("Hata: Düzenlenen teklif artık bulunamadı. Yeni teklif oluşturun."); return; }
     const contact = resolveQuoteCustomer(customers, { name: customerName, phone: customerPhone, selectedId: selectedArchiveCustomer?.id, previousName: existing?.customerName, previousPhone: existing?.customerPhone });
-    if (contact.error) { showToast("Hata: " + contact.error); return; }
-    const qObj = withQuoteRevision(existing, { ...buildQuoteObject(targetStatus), customerName: contact.name, customerPhone: contact.phone });
-    const duplicateCode = [...quotes, ...trash.map(entry => entry.data).filter(Boolean)].some(quote =>
-      quote.id !== qObj.id && String(quote.orderCode || "").trim().toLocaleLowerCase("tr") === String(qObj.orderCode || "").trim().toLocaleLowerCase("tr")
-    );
-    if (!qObj.orderCode || duplicateCode) { showToast(duplicateCode ? "Bu sipariş kodu kullanılmış. Yeni ve benzersiz bir kod girin." : "Sipariş kodu boş bırakılamaz."); return; }
-    if (existing && existing.orderCode !== qObj.orderCode) { showToast("Hata: Mevcut teklifin sipariş kodu değiştirilemez. Bağlı ödeme ve sipariş kayıtları korunur."); return; }
-    if (existing && customerNameKey(existing.customerName) !== customerNameKey(qObj.customerName)) { showToast("Hata: Kayıtlı teklifin müşterisini değiştiremezsiniz. Yeni müşteriye yeni teklif açın."); return; }
-    if (!validQuoteItems(qObj.items) || !Number.isFinite(qObj.discountPercent) || qObj.discountPercent < 0 || qObj.discountPercent > 60) {
-      showToast("Hata: Ölçü, kanat, adet, fiyat ve %0–60 iskonto değerlerini kontrol edin."); return;
+    return { existing, contact };
+  };
+  const quoteIssuesFor = (mode: "save" | "items" | "current" | null): QuoteValidationIssue[] => {
+    if (!mode) return [];
+    const issues: QuoteValidationIssue[] = [];
+    const add = (field: string, message: string) => issues.push({ target: `quote-field-${field}`, message });
+    if (mode === "save") {
+      const { existing, contact } = currentQuoteContact();
+      if (editingQuoteId && !existing) add("form", "Düzenlenen teklif bulunamadı. Yeni teklif oluşturun.");
+      const code = String(orderCode ?? "").trim();
+      if (!code) add("orderCode", "Sipariş kodu boş bırakılamaz.");
+      else if ([...quotes, ...trash.map(entry => entry.data).filter(Boolean)].some(q => q.id !== existing?.id && String(q.orderCode || "").trim().toLocaleLowerCase("tr") === code.toLocaleLowerCase("tr"))) add("orderCode", "Bu sipariş kodu kullanılmış. Benzersiz bir kod girin.");
+      else if (existing && existing.orderCode !== code) add("orderCode", "Kayıtlı teklifin sipariş kodu değiştirilemez.");
+      if (contact.error) add(contact.field || "customerName", contact.error);
+      else if (existing && customerNameKey(existing.customerName) !== customerNameKey(contact.name)) add("customerName", "Kayıtlı teklifin müşterisi değiştirilemez. Yeni müşteriye yeni teklif oluşturun.");
+      if (!Number.isFinite(Number(discountPercent)) || Number(discountPercent) < 0 || Number(discountPercent) > 60) add("discountPercent", "İskonto %0 ile %60 arasında olmalıdır.");
     }
+    const items = mode === "current" ? [currentDraftItem] : effectiveItems;
+    if (!items.length) add("form", "En az bir cephe ekleyin.");
+    items.forEach((item, index) => {
+      const isCurrent = mode === "current" || !basketItems.length || item.id === editingItemId;
+      quoteItemFieldErrors(item).forEach(error => {
+        if (isCurrent) add(error.field, error.message);
+        else issues.push({ target: `quote-row-${item.id}`, rowId: item.id, message: `${index + 1}. cephe (${item.facadeName || "Adsız"}): ${error.message}` });
+      });
+    });
+    return issues;
+  };
+  const quoteIssues = quoteIssuesFor(quoteValidationMode);
+  const focusQuoteIssue = (target: string) => {
+    requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      if (!element) return;
+      element.scrollIntoView({ block: "center", behavior: "smooth" });
+      const field = element.querySelector<HTMLElement>("[data-quote-row-edit]") || element;
+      field.focus({ preventScroll: true });
+    });
+  };
+  const checkQuoteForm = (mode: "save" | "items" | "current") => {
+    const issues = quoteIssuesFor(mode);
+    setQuoteValidationMode(issues.length ? mode : null);
+    if (!issues.length) return true;
+    showToast(issues.length === 1 ? issues[0].message : `${issues.length} alanı kontrol edin. İlk eksik alan işaretlendi.`);
+    focusQuoteIssue(issues[0].target);
+    return false;
+  };
+  const quoteError = (field: string) => quoteIssues.find(issue => issue.target === `quote-field-${field}`)?.message;
+  const quoteFieldProps = (field: string, required = false) => ({
+    id: `quote-field-${field}`, "aria-required": required || undefined, "aria-invalid": Boolean(quoteError(field)),
+    "aria-describedby": quoteError(field) ? `quote-error-${field}` : undefined,
+  });
+  const quoteFieldError = (field: string) => quoteError(field) ? <p className="ml-field-error" id={`quote-error-${field}`}>{quoteError(field)}</p> : null;
+
+  const saveQuote = (targetStatus) => {
+    if (!checkQuoteForm("save")) return;
+    const { existing, contact } = currentQuoteContact();
+    if (contact.error) return;
+    const qObj = withQuoteRevision(existing, { ...buildQuoteObject(targetStatus), customerName: contact.name, customerPhone: contact.phone });
     upsertCustomerInArchive(qObj.customerName, qObj.customerPhone, qObj.customerAddress);
     setQuotes(prev => prev.some(q => q.id === qObj.id) ? prev.map(q => q.id === qObj.id ? qObj : q) : [qObj, ...prev]);
     if (!editingQuoteId) {
@@ -3056,13 +3107,14 @@ export default function App() {
     navigateRoute({ viewMode: "member", overlay: "pdf" }, { pdfQuote: quote });
   };
   const openCurrentInPdf = () => {
-    if (!validQuoteItems(effectiveItems)) { showToast("Hata: Önizleme için geçerli ölçü ve adet girin."); return; }
+    if (!checkQuoteForm("items")) return;
     const previewObj = buildQuoteObject("preview");
     setPdfIncludePage2(false);
     openPdfPreview(previewObj);
   };
 
   const copyWhatsAppSummary = async () => {
+    if (!checkQuoteForm("items")) return;
     const qObj = buildQuoteObject("preview");
     const text = pdfOutputMode === "site"
       ? formatSiteQuoteWhatsApp({ ...qObj, deliveryDate: readQuoteDeliveryDate(qObj) }, firmSettings.companyName)
@@ -3147,6 +3199,7 @@ export default function App() {
       return;
     }
     discardStoredDraft();
+    setQuoteValidationMode(null);
     setEditingQuoteId(q.id);
     setSelectedArchiveCustomer(customers.find(c => customerNameKey(c.name) === customerNameKey(q.customerName)) || null);
     setSiteMode(false); setPriceMode("unit"); setProfitTier("retail"); setTargetProfit(0);
@@ -3925,7 +3978,7 @@ export default function App() {
             {memberTab === "studio" && (
               <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 {/* SOL PANEL */}
-                <div className="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+                <div id="quote-field-form" tabIndex={-1} className="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
                     <div>
                       <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
@@ -3970,14 +4023,16 @@ export default function App() {
                   {/* Sipariş Kodu & Proje Adı */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Sipariş Kodu</label>
+                      <label htmlFor="quote-field-orderCode" className="block text-[11px] text-slate-400 mb-1">Sipariş Kodu *</label>
                       <input
                         type="text"
-                        value={orderCode}
+                        {...quoteFieldProps("orderCode", true)}
+                          value={orderCode}
                         readOnly={Boolean(editingQuoteId)}
                         onChange={(e) => setOrderCode(e.target.value)}
                         className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-bold text-white focus:border-amber-500 focus:outline-none"
                       />
+                        {quoteFieldError("orderCode")}
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">Proje Adı</label>
@@ -3994,7 +4049,7 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5">
                     <div className="relative">
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] text-slate-300 font-semibold">
+                        <label htmlFor="quote-field-customerName" className="text-[11px] text-slate-300 font-semibold">
                           Müşteri / Müteahhit Adı *
                         </label>
                         {selectedArchiveCustomer && (
@@ -4012,7 +4067,8 @@ export default function App() {
                       </div>
                       <input
                         type="text"
-                        value={customerName}
+                        {...quoteFieldProps("customerName", true)}
+                          value={customerName}
                         onFocus={() => setCustomerDropdownOpen(true)}
                         onChange={(e) => {
                           setCustomerName(e.target.value);
@@ -4022,6 +4078,7 @@ export default function App() {
                         placeholder="İsim yazın..."
                         className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
                       />
+                        {quoteFieldError("customerName")}
                       {customerDropdownOpen && matchingCustomers.length > 0 && (
                         <div className="absolute z-30 mt-1 w-full rounded-xl bg-slate-900 border border-slate-700 shadow-2xl max-h-44 overflow-y-auto">
                           {matchingCustomers.map((c) => (
@@ -4054,12 +4111,13 @@ export default function App() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] text-slate-300 font-semibold mb-1">
-                        Müşteri Telefon
+                      <label htmlFor="quote-field-customerPhone" className="block text-[11px] text-slate-300 font-semibold mb-1">
+                        Müşteri Telefon (isteğe bağlı)
                       </label>
                       <input
                         type="text"
-                        value={customerPhone}
+                        {...quoteFieldProps("customerPhone")}
+                          value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         onBlur={() => setCustomerPhone((prev) => persistPhone(prev) || prev)}
                         placeholder="+90 500 000 00 00"
@@ -4067,11 +4125,12 @@ export default function App() {
                         autoComplete="tel"
                         className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
                       />
+                        {quoteFieldError("customerPhone")}
                     </div>
 
                     <div>
                       <label className="block text-[11px] text-slate-300 font-semibold mb-1">
-                        Şantiye / Teslimat Adresi
+                        Şantiye / Teslimat Adresi (isteğe bağlı)
                       </label>
                       <input
                         type="text"
@@ -4143,37 +4202,43 @@ export default function App() {
 
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Genişlik (mm)</label>
+                        <label htmlFor="quote-field-widthCm" className="block text-[11px] text-slate-400 mb-1">Genişlik (mm) *</label>
                         <NumericInput
                           live
+                          {...quoteFieldProps("widthCm", true)}
                           value={Number(widthCm) * 10}
                           onChange={(value) => setWidthCm(value / 10)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
                         />
+                        {quoteFieldError("widthCm")}
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Yükseklik (mm)
+                        <label htmlFor="quote-field-heightCm" className="block text-[11px] text-slate-400 mb-1">
+                          Yükseklik (mm) *
                         </label>
                         <NumericInput
                           live
+                          {...quoteFieldProps("heightCm", true)}
                           value={Number(heightCm) * 10}
                           onChange={(value) => setHeightCm(value / 10)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
                         />
+                        {quoteFieldError("heightCm")}
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          {panelFieldLabel(activeSeriesObj.mechType)}
+                        <label htmlFor="quote-field-panels" className="block text-[11px] text-slate-400 mb-1">
+                          {panelFieldLabel(activeSeriesObj.mechType)} *
                         </label>
                         <NumericInput
                           min="1"
                           max="14"
                           live
+                          {...quoteFieldProps("panels", true)}
                           value={panels}
                           onChange={setPanels}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-white"
                         />
+                        {quoteFieldError("panels")}
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">
@@ -4193,14 +4258,16 @@ export default function App() {
                       </div>
                       <div><label className="block text-[11px] text-slate-400 mb-1">{openingFieldLabel(activeSeriesObj.mechType)}</label><select value={normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection)} onChange={e=>setOpeningDirection(e.target.value)} className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white">{openingOptions(activeSeriesObj.mechType).map((option) => <option key={option}>{option}</option>)}</select></div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Adet</label>
+                        <label htmlFor="quote-field-quantity" className="block text-[11px] text-slate-400 mb-1">Adet *</label>
                         <NumericInput
                           min="1"
                           live
+                          {...quoteFieldProps("quantity", true)}
                           value={quantity}
                           onChange={setQuantity}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-xs font-bold text-amber-300"
                         />
+                        {quoteFieldError("quantity")}
                       </div>
                     </div>
 
@@ -4255,14 +4322,17 @@ export default function App() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          m² Satış Birim Fiyatı (₺)
+                        <label htmlFor="quote-field-unitPrice" className="block text-[11px] text-slate-400 mb-1">
+                          m² Satış Birim Fiyatı (₺) *
                         </label>
                         <NumericInput
+                          {...quoteFieldProps("unitPrice", true)}
                           value={customUnitPrice}
+                          live fallback={null}
                           onChange={setCustomUnitPrice}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs font-bold text-white"
                         />
+                        {quoteFieldError("unitPrice")}
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {(["dealer", "knockdown", "retail"] as ProfitTier[]).map((tier) => (
                             <button key={tier} type="button" onClick={() => {
@@ -4321,7 +4391,9 @@ export default function App() {
                         return (
                           <div
                             key={it.id}
-                            className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs"
+                            id={`quote-row-${it.id}`} tabIndex={-1}
+                            aria-invalid={quoteIssues.some(issue => issue.rowId === it.id)}
+                            className="ml-quote-row flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs"
                           >
                             <div>
                               <div className="font-bold text-white">
@@ -4336,7 +4408,7 @@ export default function App() {
                               <span className="font-bold text-amber-400">
                                 ₺{rowTotal.toLocaleString("tr-TR")}
                               </span>
-                              <button type="button" onClick={() => { if (editingItemId && editingItemId !== it.id) setBasketItems(prev => prev.map(row => row.id === editingItemId ? { ...currentDraftItem, id: row.id } : row)); setEditingItemId(it.id); setFacadeName(it.facadeName); setSelectedCategory(SYSTEM_SERIES.find(series => series.id === it.seriesId)?.category || selectedCategory); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity||1); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
+                              <button type="button" data-quote-row-edit onClick={() => { if (editingItemId && editingItemId !== it.id) setBasketItems(prev => prev.map(row => row.id === editingItemId ? { ...currentDraftItem, id: row.id } : row)); setEditingItemId(it.id); setFacadeName(it.facadeName); setSelectedCategory(SYSTEM_SERIES.find(series => series.id === it.seriesId)?.category || selectedCategory); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDialog({
@@ -4350,6 +4422,7 @@ export default function App() {
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                            {quoteIssues.filter(issue => issue.rowId === it.id).map((issue, index) => <p className="ml-field-error w-full" key={index}>{issue.message}</p>)}
                           </div>
                         );
                       })}
@@ -4420,15 +4493,17 @@ export default function App() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">İskonto (%)</label>
+                        <label htmlFor="quote-field-discountPercent" className="block text-[11px] text-slate-400 mb-1">İskonto (%)</label>
                         <input
                           type="number"
                           min="0"
                           max="60"
+                          {...quoteFieldProps("discountPercent")}
                           value={discountPercent}
                           onChange={(e) => setDiscountPercent(Number(e.target.value))}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs font-bold text-white"
                         />
+                        {quoteFieldError("discountPercent")}
                       </div>
                     </div>
                   </div>
@@ -4454,6 +4529,12 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {quoteIssues.length > 0 && <div className="ml-validation-summary" role="alert">
+                    <strong>{quoteIssues.length} alanı kontrol edin</strong>
+                    <p>Kaydetmek veya devam etmek için işaretli alanları düzeltin.</p>
+                    <ul>{quoteIssues.map((issue, index) => <li key={index}><button type="button" onClick={() => focusQuoteIssue(issue.target)}>{issue.message}</button></li>)}</ul>
+                  </div>}
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-2">

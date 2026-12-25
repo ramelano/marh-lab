@@ -113,3 +113,57 @@
 .ml-measure-review input{margin-top:4px;width:18px;height:18px;flex:none;accent-color:var(--cf-accent)}
 .ml-measure-review[data-approved="true"]{border-color:var(--cf-success);background:var(--cf-success-well)}
 @media(min-width:760px){.ml-measure-grid{grid-template-columns:minmax(0,.85fr) minmax(0,1fr)}}
+
+/* Form controls must stay visibly separate from pale glass surfaces, not only on focus. */
+@media screen {
+  .lg-root[data-lg-view="member"].lg-light :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],[type="hidden"]),select,textarea):not(.a4-sheet *, .bg-white *) {
+    background: #fff !important;
+    color: #18273b !important;
+    border: 1px solid #8596ab !important;
+    box-shadow: 0 1px 2px rgb(20 39 66 / .08) !important;
+    text-shadow: none !important;
+    color-scheme: light;
+  }
+  .lg-root[data-lg-view="member"].lg-light :is(input,textarea):not(.a4-sheet *, .bg-white *)::placeholder {
+    color: #65748a !important;
+    opacity: 1;
+  }
+  .lg-root[data-lg-view="member"].lg-light :is(input,select,textarea):not(.a4-sheet *, .bg-white *):focus-visible {
+    border-color: #285da8 !important;
+    outline: 2px solid #285da8 !important;
+    outline-offset: 2px;
+    box-shadow: none !important;
+  }
+  .lg-root[data-lg-view="member"].lg-light input[readonly]:not(.a4-sheet *, .bg-white *) {
+    background: #eaf0f7 !important;
+    border-style: dashed !important;
+  }
+  .lg-root[data-lg-view="member"] { --ml-field-danger: #ff9eaa; --ml-field-danger-line: #fb7185; --ml-field-danger-bg:#3c2333; }
+  .lg-root[data-lg-view="member"].lg-light { --ml-field-danger: #a11634; --ml-field-danger-line: #c72446; --ml-field-danger-bg:#fff1f3; }
+  .lg-root[data-lg-view="member"]:is(.lg-light,.lg-dark) :is(input,select,textarea)[aria-invalid="true"]:not(.a4-sheet *, .bg-white *) {
+    border: 2px solid var(--ml-field-danger-line) !important;
+    background: var(--ml-field-danger-bg) !important;
+    box-shadow: none !important;
+  }
+  .lg-root[data-lg-view="member"]:is(.lg-light,.lg-dark) :is(input,select,textarea)[aria-invalid="true"]:focus-visible {
+    outline: 2px solid var(--ml-field-danger-line) !important;
+    outline-offset: 2px;
+  }
+  .lg-root[data-lg-view="member"] .ml-field-error {
+    display: block; margin: 5px 0 0; font-size: 12px; line-height: 1.4;
+    font-weight: 650; color: var(--ml-field-danger) !important; overflow-wrap: anywhere; text-shadow: none;
+  }
+  .lg-root[data-lg-view="member"] .ml-quote-row[aria-invalid="true"] {
+    border: 2px solid var(--ml-field-danger-line) !important;
+  }
+  .lg-root[data-lg-view="member"] .ml-validation-summary {
+    color: var(--ml-field-danger) !important; border: 1px solid var(--ml-field-danger-line);
+    background: var(--ml-field-danger-bg); padding: 13px; border-radius: 12px;
+    font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; scroll-margin: 16px;
+  }
+  .ml-validation-summary strong { font-size: 14px; }
+  .ml-validation-summary p { margin: 3px 0 6px; }
+  .ml-validation-summary ul { margin: 0; padding-left: 18px; list-style: disc; }
+  .ml-validation-summary li button { text-align: left; text-decoration: underline; color: inherit !important; padding: 3px 0; }
+  .lg-root[data-lg-view="member"] .glass-order-table .ml-field-error { white-space: normal; min-width: 78px; font-size: 11px; }
+}

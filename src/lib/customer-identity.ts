@@ -15,10 +15,10 @@ export function customerNameCollision(customers: Contact[], name: string, except
 export function resolveQuoteCustomer(customers: Contact[], input: { name: string; phone: string; selectedId?: string; previousName?: string; previousPhone?: string }) {
   const name = cleanCustomerName(input.name);
   const phone = persistPhone(input.phone);
-  if (!name) return { error: "Müşteri adı gerekli. Geçici teklif için ayırt edilebilir bir müşteri adı girin." } as const;
-  if (phone && !phoneKey(phone)) return { error: "Geçerli bir müşteri telefonu girin veya alanı boş bırakın." } as const;
+  if (!name) return { field: "customerName", error: "Müşteri adı gerekli. Geçici teklif için ayırt edilebilir bir müşteri adı girin." } as const;
+  if (String(input.phone ?? "").trim() && !phoneKey(phone)) return { field: "customerPhone", error: "Geçerli bir müşteri telefonu girin veya alanı boş bırakın." } as const;
   const matches = customers.filter(c => customerNameKey(c.name) === customerNameKey(name));
-  if (matches.length > 1) return { error: "Arşivde aynı isimli birden fazla kayıt var. Önce müşteri kartlarını ayırt edici isimlerle düzenleyin." } as const;
+  if (matches.length > 1) return { field: "customerName", error: "Arşivde aynı isimli birden fazla kayıt var. Önce müşteri kartlarını ayırt edici isimlerle düzenleyin." } as const;
   const match = matches[0];
   if (!match) return { name, phone, match: undefined };
   const storedPhone = phoneKey(match.phone), suppliedPhone = phoneKey(phone);
@@ -26,10 +26,10 @@ export function resolveQuoteCustomer(customers: Contact[], input: { name: string
   const prior = customerNameKey(input.previousName) === customerNameKey(name) &&
     phoneKey(input.previousPhone) === storedPhone;
   if (storedPhone && suppliedPhone && storedPhone !== suppliedPhone) {
-    return { error: "Bu isim arşivde farklı bir telefonla kayıtlı. Farklı müşteriyse adına firma/ilçe gibi ayırt edici bir bilgi ekleyin; numarası değiştiyse müşteri kartından güncelleyin." } as const;
+    return { field: "customerName", error: "Bu isim arşivde farklı bir telefonla kayıtlı. Farklı müşteriyse adına firma/ilçe gibi ayırt edici bir bilgi ekleyin; numarası değiştiyse müşteri kartından güncelleyin." } as const;
   }
   if (!selected && !prior && !(storedPhone && suppliedPhone && storedPhone === suppliedPhone)) {
-    return { error: "Bu isim arşivde var. Aynı kişiyse arama listesinden kartını seçin; farklı kişiyse adına firma/ilçe gibi ayırt edici bilgi ekleyin." } as const;
+    return { field: "customerName", error: "Bu isim arşivde var. Aynı kişiyse arama listesinden kartını seçin; farklı kişiyse adına firma/ilçe gibi ayırt edici bilgi ekleyin." } as const;
   }
   return { name: match.name, phone: phone || match.phone || "", match };
 }

@@ -1,3 +1,4 @@
+import { glassLineFieldErrors } from "../lib/form-validation";
 import { GlassMeasurementGuide } from "../components/GlassMeasurementGuide";
 import React, { useEffect, useMemo, useState } from "react";
 import { Copy, Download, MessageCircle, Plus, Printer, Share2, Trash2 } from "lucide-react";
@@ -399,6 +400,15 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   const balance = orderBalance(order, prices, payments);
   const profit = jobGlassProfit(order, prices);
   const measuresValid = glassSupplierOrderReady(order);
+  const lineMeasureProps = (line: GlassOrder["lines"][number], field: "widthMm" | "heightMm" | "quantity", surface: string) => {
+    const message = glassLineFieldErrors(line)[field];
+    return { "aria-label": field === "widthMm" ? "En (mm)" : field === "heightMm" ? "Boy (mm)" : "Adet", "aria-required": true,
+      "aria-invalid": Boolean(message), "aria-describedby": message ? `glass-error-${surface}-${line.id}-${field}` : undefined };
+  };
+  const lineMeasureError = (line: GlassOrder["lines"][number], field: "widthMm" | "heightMm" | "quantity", surface: string) => {
+    const message = glassLineFieldErrors(line)[field];
+    return message ? <span className="ml-field-error" id={`glass-error-${surface}-${line.id}-${field}`}>{message}</span> : null;
+  };
   const documentReady = measuresValid && approved;
   const patchLine = (id: string, patch: Partial<GlassOrder["lines"][number]>) => onChange({ ...order, lines: order.lines.map((line) => line.id === id ? { ...line, ...patch } : line) });
   const linkedQuote = quotes.find((row) => String(row.id) === String(order.quoteId)) || null;
@@ -487,9 +497,9 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <div key={line.id} className="rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs text-slate-400"><span>Cam {index + 1}</span><span className="glass-money text-sky-300 font-bold">{lineM2(line).toFixed(2)} m²</span></div>
             <div className="grid grid-cols-3 gap-2">
-              <label className="text-[11px] text-slate-400">EN (mm)<input className={inputClass + " mt-1"} type="number" value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} /></label>
-              <label className="text-[11px] text-slate-400">BOY (mm)<input className={inputClass + " mt-1"} type="number" value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} /></label>
-              <label className="text-[11px] text-slate-400">ADET<input className={inputClass + " mt-1"} type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} /></label>
+              <label className="text-[11px] text-slate-400">EN (mm)<input className={inputClass + " mt-1"} type="number" {...lineMeasureProps(line, "widthMm", "mobile")} value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} />{lineMeasureError(line, "widthMm", "mobile")}</label>
+              <label className="text-[11px] text-slate-400">BOY (mm)<input className={inputClass + " mt-1"} type="number" {...lineMeasureProps(line, "heightMm", "mobile")} value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} />{lineMeasureError(line, "heightMm", "mobile")}</label>
+              <label className="text-[11px] text-slate-400">ADET<input className={inputClass + " mt-1"} type="number" {...lineMeasureProps(line, "quantity", "mobile")} value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} />{lineMeasureError(line, "quantity", "mobile")}</label>
             </div>
             <div className="grid grid-cols-1 gap-2">
               <select className={inputClass} value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{(GLASS_COLORS.includes(line.glassColor) ? GLASS_COLORS : [line.glassColor, ...GLASS_COLORS]).map((color) => <option key={color}>{color}</option>)}</select>
@@ -511,9 +521,9 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <tbody>
             {order.lines.map((line) => (
               <tr key={line.id}>
-                <td><input type="number" value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} /></td>
-                <td><input type="number" value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} /></td>
-                <td><input type="number" value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} /></td>
+                <td><input type="number" {...lineMeasureProps(line, "widthMm", "desktop")} value={line.widthMm || ""} onChange={(e) => patchLine(line.id, { widthMm: Number(e.target.value) || 0 })} />{lineMeasureError(line, "widthMm", "desktop")}</td>
+                <td><input type="number" {...lineMeasureProps(line, "heightMm", "desktop")} value={line.heightMm || ""} onChange={(e) => patchLine(line.id, { heightMm: Number(e.target.value) || 0 })} />{lineMeasureError(line, "heightMm", "desktop")}</td>
+                <td><input type="number" {...lineMeasureProps(line, "quantity", "desktop")} value={line.quantity || ""} onChange={(e) => patchLine(line.id, { quantity: Number(e.target.value) || 0 })} />{lineMeasureError(line, "quantity", "desktop")}</td>
                 <td className="glass-money text-sky-300 font-bold">{lineM2(line).toFixed(2)}</td>
                 <td><select value={line.glassColor} onChange={(e) => patchLine(line.id, { glassColor: e.target.value })}>{(GLASS_COLORS.includes(line.glassColor) ? GLASS_COLORS : [line.glassColor, ...GLASS_COLORS]).map((color) => <option key={color}>{color}</option>)}</select></td>
                 <td><select value={line.glassFeature} onChange={(e) => patchLine(line.id, { glassFeature: e.target.value })}>{(GLASS_FEATURES.includes(line.glassFeature) ? GLASS_FEATURES : [line.glassFeature, ...GLASS_FEATURES]).map((feature) => <option key={feature}>{feature}</option>)}</select></td>
@@ -556,7 +566,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
         </a>
       </div>
-      {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : "Belge oluşturmak için tüm satırlarda geçerli en, boy ve adet girin."}</p>}
+      {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : order.lines.length ? "Belge oluşturmak için yukarıdaki kırmızı işaretli cam ölçülerini düzeltin." : "Belge oluşturmak için en az bir cam satırı ekleyin."}</p>}
       <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
