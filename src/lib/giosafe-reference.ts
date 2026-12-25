@@ -1,5 +1,5 @@
 // Technical values transcribed from the three matching user-supplied WinNice forms.
-// No customer/order identifiers; no extrapolation from a single observation.
+// No customer/order identifiers; no extrapolation beyond exact documented configurations.
 export const GIOSAFE_REFERENCE_ID = "giosafe-3250x2500-3-4+12+4-v1";
 export type GioSafeReferenceItem = {
   seriesId?: unknown; mechType?: unknown; widthCm?: unknown; heightCm?: unknown; panels?: unknown;
@@ -31,19 +31,49 @@ export const GIOSAFE_REFERENCE_PROFILES = [
   ["153-15-04-29", "Pres alüminyum sekizgen 70'lik boru", 3189, 1],
 ] as const;
 
-/** Only a same-configuration reference, explicitly selected by the user. */
-export function gioSafeReferenceMatches(item: GioSafeReferenceItem) {
-  return item.seriesId === "giosafe-giyotin" && item.mechType === "giyotin" &&
-    Number(item.widthCm) === 325 && Number(item.heightCm) === 250 && Number(item.panels) === 3 &&
-    item.glassType === "4+12+4" && item.glassColor === "Şeffaf+Füme" && item.aluminumColor === "Antrasit Gri" &&
+
+// Each vector follows the catalogue-code/position order above, including duplicate codes.
+const documents = [
+  {id:GIOSAFE_REFERENCE_ID, widthCm:325, heightCm:250, glass:GIOSAFE_REFERENCE_GLASS, profiles:GIOSAFE_REFERENCE_PROFILES.map(row=>row[2])},
+  {id:"giosafe-3000x2500-3-4+12+4-v1", widthCm:300, heightCm:250,
+    glass:[{position:"Üst ve orta kanat",widthMm:2844,heightMm:752,perSystem:2},{position:"Alt açılır kanat",widthMm:2850,heightMm:754,perSystem:1}],
+    profiles:[2978,2970,2327,2326,1514,1514,1514,772,798,792,756,2811,2816,2816,2822,2822,2939]},
+  {id:"giosafe-3250x2200-3-4+12+4-v1", widthCm:325, heightCm:220,
+    glass:[{position:"Üst ve orta kanat",widthMm:3094,heightMm:652,perSystem:2},{position:"Alt açılır kanat",widthMm:3100,heightMm:654,perSystem:1}],
+    profiles:[3228,3220,2027,2026,1314,1314,1314,672,698,692,656,3061,3066,3066,3072,3072,3189]},
+  {id:"giosafe-2800x2300-3-4+12+4-v1", widthCm:280, heightCm:230,
+    glass:[{position:"Üst kanat",widthMm:2644,heightMm:686,perSystem:1},{position:"Orta kanat",widthMm:2644,heightMm:685,perSystem:1},{position:"Alt açılır kanat",widthMm:2650,heightMm:687,perSystem:1}],
+    profiles:[2778,2770,2127,2126,1381,1381,1381,706,732,725,689,2611,2616,2616,2622,2622,2739]},
+] as const;
+
+/** A document may only be selected for its exact configuration. */
+export function matchingGioSafeReference(item: GioSafeReferenceItem) {
+  if (!(item.seriesId === "giosafe-giyotin" && item.mechType === "giyotin" &&
+    Number(item.panels) === 3 && item.glassType === "4+12+4" &&
+    item.glassColor === "Şeffaf+Füme" && item.aluminumColor === "Antrasit Gri" &&
     Number(item.angleDeg) === 0 && item.motorized === true && item.openingDirection === "Yukarı Açılır" &&
-    !String(item.holeNote || item.hole || "").trim();
+    !String(item.holeNote || item.hole || "").trim())) return undefined;
+  return documents.find(d=>d.widthCm===Number(item.widthCm) && d.heightCm===Number(item.heightCm));
+}
+export function gioSafeReferenceMatches(item: GioSafeReferenceItem) {
+  return !!matchingGioSafeReference(item);
 }
 export function selectedGioSafeReference(item: GioSafeReferenceItem) {
-  return item.glassReferenceId === GIOSAFE_REFERENCE_ID && gioSafeReferenceMatches(item);
+  const document=matchingGioSafeReference(item);
+  return !!document && item.glassReferenceId === document.id;
 }
 export function gioSafeReferenceRows(item: GioSafeReferenceItem) {
-  const copies = Number(item.quantity);
-  if (!selectedGioSafeReference(item) || !Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(copies * 3)) return [];
-  return GIOSAFE_REFERENCE_GLASS.map(row => ({...row, quantity:row.perSystem * copies}));
+  const copies=Number(item.quantity);
+  const document=matchingGioSafeReference(item);
+  if (!document || item.glassReferenceId!==document.id || !Number.isSafeInteger(copies) || copies<1 || !Number.isSafeInteger(copies*3)) return [];
+  return document.glass.map(row=>({...row, quantity:row.perSystem*copies}));
+}
+export function gioSafeReferenceProfiles(item: GioSafeReferenceItem) {
+  const document=matchingGioSafeReference(item);
+  if (!document || item.glassReferenceId!==document.id) return [];
+  return GIOSAFE_REFERENCE_PROFILES.map(([code,name,,perSystem],i)=>[code,name,document.profiles[i],perSystem] as const);
+}
+/** Stock-bar lengths observed in the supplied aluminium order; never cutting lengths. */
+export function gioSafeReferenceStockMm(code:string) {
+  return GIOSAFE_REFERENCE_PROFILES.some(row=>row[0]===code) ? code==="153-15-03-11" ? 6000 : 7000 : undefined;
 }
