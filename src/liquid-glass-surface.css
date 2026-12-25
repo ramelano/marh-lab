@@ -365,10 +365,13 @@ html[data-lg-transparency="reduced"] .lg-root .lg-refract {
 html[data-lg-wallpaper="custom"] .lg-wallpaper {
   display: block;
   z-index: -2;
-  background-color: #0a0f24;
+  background-color: #efe8dc;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+}
+html[data-lg-wallpaper="custom"] .lg-root:not(.lg-light) .lg-wallpaper {
+  background-color: #161c2c;
 }
 html[data-lg-wallpaper="custom"] .lg-wallpaper-scrim {
   display: block;
