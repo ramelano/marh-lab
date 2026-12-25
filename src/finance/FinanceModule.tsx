@@ -9,6 +9,7 @@ import {
 } from "./model";
 import { Empty, Field, Progress, Segmented, Sheet, dateTR, parseAmount, relativeDue, tl } from "./ui";
 import { exportCsv, exportExcel, openHtml, openStatement, receiptHtml } from "./exports";
+import { ComparisonBars } from "../components/ComparisonBars";
 import { ExportMenu } from "./ExportMenu";
 import { CashCountSection, ChequesPane, DataExportCard, ImportCard, PartiesPane, PeriodLockCard } from "./Advanced";
 import type { MoneyIntent } from "./MoneyDialog";
@@ -506,22 +507,8 @@ function DueCalendar({ month, setMonth, dues, today, onAct }: { month: string; s
 }
 
 // ------------------------------------------------------------------ Raporlar
-function Bars({ data, height = 150 }: { data: Array<{ label: string; a: number; b: number; projected?: boolean }>; height?: number }) {
-  const max = Math.max(1, ...data.map((d) => Math.max(d.a, d.b)));
-  const w = 100 / Math.max(1, data.length);
-  return (
-    <div className="fx-bars" role="img" aria-label="Aylık giren ve çıkan para grafiği">
-      <svg viewBox={"0 0 100 " + height} preserveAspectRatio="none" aria-hidden="true">
-        {data.map((d, i) => { const ha = (d.a / max) * (height - 6); const hb = (d.b / max) * (height - 6); const x = i * w; return (
-          <g key={d.label} className={d.projected ? "is-projected" : ""}>
-            <rect className="is-a" x={x + w * 0.14} y={height - ha} width={w * 0.34} height={ha} rx={0.8} />
-            <rect className="is-b" x={x + w * 0.52} y={height - hb} width={w * 0.34} height={hb} rx={0.8} />
-          </g>
-        ); })}
-      </svg>
-      <div className="fx-bars-labels">{data.map((d) => <span key={d.label} style={{ width: w + "%" }}>{d.label}</span>)}</div>
-    </div>
-  );
+function Bars({ data, showTable = true }: { data: Array<{ label: string; a: number; b: number; projected?: boolean }>; showTable?: boolean }) {
+  return <ComparisonBars points={data.map(d => ({ ...d, key: d.label }))} first="Giren" second="Çıkan" formatMoney={tl} showTable={showTable}/>;
 }
 function ReportsPane(props: FinanceModuleProps) {
   const { entries, today, receivables, extras, vatEnabled } = props;
@@ -570,12 +557,12 @@ function ReportsPane(props: FinanceModuleProps) {
         </section>
         <section className="fx-panel">
           <header><h2><ChartColumn className="w-4 h-4" /> Son 12 ay</h2><span className="fx-legend"><i className="is-a" /> Giren <i className="is-b" /> Çıkan</span></header>
-          <Bars data={series.map((s) => ({ label: monthLabel(s.month).split(" ")[0], a: s.inflow, b: s.outflow }))} />
+          <Bars data={series.map((s) => ({ label: monthLabel(s.month), a: s.inflow, b: s.outflow }))} />
         </section>
       </div>
       <section className="fx-panel">
         <header><h2><ArrowLeftRight className="w-4 h-4" /> Nakit akışı</h2><span className="fx-legend">Soluk sütunlar: önümüzdeki aylar için vadelerden beklenen</span></header>
-        <Bars data={flow.map((f) => ({ label: monthLabel(f.month).split(" ")[0], a: f.projected ? f.expectedIn : f.inflow, b: f.projected ? f.expectedOut : f.outflow, projected: f.projected }))} height={120} />
+        <Bars data={flow.map((f) => ({ label: monthLabel(f.month), a: f.projected ? f.expectedIn : f.inflow, b: f.projected ? f.expectedOut : f.outflow, projected: f.projected }))} showTable={false} />
         <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Ay</th><th className="n">Giren</th><th className="n">Çıkan</th><th className="n">Fark</th></tr></thead><tbody>
           {flow.map((f) => <tr key={f.month} className={f.projected ? "is-projected" : ""}><td>{monthLabel(f.month, true)}{f.projected ? " (beklenen)" : ""}</td><td className="n">{tl(f.projected ? f.expectedIn : f.inflow)}</td><td className="n">{tl(f.projected ? f.expectedOut : f.outflow)}</td><td className="n">{tl(f.projected ? f.expectedIn - f.expectedOut : f.net, { sign: true })}</td></tr>)}
         </tbody></table></div>

@@ -11,6 +11,7 @@ import {
   duplicateGlassOrder,
   emptyGlassLine,
   formatTl,
+  glassSupplierOrderReady,
   glassLinesAreBlank,
   glassWhatsAppUrl,
   jobGlassProfit,
@@ -28,8 +29,6 @@ import {
   type QuoteGlassItem,
 } from "../lib/glass-order";
 import type { WorkshopSettings } from "../lib/workshop-settings";
-import { OutputModeToggle } from "../components/OutputModeToggle";
-import type { OutputMode } from "../lib/site-output";
 import { persistPhone } from "../lib/phone";
 
 type CustomerLike = { id: string; name: string; phone?: string; address?: string; addresses?: string[] };
@@ -78,16 +77,12 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
-  const [printId, setPrintId] = useState<string | null>(null);
   const [inkSaver, setInkSaver] = useState(workshop.pdfGlassWhite);
   const [includeSupplierCost, setIncludeSupplierCost] = useState(false);
-  const [outputMode, setOutputMode] = useState<OutputMode>("customer");
-  const hideOutputPrices = outputMode === "site";
   const [pdfBusy, setPdfBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [payAmount, setPayAmount] = useState("");
   const editing = liveOrders.find((row) => row.id === editingId) || null;
-  const printOrder = liveOrders.find((row) => row.id === printId) || null;
   const payable = supplierPayableTotal(liveOrders, livePrices, payments);
 
   useEffect(() => {
@@ -125,28 +120,30 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
     showToast(parsed.length + " ölçü satırı eklendi.");
   };
 
-  const printNow = (order: GlassOrder) => {
-    setPrintId(order.id);
-    document.body.classList.add("glass-print-mode");
-    document.body.classList.toggle("glass-ink-saver", inkSaver);
-    window.setTimeout(() => {
-      window.print();
-      document.body.classList.remove("glass-print-mode", "glass-ink-saver");
-    }, 50);
+  const pdfOptions = { companyName, companyEmail, companyPhone, contactName, logoUrl, prices: livePrices, inkSaver, includeSupplierCost };
+  // Open within the click gesture so Edge/Chrome do not block the window.
+  // The dedicated document is outside the application's .no-print ancestor.
+  const printNow = async (order: GlassOrder) => {
+    if (!glassSupplierOrderReady(order)) { showToast("Geçerli en, boy ve adet bilgilerini girin."); return; }
+    const target = window.open("", "_blank");
+    if (!target) { showToast("Yazdırma penceresi engellendi. Açılır pencerelere izin verin veya PDF indirin."); return; }
+    target.opener = null;
+    target.document.title = "Cam siparişi hazırlanıyor";
+    target.document.body.textContent = "Cam siparişi hazırlanıyor…";
+    setPdfBusy(true);
+    try {
+      const { renderGlassOrderJpegPages, showGlassOrderPrintPreview } = await import("../lib/glass-order-pdf");
+      const pages = await renderGlassOrderJpegPages(order, pdfOptions);
+      if (!target.closed) await showGlassOrderPrintPreview(target, pages, order.orderCode);
+    } catch {
+      if (!target.closed) target.close();
+      showToast("Yazdırma ön izlemesi hazırlanamadı. PDF indirmeyi deneyin.");
+    } finally { setPdfBusy(false); }
   };
-
   const buildPdf = async (order: GlassOrder) => {
+    if (!glassSupplierOrderReady(order)) throw new Error("Cam ölçülerini tamamlayın.");
     const { generateGlassOrderPdf } = await import("../lib/glass-order-pdf");
-    return generateGlassOrderPdf(order, {
-      companyName,
-      companyEmail,
-      companyPhone,
-      contactName,
-      logoUrl,
-      prices: livePrices,
-      inkSaver,
-      includeSupplierCost: hideOutputPrices ? false : includeSupplierCost,
-    });
+    return generateGlassOrderPdf(order, pdfOptions);
   };
 
   const downloadPdf = async (order: GlassOrder) => {
@@ -157,8 +154,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
       downloadPdfFile(pdf.file);
       showToast("PDF indirildi.");
     } catch {
-      printNow(order);
-      showToast("PDF oluşturulamadı; yazdırma penceresi açıldı.");
+      showToast("PDF oluşturulamadı. Tekrar deneyin veya Yazdır seçeneğini kullanın.");
     } finally {
       setPdfBusy(false);
     }
@@ -184,7 +180,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
       }
       const { downloadPdfFile } = await import("../lib/glass-order-pdf");
       downloadPdfFile(pdf.file);
-      showToast("PDF indirildi — WhatsApp'ta dosya olarak paylaşabilirsiniz.");
+      showToast("Camcı PDF’si indirildi. Camcı sohbetine dosya olarak ekleyin.");
     } catch {
       showToast("PDF paylaşımı tamamlanamadı.");
     } finally {
@@ -322,10 +318,8 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           workshop={workshop}
           inkSaver={inkSaver}
           onInkSaver={setInkSaver}
-          includeSupplierCost={hideOutputPrices ? false : includeSupplierCost}
+          includeSupplierCost={includeSupplierCost}
           onIncludeSupplierCost={setIncludeSupplierCost}
-          outputMode={outputMode}
-          onOutputMode={setOutputMode}
           pdfBusy={pdfBusy}
           onSharePdf={() => sharePdf(editing)}
           onDownloadPdf={() => downloadPdf(editing)}
@@ -359,82 +353,12 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
         </div>
       )}
 
-      {printOrder && (
-        <div className="glass-print-root">
-          <article className="glass-print-sheet">
-            <header className="glass-print-head">
-              <div className="glass-print-brand">
-                <b>{companyName || "MARH-LAB Software"}</b>
-                {contactName ? <div>{contactName}</div> : null}
-                {companyPhone ? <div>{companyPhone}</div> : null}
-                {companyEmail ? <div>{companyEmail}</div> : null}
-              </div>
-              <div className="glass-print-title">
-                <div>{hideOutputPrices ? "ŞANTİYE / ÜRETİM ÇIKTISI" : "CAM SİPARİŞİ"}</div>
-                <span>{printOrder.createdAt ? new Date(printOrder.createdAt).toLocaleDateString("tr-TR") : ""}</span>
-              </div>
-              <div className="glass-print-logo">
-                {logoUrl ? <img src={logoUrl} alt="" /> : <span>{(companyName || "ML").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase("tr-TR")}</span>}
-              </div>
-            </header>
-            <section className="glass-print-meta">
-              <div>
-                <h2>Müşteri Bilgileri</h2>
-                <div><span>Ad Soyad</span><b>{printOrder.customerName || "—"}</b></div>
-                <div><span>Telefon</span><b>{printOrder.customerPhone || "—"}</b></div>
-                <div><span>Adres</span><b>{printOrder.customerAddress || "—"}</b></div>
-              </div>
-              <div>
-                <h2>Proje Bilgileri</h2>
-                <div><span>Proje Adı</span><b>{printOrder.projectTitle || printOrder.jobName || "—"}</b></div>
-                <div><span>Sipariş Kodu</span><b>{printOrder.orderCode}</b></div>
-                <div><span>Teslim Tarihi</span><b>{printOrder.deliveryDate ? printOrder.deliveryDate.split("-").reverse().join(".") : "—"}</b></div>
-              </div>
-            </section>
-            <table className="glass-print-table">
-              <thead>
-                <tr><th colSpan={7} className="glass-print-banner">CAM ÖLÇÜLERİ</th></tr>
-                <tr>
-                  {["EN", "BOY", "ADET", "M2", "CAM RENGİ", "CAM", "DELİK"].map((h) => <th key={h}>{h}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {printOrder.lines.map((line) => (
-                  <tr key={line.id}>
-                    <td>{line.widthMm}</td>
-                    <td>{line.heightMm}</td>
-                    <td>{line.quantity}</td>
-                    <td>{lineM2(line).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td>{line.glassColor}</td>
-                    <td>
-                      <div>{line.glassFeature}</div>
-                      {line.note ? <small>{line.note}</small> : null}
-                    </td>
-                    <td>{line.holeNote || ""}</td>
-                  </tr>
-                ))}
-                <tr className="glass-print-total">
-                  <td></td>
-                  <td>TOPLAM</td>
-                  <td>{summarizeGlassLines(printOrder.lines).totalQty} Adet</td>
-                  <td>{summarizeGlassLines(printOrder.lines).totalM2.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²</td>
-                  <td></td>
-                  <td></td>
-                  <td></td>
-                </tr>
-              </tbody>
-            </table>
-            {printOrder.notes ? <div className="glass-print-note"><b>Sipariş Notu</b><div>{printOrder.notes}</div></div> : null}
-            {!hideOutputPrices && includeSupplierCost ? <p className="glass-print-cost">Camcıya ödenecek: {formatTl(calcGlassOrderCost(printOrder, livePrices).payable)}</p> : null}
-            <footer className="glass-print-foot">{companyName || "MARH-LAB Software"}</footer>
-          </article>
-        </div>
-      )}
+
     </section>
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, outputMode, onOutputMode, pdfBusy, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -445,8 +369,6 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   onInkSaver: (value: boolean) => void;
   includeSupplierCost: boolean;
   onIncludeSupplierCost: (value: boolean) => void;
-  outputMode: OutputMode;
-  onOutputMode: (value: OutputMode) => void;
   pdfBusy: boolean;
   onSharePdf: () => void;
   onDownloadPdf: () => void;
@@ -462,6 +384,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   const cost = calcGlassOrderCost(order, prices);
   const balance = orderBalance(order, prices, payments);
   const profit = jobGlassProfit(order, prices);
+  const documentReady = glassSupplierOrderReady(order);
   const patchLine = (id: string, patch: Partial<GlassOrder["lines"][number]>) => onChange({ ...order, lines: order.lines.map((line) => line.id === id ? { ...line, ...patch } : line) });
   const linkedQuote = quotes.find((row) => String(row.id) === String(order.quoteId)) || null;
   const fillFromQuote = (quote: QuoteLike | null, force: boolean) => {
@@ -490,22 +413,30 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
           <button type="button" onClick={onDuplicate} className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white"><Copy className="w-3.5 h-3.5" /> Çoğalt</button>
         </div>
       </div>
-      <OutputModeToggle value={outputMode} onChange={(mode) => { onOutputMode(mode); if (mode === "site") onIncludeSupplierCost(false); }} />
+      <div className="glass-supplier-banner">
+        <div><h3>Camcı sipariş formu</h3><p>Yalnızca tedarikçiye gönderilecek ölçü, renk, cam özelliği ve teslim bilgileri.</p></div>
+        <span>Müşteri teklifinden ayrı</span>
+      </div>
+      <div className="glass-document-options">
+        <label><input type="checkbox" checked={includeSupplierCost} onChange={e => onIncludeSupplierCost(e.target.checked)}/> Camcı maliyetini belgeye ekle</label>
+        <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
+      </div>
       <div className="glass-share-actions">
-        <button type="button" disabled={pdfBusy} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
-          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "PDF Paylaş (WhatsApp)"}
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
+          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "Camcı PDF’sini paylaş"}
         </button>
-        <button type="button" disabled={pdfBusy} onClick={onDownloadPdf} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
-          <Download className="w-4 h-4" /> PDF İndir
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onDownloadPdf} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
+          <Download className="w-4 h-4" /> Camcı PDF indir
         </button>
-        <button type="button" onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
+        <button type="button" disabled={pdfBusy || !documentReady} onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
           <Printer className="w-4 h-4" /> Yazdır
         </button>
-        <a href={glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp)} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
-          <MessageCircle className="w-4 h-4" /> WhatsApp Metin
+        <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} aria-disabled={!documentReady} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
+          <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
         </a>
       </div>
-      <p className="text-[11px] text-slate-400">Cam siparişi camcıya gider. Tekliften otomatik oluşan siparişte müşteri telefonu fişte durur; WhatsApp hedefi Ayarlar’daki camcı numarasıdır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
+      {!documentReady && <p role="status" className="glass-document-warning">Belge oluşturmak için tüm satırlarda geçerli en, boy ve adet girin.</p>}
+      <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="text-[11px] text-slate-400">Sipariş kodu<input className={inputClass + " mt-1"} value={order.orderCode} onChange={(e) => onChange({ ...order, orderCode: e.target.value })} /></label>
@@ -545,7 +476,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
             {Object.entries(GLASS_ORDER_STATUS_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <label className="text-[11px] text-slate-400">Müşteri satış tutarı (₺)<input className={inputClass + " mt-1"} type="number" value={order.salePrice} onChange={(e) => onChange({ ...order, salePrice: Number(e.target.value) || 0 })} /></label>
+        <label className="text-[11px] text-slate-400">Müşteri satış tutarı (₺) · yalnızca firma içi<input className={inputClass + " mt-1"} type="number" value={order.salePrice} onChange={(e) => onChange({ ...order, salePrice: Number(e.target.value) || 0 })} /></label>
       </div>
 
       <div className="glass-line-cards">
@@ -609,9 +540,9 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={order.vatEnabled} onChange={(e) => onChange({ ...order, vatEnabled: e.target.checked })} /> Cama KDV ekle (%{order.vatRate})</label>
-        <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={inkSaver} onChange={(e) => onInkSaver(e.target.checked)} /> PDF’te camları beyaz göster</label>
-        {outputMode !== "site" && <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={includeSupplierCost} onChange={(e) => onIncludeSupplierCost(e.target.checked)} /> PDF’te camcı maliyetini göster</label>}
-        {outputMode !== "site" && <span className="text-xs text-slate-400">Ödeme: {GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>}
+
+
+        <span className="text-xs text-slate-400">Ödeme: {GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>
       </div>
       <button type="button" onClick={onDelete} className="text-xs font-bold text-rose-300">Siparişi sil</button>
     </div>

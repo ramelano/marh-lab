@@ -426,13 +426,22 @@ export function duplicateGlassOrder(order: GlassOrder, existing: GlassOrder[], n
   };
 }
 
+/** A supplier document must not turn unfinished draft measurements into an order. */
+export function glassSupplierOrderReady(order: Pick<GlassOrder, "lines">) {
+  return order.lines.length > 0 && order.lines.every(line =>
+    Number.isFinite(line.widthMm) && line.widthMm > 0 &&
+    Number.isFinite(line.heightMm) && line.heightMm > 0 &&
+    Number.isInteger(line.quantity) && line.quantity > 0
+  );
+}
+
 export function formatGlassWhatsApp(order: GlassOrder, prices: GlassSupplierPrice[], companyName = ""): string {
   const cost = calcGlassOrderCost(order, prices);
   const lines = [
     companyName ? `*${companyName}*` : "*MARH-LAB Software*",
     "*CAM SİPARİŞİ*",
     `Sipariş: ${order.orderCode}`,
-    order.customerName ? `Müşteri: ${order.customerName}` : "",
+    order.quoteCode ? `İş referansı: ${order.quoteCode}` : "",
     order.projectTitle || order.jobName ? `Proje: ${order.projectTitle || order.jobName}` : "",
     order.deliveryDate ? `Teslim: ${order.deliveryDate}` : "",
     "",
@@ -440,6 +449,7 @@ export function formatGlassWhatsApp(order: GlassOrder, prices: GlassSupplierPric
     ...(order.lines || []).map((line, i) => `${i + 1}) ${line.widthMm} × ${line.heightMm} mm × ${line.quantity} ad • ${line.glassColor} ${line.glassFeature}${line.note ? " • " + line.note : ""}${line.holeNote ? " • Delik: " + line.holeNote : ""} • ${lineM2(line).toFixed(2)} m²`),
     "",
     `Toplam: ${cost.totalQty} adet • ${cost.totalM2.toFixed(2)} m²`,
+    order.notes ? `Sipariş notu: ${order.notes}` : "",
   ];
   return lines.filter((line, index, arr) => line !== "" || arr[index - 1] !== "").join("\n");
 }
