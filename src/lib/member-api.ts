@@ -1,6 +1,7 @@
 // Public and firm-member calls to the admin-audit-log edge function.
 // Public ops need no table grants (legal_info, demo_request, login_failed);
 // member_* ops are verified server-side from the firm's Supabase Auth JWT.
+import type { PlanPackage } from "./plans";
 import { supabase } from "./supabase";
 import { LEGAL_DEFAULTS, mergeLegalInfo, type LegalInfo } from "../config/legal";
 
@@ -46,3 +47,10 @@ export async function memberBootstrap(): Promise<MemberBootstrap> {
 }
 export async function acceptTerms(version: string) { return call({ operation: "member_accept_terms", version }); }
 export async function dismissAnnouncement(id: string) { return call({ operation: "member_dismiss_announcement", id }); }
+
+/** Published package catalog; no member session needed. */
+export async function fetchPublicPackages(): Promise<PlanPackage[]> {
+  const data = await call({ operation: "packages_public" });
+  if (!Array.isArray(data?.packages)) throw new Error("Paket kataloğu alınamadı.");
+  return data.packages.filter((p: PlanPackage) => p.is_active !== false);
+}

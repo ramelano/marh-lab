@@ -64,6 +64,15 @@ export async function handlePublic(op: string, body: Record<string, unknown>, ct
     return ctx.json({ ok: true, legal: { ...LEGAL_DEFAULTS, ...(error || !data ? {} : data) }, fallback: Boolean(error || !data) });
   }
 
+  if (op === "packages_public") {
+    if (!(await ctx.rateLimit("public-packages:" + (await ctx.clientKey()), 60, 30))) return ctx.json({ ok: false, error: "rate_limited" }, 429);
+    const { data, error } = await ctx.service.from("plan_packages")
+      .select("id,name,description,price_label,monthly_price,yearly_price,currency,features,sort_order,is_active,is_custom")
+      .eq("is_active", true).order("sort_order").limit(20);
+    if (error) return ctx.json({ ok: false, error: "packages_unavailable" }, 503);
+    return ctx.json({ ok: true, packages: data || [] });
+  }
+
   if (op === "demo_request") {
     // Honeypot: bots fill the hidden "website" field. Pretend success, store nothing.
     if (text(body.website, 200)) return ctx.json({ ok: true });

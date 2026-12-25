@@ -573,7 +573,7 @@ Deno.serve(async (req) => {
 
     // deno-lint-ignore no-explicit-any
     const extraCtx = (svc: any): Ctx => ({ service: svc, req, json: (value: unknown, status = 200) => json(req, value, status), fail, dbFailure, clientIp: () => clientIp(req), clientKey: () => clientKey(req), rateLimit: (bucket: string, windowSeconds: number, max: number) => rateLimit(svc, bucket, windowSeconds, max), location: () => requestLocation(req), adminActor: configuredUsername });
-    if (["legal_info", "demo_request", "login_failed"].includes(operation) || operation.startsWith("member_")) {
+    if (["legal_info", "packages_public", "demo_request", "login_failed"].includes(operation) || operation.startsWith("member_")) {
       const publicService = serviceClient();
       const handled = (await handlePublic(operation, body, extraCtx(publicService))) || (await handleMember(operation, body, extraCtx(publicService)));
       if (handled) return handled;

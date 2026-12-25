@@ -44,6 +44,13 @@ import { formatCustomerQuoteWhatsApp, formatSiteQuoteWhatsApp, siteWhatsAppHref,
 import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAppHref } from "./lib/phone";
 import { defaultOpeningDirection, giyotinPanelRole, normalizeOpeningDirection, openingFieldLabel, openingOptions, openingSummary, panelFieldLabel, profileCutPlans, surmePanelRole } from "./lib/system-opening";
 import { renameCustomerRecords } from "./lib/customer-rename";
+import { cleanCustomerName, customerNameCollision, customerNameKey, mergeContactAddress, resolveQuoteCustomer } from "./lib/customer-identity";
+import { quoteItemsForSave, validQuoteItems, preserveQuoteState, withQuoteRevision, unpackWorkflowMeta, PRODUCTION_STAGES, projectActions } from "./lib/quote-workflow";
+import { readQuoteDraft, saveQuoteDraft, removeQuoteDraft, type QuoteDraft } from "./lib/quote-draft";
+import { LEGAL_DEFAULTS } from "./config/legal";
+import { downloadPdfFile } from "./lib/glass-order-pdf";
+import { WorkOverview } from "./components/WorkOverview";
+import "./customer-first.css";
 import { formatTabBadge } from "./lib/quote-badge";
 import { generateQuotePdf, printHtmlFallback, printQuoteFallback, shareOrDownloadQuotePdf } from "./lib/quote-pdf";
 import { A4PreviewFit } from "./components/A4PreviewFit";
@@ -1681,7 +1688,7 @@ function normalizeQuoteItem(value: any) {
 
 function normalizeQuote(value: any) {
   if (!value || typeof value !== "object" || Array.isArray(value)) reportAppDataIssue("Teklif kaydı", new Error("Kayıt nesne biçiminde değil; güvenli teklif alanları kullanıldı."));
-  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const source = unpackWorkflowMeta(value && typeof value === "object" && !Array.isArray(value) ? value : {});
   if (source.items !== undefined && !Array.isArray(source.items)) reportAppDataIssue("Teklif kaydı", new Error("Teklif kalemleri dizi değil; boş kalem listesi kullanıldı."));
   return {
     ...source,
@@ -1772,6 +1779,8 @@ export default function App() {
   const [loginUser, setLoginUser] = useState("");
   const [loginPass, setLoginPass] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [loginPasswordVisible, setLoginPasswordVisible] = useState(false);
+  const [loginHelp, setLoginHelp] = useState(false);
   const routeRef = useRef<MarhLabRoute>(defaultMarhLabRoute());
   const historyApplyingRef = useRef(false);
   const routeKey = (route: MarhLabRoute) => `${route.viewMode}|${route.memberTab}|${route.adminSection}|${route.overlay || ""}|${route.adminDrawer ? "1" : "0"}`;
@@ -1785,6 +1794,7 @@ export default function App() {
     setAdminSection(route.adminSection);
     setAdminDrawerOpen(route.adminDrawer);
     setShowLoginModal(route.overlay === "login");
+    if (route.overlay !== "login") { setLoginPasswordVisible(false); setLoginHelp(false); }
     setPdfQuote(route.overlay === "pdf" ? payload?.pdfQuote || null : null);
     setFinanceCustomer(route.overlay === "finance" ? payload?.financeCustomer || null : null);
     setCuttingQuote(route.overlay === "cutting" ? payload?.cuttingQuote || null : null);
@@ -1962,6 +1972,16 @@ export default function App() {
 
   // TEKLİF STÜDYOSU DURUMLARI
   const [editingQuoteId, setEditingQuoteId] = useState(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [draftAvailable, setDraftAvailable] = useState<QuoteDraft | null>(null);
+  const [draftStatus, setDraftStatus] = useState<"idle" | "saved" | "failed">("idle");
+  const draftOwnerRef = useRef("");
+  const [draftReadyFor, setDraftReadyFor] = useState("");
+  const draftResumeRef = useRef(false);
+  const [revisionDialog, setRevisionDialog] = useState<any>(null);
+  const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [newCustomerForm, setNewCustomerForm] = useState({ name: "", phone: "", address: "" });
+  const [newCustomerError, setNewCustomerError] = useState("");
   const [orderCode, setOrderCode] = useState(
     `${DEFAULT_FIRM_SETTINGS.orderPrefix}-${DEFAULT_FIRM_SETTINGS.nextOrderNumber}`
   );
@@ -2001,6 +2021,9 @@ export default function App() {
   const [pdfOutputMode, setPdfOutputMode] = useState<OutputMode>("customer");
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfStatus, setPdfStatus] = useState("");
+  const [preparedPdf, setPreparedPdf] = useState<File | null>(null);
+  const pdfGenerationRef = useRef(0);
+  useEffect(() => { pdfGenerationRef.current++; setPreparedPdf(null); setPdfStatus(""); }, [pdfQuote, pdfIncludePage2, pdfShowWatermark, pdfShowUnitPrices, pdfOutputMode]);
   const [editingCustomerId, setEditingCustomerId] = useState("");
   const [customerEditForm, setCustomerEditForm] = useState({ name: "", phone: "", address: "" });
 
@@ -2172,6 +2195,7 @@ export default function App() {
   const [quoteSearch, setQuoteSearch] = useState("");
   const [quoteSystemFilter, setQuoteSystemFilter] = useState("Tümü");
   const [workshopSettings, setWorkshopSettings] = useState<WorkshopSettings>(() => readWorkshopSettings(DEFAULT_FIRM_SETTINGS.username, DEFAULT_FIRM_SETTINGS));
+  useEffect(() => { pdfGenerationRef.current++; setPreparedPdf(null); setPdfStatus(""); }, [workshopSettings.pdfGlassWhite]);
   const [glassPrices, setGlassPrices] = useState<GlassSupplierPrice[]>(() => readLocalGlassBundle(DEFAULT_FIRM_SETTINGS.username).prices);
   const [glassOrders, setGlassOrders] = useState<GlassOrder[]>(() => readLocalGlassBundle(DEFAULT_FIRM_SETTINGS.username).orders);
   const [glassPayments, setGlassPayments] = useState<GlassOrderPayment[]>(() => readLocalGlassBundle(DEFAULT_FIRM_SETTINGS.username).payments);
@@ -2496,31 +2520,122 @@ export default function App() {
     customUnitPrice,
   ]);
 
-  const effectiveItems = useMemo(() => {
-    const safeBasketItems = Array.isArray(basketItems) ? basketItems.filter((item) => item && typeof item === "object" && !Array.isArray(item)) : [];
-    if (safeBasketItems.length > 0) return safeBasketItems.map(normalizeQuoteItem);
-    return [normalizeQuoteItem(currentDraftItem)];
-  }, [basketItems, currentDraftItem]);
+  // The same committed basket (or the active edited item) powers totals, CAD, PDF and saving.
+  const effectiveItems = useMemo(() => quoteItemsForSave(
+    (Array.isArray(basketItems) ? basketItems : []).filter(item => item && item.id),
+    currentDraftItem, editingItemId,
+  ).map(normalizeQuoteItem), [basketItems, currentDraftItem, editingItemId]);
 
-  const draftSignature = JSON.stringify({ orderCode, projectTitle, customerName, customerPhone, customerAddress, selectedCategory, facadeName, selectedSeriesId, widthCm, heightCm, panels, openingDirection, angleDeg, quantity, glassType, glassColor, aluminumColor, motorized, customUnitPrice, basketItems, discountPercent, vatIncluded, showValidity, validityDays, quoteTerms });
+  const draftValues = { editingQuoteId, editingItemId, orderCode, projectTitle, customerName, customerPhone, customerAddress,
+    selectedArchiveCustomerId: selectedArchiveCustomer?.id || "", selectedCategory, facadeName, selectedSeriesId, widthCm, heightCm,
+    panels, openingDirection, angleDeg, quantity, glassType, glassColor, aluminumColor, motorized, customUnitPrice, basketItems,
+    discountPercent, vatIncluded, showValidity, validityDays, quoteTerms, siteCity, travelCost, teamSize, workDays, profitTier,
+    targetProfit, priceMode, siteMode };
+  const draftSignature = JSON.stringify(draftValues);
   if (draftBaselineRef.current === null) draftBaselineRef.current = draftSignature;
-  const draftIsDirty = memberTab === "studio" && draftBaselineRef.current !== draftSignature;
-  const requestMemberNavigation = (nextTab) => {
-    if (nextTab === memberTab) return;
-    if (draftIsDirty) {
-      setConfirmDialog({ title: "Teklif formundan çıkılsın mı?", message: "Girilen teklif/CAD verileri kaybolabilir. Devam etmek istiyor musunuz?", confirmLabel: "Evet, devam et", onConfirm: () => { draftBaselineRef.current = null; navigateRoute({ viewMode: "member", memberTab: nextTab, overlay: null }); } });
+  const draftIsDirty = draftBaselineRef.current !== draftSignature;
+  const draftUsername = viewMode === "member" && !adminSupportFirm && readAppSession()?.username === firmSettings.username
+    ? firmSettings.username : "";
+
+  const restoreDraftFields = (values: Record<string, any>) => {
+    const setters: Record<string, (value: any) => void> = { editingQuoteId: setEditingQuoteId, editingItemId: setEditingItemId, orderCode: setOrderCode,
+      projectTitle: setProjectTitle, customerName: setCustomerName, customerPhone: setCustomerPhone, customerAddress: setCustomerAddress,
+      selectedCategory: setSelectedCategory, facadeName: setFacadeName, selectedSeriesId: setSelectedSeriesId, widthCm: setWidthCm,
+      heightCm: setHeightCm, panels: setPanels, openingDirection: setOpeningDirection, angleDeg: setAngleDeg, quantity: setQuantity,
+      glassType: setGlassType, glassColor: setGlassColor, aluminumColor: setAluminumColor, motorized: setMotorized, customUnitPrice: setCustomUnitPrice,
+      basketItems: setBasketItems, discountPercent: setDiscountPercent, vatIncluded: setVatIncluded, showValidity: setShowValidity,
+      validityDays: setValidityDays, quoteTerms: setQuoteTerms, siteCity: setSiteCity, travelCost: setTravelCost, teamSize: setTeamSize,
+      workDays: setWorkDays, profitTier: setProfitTier, targetProfit: setTargetProfit, priceMode: setPriceMode, siteMode: setSiteMode };
+    Object.entries(setters).forEach(([k, setter]) => { if (Object.prototype.hasOwnProperty.call(values, k)) setter(values[k]); });
+    setSelectedArchiveCustomer(customers.find(c => c.id === values.selectedArchiveCustomerId) || null);
+  };
+  const clearDraftFields = (prefillCustomer?: any) => {
+    const system = SYSTEM_SERIES.find(s => s.id === "giosafe-giyotin") || SYSTEM_SERIES[0];
+    const nextCode = nextAvailableOrderCode();
+    restoreDraftFields({ editingQuoteId: null, editingItemId: null, orderCode: nextCode, projectTitle: system.shortName,
+      customerName: prefillCustomer?.name || "", customerPhone: prefillCustomer?.phone || "", customerAddress: prefillCustomer?.address || prefillCustomer?.addresses?.[0] || "",
+      selectedCategory: system.category, facadeName: "1. Salon Balkonu", selectedSeriesId: system.id, widthCm: 0, heightCm: 0,
+      panels: 3, openingDirection: defaultOpeningDirection(system.mechType), angleDeg: 0, quantity: 1, glassType: "4+12+4",
+      glassColor: "Şeffaf+Füme", aluminumColor: "Antrasit Gri", motorized: system.mechType === "giyotin", customUnitPrice: system.defaultUnitPrice,
+      basketItems: [], discountPercent: 0, vatIncluded: workshopSettings.vatOnProjects, showValidity: true, validityDays: 7,
+      quoteTerms: firmSettings.termsTemplate, siteCity: firmSettings.cityTariffs?.[0]?.city || "Merkez", travelCost: 0, teamSize: 2,
+      workDays: 1, profitTier: "retail", targetProfit: 0, priceMode: "unit", siteMode: false });
+    setSelectedArchiveCustomer(prefillCustomer || null);
+    draftBaselineRef.current = null;
+  };
+  // Bind draft handling to the signed-in company, and reset old form state on account changes.
+  useEffect(() => {
+    if (!draftUsername) {
+      draftOwnerRef.current = ""; setDraftReadyFor(""); draftResumeRef.current = false; setDraftAvailable(null); setDraftStatus("idle");
       return;
     }
+    if (draftOwnerRef.current === draftUsername) return;
+    draftOwnerRef.current = draftUsername;
+    setDraftReadyFor(draftUsername);
+    draftResumeRef.current = false;
+    clearDraftFields();
+    const stored = readQuoteDraft(localStorage, draftUsername);
+    setDraftAvailable(stored);
+    setDraftStatus(stored ? "saved" : "idle");
+    // Direct links to the studio resume the local draft automatically.
+    if (stored && memberTab === "studio") {
+      restoreDraftFields(stored.values);
+      draftResumeRef.current = true;
+      draftBaselineRef.current = "restored";
+    }
+  }, [draftUsername]);
+  const resumeSavedDraft = () => {
+    if (!draftAvailable || draftAvailable.username !== draftUsername) return;
+    restoreDraftFields(draftAvailable.values);
+    draftResumeRef.current = true;
+    draftBaselineRef.current = "restored";
+    navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
+    showToast("Kaydedilmiş taslak geri yüklendi.");
+  };
+  useEffect(() => {
+    if (memberTab === "studio" && draftReadyFor === draftUsername && draftAvailable && !draftResumeRef.current) resumeSavedDraft();
+  }, [memberTab, draftReadyFor, draftAvailable]);
+  const persistDraft = () => {
+    if (!draftUsername || draftReadyFor !== draftUsername || draftOwnerRef.current !== draftUsername || (!draftResumeRef.current && draftAvailable) || !draftIsDirty) return true;
+    const ok = saveQuoteDraft(localStorage, draftUsername, draftValues);
+    setDraftStatus(ok ? "saved" : "failed");
+    return ok;
+  };
+  useEffect(() => {
+    if (memberTab !== "studio" || !draftUsername || draftReadyFor !== draftUsername || draftOwnerRef.current !== draftUsername || !draftIsDirty || (!draftResumeRef.current && draftAvailable)) return;
+    persistDraft();
+  }, [draftSignature, memberTab, draftUsername, draftReadyFor, draftAvailable]);
+  useEffect(() => {
+    if (!draftUsername || !draftIsDirty || memberTab !== "studio" || draftStatus !== "failed") return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draftUsername, draftIsDirty, memberTab, draftStatus]);
+  const discardStoredDraft = () => {
+    if (draftUsername) removeQuoteDraft(localStorage, draftUsername);
+    setDraftAvailable(null); setDraftStatus("idle"); draftResumeRef.current = true;
     draftBaselineRef.current = null;
-    if (nextTab === "pending") setQuoteStatusFilter("pending");
-    if (nextTab === "approved") setQuoteStatusFilter("approved");
-    navigateRoute({ viewMode: "member", memberTab: nextTab, overlay: null });
+  };
+  const requestMemberNavigation = (nextTab) => {
+    if (nextTab === memberTab) return;
+    const go = () => {
+      if (nextTab === "pending") setQuoteStatusFilter("pending");
+      if (nextTab === "approved") setQuoteStatusFilter("approved");
+      navigateRoute({ viewMode: "member", memberTab: nextTab, overlay: null });
+    };
+    if (memberTab === "studio" && draftIsDirty && !persistDraft()) {
+      setConfirmDialog({ title: "Taslak bu cihazda saklanamadı", message: "Tarayıcı depolaması dolu veya kapalı. Önce teklifinizi kaydetmeniz önerilir.", confirmLabel: "Yine de ayrıl", onConfirm: go });
+      return;
+    }
+    if (nextTab === "studio" && draftAvailable && !draftResumeRef.current) { resumeSavedDraft(); return; }
+    go();
   };
   const navigateFromMobileDock = (nextTab) => {
     if (nextTab === memberTab) { closeOverlay(); return; }
     requestMemberNavigation(nextTab);
   };
   const openLoginModal = () => {
+    setLoginPasswordVisible(false); setLoginHelp(false);
     const remembered = readRememberedUsername();
     if (remembered) setLoginUser(remembered);
     setRememberLogin(Boolean(remembered));
@@ -2537,7 +2652,7 @@ export default function App() {
   };
   const calcQuoteTotals = (items, discount = 0, vat = false) => calcQuoteTotalsPure(items, discount, vat, firmSettings.vatRate);
 
-  const quoteTotal = (q) => calcQuoteTotals(Array.isArray(q?.items) ? q.items : [], q?.discountPercent, q?.vatIncluded).grandTotal;
+  const quoteTotal = (q) => calcQuoteTotalsPure(Array.isArray(q?.items) ? q.items : [], q?.discountPercent, q?.vatIncluded, q?.vatRate ?? firmSettings.vatRate).grandTotal;
   const openGlassOrderFromQuote = (quote) => {
     if (!quote?.id) return;
     const existing = findLiveGlassOrderForQuote(glassOrders, quote.id);
@@ -2560,8 +2675,8 @@ export default function App() {
   };
 
   const financialSummary = useMemo(() => {
-    return calcQuoteTotals(effectiveItems, discountPercent, vatIncluded);
-  }, [effectiveItems, discountPercent, vatIncluded, firmSettings.vatRate]);
+    return calcQuoteTotalsPure(effectiveItems, discountPercent, vatIncluded, quotes.find(q => q.id === editingQuoteId)?.vatRate ?? firmSettings.vatRate);
+  }, [effectiveItems, discountPercent, vatIncluded, firmSettings.vatRate, quotes, editingQuoteId]);
 
   const matchingCustomers = useMemo(() => {
     const q = customerName.trim().toLocaleLowerCase("tr");
@@ -2569,7 +2684,7 @@ export default function App() {
     return customers.filter(
       (c) =>
         c.name.toLocaleLowerCase("tr").includes(q) ||
-        c.phone.replace(/\s+/g, "").includes(q.replace(/\s+/g, ""))
+        String(c.phone || "").replace(/\s+/g, "").includes(q.replace(/\s+/g, ""))
     );
   }, [customerName, customers, selectedArchiveCustomer]);
 
@@ -2845,139 +2960,94 @@ export default function App() {
   };
 
   const resetForNewQuote = (prefillCustomer = null) => {
-    const nextCode = nextAvailableOrderCode();
-    setEditingQuoteId(null);
-    setOrderCode(nextCode);
-    setBasketItems([]);
-    setFacadeName("1. Salon Balkonu");
-    setAngleDeg(0);
-    setDiscountPercent(0);
-    if (prefillCustomer) {
-      setCustomerName(prefillCustomer.name);
-      setCustomerPhone(prefillCustomer.phone);
-      setCustomerAddress("");
-      setSelectedArchiveCustomer(prefillCustomer);
-      showToast(`${prefillCustomer.name} için yeni şantiye teklifi başlatıldı.`);
-    } else {
-      setCustomerName("");
-      setCustomerPhone("");
-      setCustomerAddress("");
-      setSelectedArchiveCustomer(null);
-      showToast(`Yeni teklif formu hazırlandı (${nextCode}).`);
+    const start = () => {
+      discardStoredDraft();
+      clearDraftFields(prefillCustomer);
+      navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
+      showToast(prefillCustomer ? `${prefillCustomer.name} için yeni teklif başlatıldı.` : "Yeni teklif formu hazırlandı.");
+    };
+    if ((draftIsDirty && memberTab === "studio") || (draftIsDirty && draftStatus === "saved") || (draftAvailable && !draftResumeRef.current)) {
+      setConfirmDialog({ title: "Yeni teklif oluşturulsun mu?", message: "Mevcut kaydedilmemiş taslağın yerine yeni teklif başlayacak. Taslağı saklamak için önce teklif olarak kaydedin.", confirmLabel: "Taslağı bırak, yeni teklif aç", onConfirm: start });
+      return;
     }
-    navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
+    start();
   };
 
   const addCurrentFacadeToBasket = () => {
+    if (!validQuoteItems([currentDraftItem])) { showToast("Hata: Pozitif ölçü, kanat ve adet; geçerli birim fiyat girin."); return; }
     const nextIndex = basketItems.length + 1;
-    const itemToAdd = {
-      ...currentDraftItem,
-      id: `item-${Date.now()}`,
-      facadeName: facadeName.trim() || `${nextIndex}. Cephe / Balkon`,
-    };
-    setBasketItems((prev) => [...prev, itemToAdd]);
-    setFacadeName(`${nextIndex + 1}. Cephe / Balkon`);
-    showToast(`"${itemToAdd.facadeName}" teklif sepetine eklendi.`);
+    const item = { ...currentDraftItem, id: editingItemId || (crypto.randomUUID?.() || `item-${Date.now()}-${Math.random()}`),
+      facadeName: facadeName.trim() || `${nextIndex}. Cephe / Balkon` };
+    setBasketItems(prev => editingItemId ? prev.map(it => it.id === editingItemId ? item : it) : [...prev, item]);
+    setEditingItemId(null);
+    setFacadeName(`${editingItemId ? basketItems.length + 1 : nextIndex + 1}. Cephe / Balkon`);
+    showToast(editingItemId ? "Teklif kalemi güncellendi." : `"${item.facadeName}" teklif sepetine eklendi.`);
   };
 
   const upsertCustomerInArchive = (name, phone, address) => {
-    const cleanName = name.trim();
-    if (!cleanName) return;
-    setCustomers((prev) => {
-      const existingIdx = prev.findIndex(
-        (c) => c.name.toLocaleLowerCase("tr") === cleanName.toLocaleLowerCase("tr")
-      );
-      if (existingIdx >= 0) {
-        const updated = [...prev];
-        const curr = updated[existingIdx];
-        const currentAddresses = Array.isArray(curr.addresses) ? curr.addresses : [];
-        const nextAddresses = address && !currentAddresses.includes(address)
-          ? [...currentAddresses, address]
-          : currentAddresses;
-        updated[existingIdx] = {
-          ...curr,
-          phone: persistPhone(phone) || persistPhone(curr.phone) || phone || curr.phone,
-          addresses: nextAddresses,
-        };
-        return updated;
-      }
-      return [
-        ...prev,
-        {
-          id: `c-${Date.now()}`,
-          name: cleanName,
-          phone: persistPhone(phone) || phone || "",
-          addresses: address ? [address] : [],
-        },
-      ];
+    const cleanName = cleanCustomerName(name);
+    setCustomers(prev => {
+      const existing = prev.find(c => customerNameKey(c.name) === customerNameKey(cleanName));
+      if (existing) return prev.map(c => c.id === existing.id ? mergeContactAddress(c, phone, address) : c);
+      return [{ id: crypto.randomUUID?.() || `c-${Date.now()}-${Math.random()}`, name: cleanName, phone: persistPhone(phone), addresses: address ? [address] : [], address: address || "" }, ...prev];
     });
+  };
+  const createStandaloneCustomer = () => {
+    const name = cleanCustomerName(newCustomerForm.name);
+    if (customerNameCollision(customers, name)) { setNewCustomerError("Bu isim kullanılıyor. Müşteriyi ayırt etmek için firma veya ilçe ekleyin."); return; }
+    const checked = resolveQuoteCustomer(customers, { name, phone: newCustomerForm.phone });
+    if (checked.error) { setNewCustomerError(checked.error); return; }
+    upsertCustomerInArchive(name, checked.phone, newCustomerForm.address.trim());
+    setNewCustomerForm({ name: "", phone: "", address: "" }); setNewCustomerOpen(false); setNewCustomerError("");
+    showToast("Yeni müşteri kartı oluşturuldu.");
   };
 
   const buildQuoteObject = (targetStatus) => {
-    const finalCustomerName = customerName.trim() || "Sayın Müşteri";
-    const sameDraft = basketItems.some((it) => it.facadeName === currentDraftItem.facadeName && it.widthCm === currentDraftItem.widthCm && it.heightCm === currentDraftItem.heightCm && it.unitPrice === currentDraftItem.unitPrice);
-    const itemsToSave = basketItems.length > 0 ? (sameDraft ? basketItems : [...basketItems, { ...currentDraftItem, id: `item-${Date.now()}` }]) : [currentDraftItem];
-    return {
-      id: editingQuoteId || `q-${Date.now()}`,
-      orderCode,
-      date: new Date().toLocaleDateString("tr-TR", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      }),
+    const existing = quotes.find(q => q.id === editingQuoteId || (editingQuoteId && String(q.orderCode) === String(orderCode)));
+    const itemsToSave = effectiveItems.map((item, idx) => ({
+      ...item, id: item.id === "draft-current" ? existing?.items?.[idx]?.id || `item-${Date.now()}-${idx}` : item.id
+    }));
+    return preserveQuoteState(existing, {
+      id: existing?.id || editingQuoteId || (crypto.randomUUID?.() || `q-${Date.now()}`),
+      orderCode: orderCode.trim(),
+      date: new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" }),
       projectTitle: projectTitle.trim() || activeSeriesObj.shortName,
-      customerName: finalCustomerName,
-      customerPhone: persistPhone(customerPhone) || customerPhone.trim(),
-      customerAddress: customerAddress.trim(),
-      status: targetStatus,
-      productionStage: "Üretimde",
-      vatIncluded,
-      showValidity,
-      validityDays,
-      discountPercent: Number(discountPercent) || 0,
-      terms: quoteTerms,
-      items: itemsToSave,
-      deliveryDate: editingQuoteId ? readQuoteDeliveryDate(quotes.find((quote) => quote.id === editingQuoteId) || {}) : "",
-    };
+      customerName: cleanCustomerName(customerName) || "Sayın Müşteri",
+      customerPhone: persistPhone(customerPhone),
+      customerAddress: customerAddress.trim(), vatIncluded, vatRate: existing?.vatRate ?? firmSettings.vatRate,
+      showValidity, validityDays, discountPercent: Number(discountPercent) || 0, terms: quoteTerms, items: itemsToSave,
+      siteCity, travelCost, teamSize, workDays,
+    }, targetStatus);
   };
 
   const saveQuote = (targetStatus) => {
-    const qObj = buildQuoteObject(targetStatus);
-    const duplicateCode = [...quotes, ...trash.map((entry) => entry.data).filter(Boolean)].some((quote) =>
+    const existing = quotes.find(q => q.id === editingQuoteId || (editingQuoteId && String(q.orderCode) === String(orderCode)));
+    if (editingQuoteId && !existing) { showToast("Hata: Düzenlenen teklif artık bulunamadı. Yeni teklif oluşturun."); return; }
+    const contact = resolveQuoteCustomer(customers, { name: customerName, phone: customerPhone, selectedId: selectedArchiveCustomer?.id, previousName: existing?.customerName, previousPhone: existing?.customerPhone });
+    if (contact.error) { showToast("Hata: " + contact.error); return; }
+    const qObj = withQuoteRevision(existing, { ...buildQuoteObject(targetStatus), customerName: contact.name, customerPhone: contact.phone });
+    const duplicateCode = [...quotes, ...trash.map(entry => entry.data).filter(Boolean)].some(quote =>
       quote.id !== qObj.id && String(quote.orderCode || "").trim().toLocaleLowerCase("tr") === String(qObj.orderCode || "").trim().toLocaleLowerCase("tr")
     );
-    if (!qObj.orderCode.trim() || duplicateCode) {
-      showToast(duplicateCode ? "Bu sipariş kodu kullanılmış. Yeni ve benzersiz bir kod girin." : "Sipariş kodu boş bırakılamaz.");
-      return;
+    if (!qObj.orderCode || duplicateCode) { showToast(duplicateCode ? "Bu sipariş kodu kullanılmış. Yeni ve benzersiz bir kod girin." : "Sipariş kodu boş bırakılamaz."); return; }
+    if (existing && existing.orderCode !== qObj.orderCode) { showToast("Hata: Mevcut teklifin sipariş kodu değiştirilemez. Bağlı ödeme ve sipariş kayıtları korunur."); return; }
+    if (existing && customerNameKey(existing.customerName) !== customerNameKey(qObj.customerName)) { showToast("Hata: Kayıtlı teklifin müşterisini değiştiremezsiniz. Yeni müşteriye yeni teklif açın."); return; }
+    if (!validQuoteItems(qObj.items) || !Number.isFinite(qObj.discountPercent) || qObj.discountPercent < 0 || qObj.discountPercent > 60) {
+      showToast("Hata: Ölçü, kanat, adet, fiyat ve %0–60 iskonto değerlerini kontrol edin."); return;
     }
     upsertCustomerInArchive(qObj.customerName, qObj.customerPhone, qObj.customerAddress);
-
-    setQuotes((prev) => {
-      const idx = prev.findIndex((item) => item.id === qObj.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = qObj;
-        return copy;
-      }
-      return [qObj, ...prev];
-    });
-
+    setQuotes(prev => prev.some(q => q.id === qObj.id) ? prev.map(q => q.id === qObj.id ? qObj : q) : [qObj, ...prev]);
     if (!editingQuoteId) {
       const savedNumber = Number(String(qObj.orderCode).match(/(\d+)\s*$/)?.[1] || 0);
-      setFirmSettings((prev) => ({
-        ...prev,
-        nextOrderNumber: Math.max(Number(prev.nextOrderNumber || 1), savedNumber + 1),
-      }));
-      setWorkshopSettings((prev) => ({ ...prev, projectCodeNext: Math.max(Number(prev.projectCodeNext || 1), savedNumber + 1) }));
-      setOrderCode(nextAvailableOrderCode([...quotes, qObj], trash, Math.max(Number(firmSettings.nextOrderNumber || 1), savedNumber + 1)));
+      setFirmSettings(prev => ({ ...prev, nextOrderNumber: Math.max(Number(prev.nextOrderNumber || 1), savedNumber + 1) }));
+      setWorkshopSettings(prev => ({ ...prev, projectCodeNext: Math.max(Number(prev.projectCodeNext || 1), savedNumber + 1) }));
     }
-
+    discardStoredDraft();
+    setEditingQuoteId(qObj.id); setEditingItemId(null); setBasketItems(qObj.items); setCustomerName(qObj.customerName); setCustomerPhone(qObj.customerPhone);
     draftBaselineRef.current = null;
-    if (targetStatus === "pending") {
-      showToast(`${qObj.orderCode} Provizyonda Bekleyenler listesine kaydedildi.`);
-    } else {
-      showToast(`✅ ${qObj.orderCode} onaylandı ve Onaylananlar sekmesine işlendi!`);
-    }
+    setQuoteStatusFilter(targetStatus === "approved" ? "approved" : "pending");
+    navigateRoute({ viewMode: "member", memberTab: targetStatus === "approved" ? "approved" : "pending", overlay: null });
+    showToast(targetStatus === "pending" ? `${qObj.orderCode} bekleyen tekliflere kaydedildi.` : `${qObj.orderCode} onaylandı.`);
   };
 
   const openPdfPreview = (quote) => {
@@ -2985,49 +3055,47 @@ export default function App() {
     navigateRoute({ viewMode: "member", overlay: "pdf" }, { pdfQuote: quote });
   };
   const openCurrentInPdf = () => {
+    if (!validQuoteItems(effectiveItems)) { showToast("Hata: Önizleme için geçerli ölçü ve adet girin."); return; }
     const previewObj = buildQuoteObject("preview");
     setPdfIncludePage2(false);
     openPdfPreview(previewObj);
   };
 
-  const copyWhatsAppSummary = () => {
+  const copyWhatsAppSummary = async () => {
     const qObj = buildQuoteObject("preview");
     const text = pdfOutputMode === "site"
       ? formatSiteQuoteWhatsApp({ ...qObj, deliveryDate: readQuoteDeliveryDate(qObj) }, firmSettings.companyName)
       : formatCustomerQuoteWhatsApp(qObj, firmSettings.companyName, financialSummary.grandTotal, vatIncluded, financialSummary.totalArea);
-    navigator.clipboard?.writeText(text);
-    showToast(pdfOutputMode === "site" ? "Şantiye özeti panoya kopyalandı." : "WhatsApp teklif özeti panoya kopyalandı!");
+    try {
+      if (!navigator.clipboard) throw new Error("Pano kullanılamıyor");
+      await navigator.clipboard.writeText(text);
+      showToast(pdfOutputMode === "site" ? "Şantiye özeti panoya kopyalandı." : "WhatsApp teklif özeti panoya kopyalandı!");
+    } catch { showToast("Hata: Özeti panoya kopyalayamadık. PDF önizlemesindeki WhatsApp özeti bağlantısını kullanın."); }
   };
 
   const whatsappHref = (q) => pdfOutputMode === "site"
     ? siteWhatsAppHref({ ...q, customerPhone: persistPhone(q.customerPhone) || q.customerPhone, deliveryDate: readQuoteDeliveryDate(q) }, firmSettings.companyName || "")
-    : customerWhatsAppHref(q.customerPhone, `${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`);
+    : customerWhatsAppHref(q.customerPhone, formatCustomerQuoteWhatsApp(q, firmSettings.companyName, quoteTotal(q), Boolean(q.vatIncluded), calcQuoteTotalsPure(q.items || []).totalArea));
   const exportQuotePdfNow = async () => {
     if (pdfBusy) return;
     setPdfBusy(true);
-    setPdfStatus("PDF hazırlanıyor…");
     try {
-      const result = await generateQuotePdf(pdfQuote?.orderCode);
-      const mode = await shareOrDownloadQuotePdf(result.file);
-      if (mode === "cancelled") {
-        setPdfStatus("");
+      if (!preparedPdf) {
+        setPdfStatus("PDF hazırlanıyor…");
+        const generation = pdfGenerationRef.current;
+        const result = await generateQuotePdf(pdfQuote?.orderCode);
+        if (generation !== pdfGenerationRef.current) { setPdfStatus("PDF ayarları değişti; yeniden hazırlayın."); return; }
+        setPreparedPdf(result.file);
+        setPdfStatus("PDF hazır. Paylaş veya indir düğmesini seçin.");
         return;
       }
-      setPdfStatus(mode === "shared" ? "PDF paylaşıldı." : "PDF indirildi.");
-      showToast(mode === "shared" ? "Teklif PDF paylaşıldı." : "Teklif PDF indirildi. Gerekirse yazdırabilirsiniz.");
+      const mode = await shareOrDownloadQuotePdf(preparedPdf);
+      if (mode === "cancelled") { setPdfStatus("Paylaşım iptal edildi. PDF hâlâ hazır."); return; }
+      setPdfStatus(mode === "shared" ? "PDF paylaşım ekranı tamamlandı." : "PDF indirildi. WhatsApp'ta belge olarak ekleyebilirsiniz.");
     } catch (error) {
-      try {
-        printQuoteFallback();
-        setPdfStatus("Yazdırma penceresi açıldı.");
-        showToast("PDF üretilemedi; yazdırma penceresi açıldı.");
-      } catch {
-        setPdfStatus("PDF kaydedilemedi. Lütfen tekrar deneyin.");
-        showToast("Yazdır / PDF kaydet tamamlanamadı.");
-        reportAppDataIssue("Teklif PDF", error);
-      }
-    } finally {
-      setPdfBusy(false);
-    }
+      setPdfStatus("PDF oluşturulamadı. Yazdır seçeneğini kullanın.");
+      reportAppDataIssue("Teklif PDF", error);
+    } finally { setPdfBusy(false); }
   };
   const exportBackup = () => {
     const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
@@ -3072,8 +3140,17 @@ export default function App() {
     reader.readAsText(file);
   };
 
-  const loadQuoteIntoStudio = (q) => {
+  const loadQuoteIntoStudio = (q, confirmed = false) => {
+    if (!confirmed && (draftIsDirty || (draftAvailable && !draftResumeRef.current))) {
+      setConfirmDialog({ title: "Başka teklif düzenlensin mi?", message: "Mevcut kaydedilmemiş taslağın yerine seçili teklif açılacak.", confirmLabel: "Seçili teklifi aç", onConfirm: () => loadQuoteIntoStudio(q, true) });
+      return;
+    }
+    discardStoredDraft();
     setEditingQuoteId(q.id);
+    setSelectedArchiveCustomer(customers.find(c => customerNameKey(c.name) === customerNameKey(q.customerName)) || null);
+    setSiteMode(false); setPriceMode("unit"); setProfitTier("retail"); setTargetProfit(0);
+    setSiteCity(q.siteCity || firmSettings.cityTariffs?.[0]?.city || "Merkez");
+    setTravelCost(Number(q.travelCost) || 0); setTeamSize(Number(q.teamSize) || 2); setWorkDays(Number(q.workDays) || 1);
     setOrderCode(q.orderCode);
     setProjectTitle(q.projectTitle);
     setCustomerName(q.customerName);
@@ -3085,8 +3162,11 @@ export default function App() {
     setDiscountPercent(q.discountPercent || 0);
     setQuoteTerms(q.terms || firmSettings.termsTemplate);
     setBasketItems(q.items || []);
+    setEditingItemId(q.items?.[0]?.id || null);
     if (q.items?.[0]) {
       const first = q.items[0];
+      setFacadeName(first.facadeName);
+      setSelectedCategory(SYSTEM_SERIES.find(series => series.id === first.seriesId)?.category || "Giyotin");
       setSelectedSeriesId(first.seriesId || "alya-katlanir");
       setWidthCm(first.widthCm);
       setHeightCm(first.heightCm);
@@ -3107,7 +3187,7 @@ export default function App() {
 
   const approvePendingQuote = (quoteId) => {
     setQuotes((prev) =>
-      prev.map((q) => (q.id === quoteId ? { ...q, status: "approved", productionStage: "Üretimde" } : q))
+      prev.map((q) => (q.id === quoteId ? { ...q, status: "approved", productionStage: q.productionStage || "Üretimde" } : q))
     );
     showToast("✅ Teklif onaylandı ve Onaylananlar sekmesine taşındı!");
   };
@@ -3318,7 +3398,7 @@ export default function App() {
 
   const pdfTotals = useMemo(() => {
     if (!pdfQuote) return null;
-    return calcQuoteTotals(Array.isArray(pdfQuote.items) ? pdfQuote.items : [], pdfQuote.discountPercent, pdfQuote.vatIncluded);
+    return calcQuoteTotalsPure(Array.isArray(pdfQuote.items) ? pdfQuote.items : [], pdfQuote.discountPercent, pdfQuote.vatIncluded, pdfQuote.vatRate ?? firmSettings.vatRate);
   }, [pdfQuote, firmSettings.vatRate]);
 
   const activeShowcase = SHOWCASE_SYSTEMS[showcaseIndex] || SHOWCASE_SYSTEMS[0];
@@ -3462,6 +3542,11 @@ export default function App() {
       )}
 
       {viewMode === "member" && !adminSupportFirm && memberGate.status === "needs_terms" && <TermsGate busy={Boolean(memberGate.busy)} error={memberGate.error} previousVersion={memberGate.previous} onAccept={() => { void acceptCurrentTerms(); }} onLogout={() => navigateRoute({ overlay: "logout" })} />}
+      {revisionDialog && viewMode === "member" && <div className="cf-modal-backdrop" onClick={() => setRevisionDialog(null)}><section className="cf-panel cf-modal" role="dialog" aria-modal="true" aria-label="Teklif revizyon geçmişi" onClick={e => e.stopPropagation()}>
+        <div className="cf-modal-head"><div><h2>{revisionDialog.orderCode} · Revizyon geçmişi</h2><p>Güncel revizyon: {revisionDialog.revision || 1}. Önceki sürümler yalnız görüntülenir; güncel kayıtlarınızı değiştirmez.</p></div><button type="button" className="cf-ghost" aria-label="Kapat" onClick={() => setRevisionDialog(null)}><X size={18}/></button></div>
+        {!(revisionDialog.revisions || []).length && <p>Henüz önceki sürüm yok.</p>}
+        {(revisionDialog.revisions || []).map((r, i) => <div className="cf-revision" key={i}><div><strong>Revizyon {r.number}</strong><small>{new Date(r.at).toLocaleString("tr-TR")}</small></div><b>{formatMoney(quoteTotal(r.snapshot))}</b><button type="button" className="cf-ghost" onClick={() => { setRevisionDialog(null); openPdfPreview({ ...revisionDialog, ...r.snapshot, orderCode: (r.snapshot.orderCode || revisionDialog.orderCode) + "-R" + r.number }); }}>PDF önizle</button></div>)}
+      </section></div>}
       {demoDialogOpen && <DemoRequestDialog onClose={() => setDemoDialogOpen(false)} />}
       {legalDoc && <LegalPage doc={legalDoc} onClose={closeLegal} />}
       {viewMode !== "admin" && <CookieBanner />}
@@ -3609,7 +3694,7 @@ export default function App() {
                   </button>}
                   {memberTab !== "home" && isQuoteSection ? (
                     <>
-                      <button type="button" onClick={() => { if (draftIsDirty) { setConfirmDialog({ title: "Yeni teklif başlatılsın mı?", message: "Mevcut teklif/CAD formundaki veriler kaybolabilir.", confirmLabel: "Evet, yeni teklif", onConfirm: () => resetForNewQuote() }); } else resetForNewQuote(); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition">
+                      <button type="button" onClick={() => resetForNewQuote()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition">
                         <Plus className="w-3.5 h-3.5" /> Yeni Teklif / CAD
                       </button>
                       <button type="button" onClick={() => requestMemberNavigation("studio")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "studio" ? "is-active bg-slate-800 text-amber-300" : "text-slate-300 hover:bg-slate-800/70"}`}>
@@ -3768,6 +3853,10 @@ export default function App() {
                   </div>
                 </div>
 
+                {((draftAvailable && !draftResumeRef.current) || (draftIsDirty && draftStatus === "saved")) && <div className="cf-draft-card">
+                  <div><strong>Tamamlanmamış teklifiniz var</strong><p>{draftAvailable?.values.customerName || customerName || "Yeni teklif"} · Bu cihazda saklanıyor</p></div>
+                  <button type="button" className="cf-primary" onClick={() => draftAvailable && !draftResumeRef.current ? resumeSavedDraft() : requestMemberNavigation("studio")}>Taslağa devam et <ArrowRight size={16} /></button>
+                </div>}
                 <section className="member-home-section" aria-labelledby="member-home-kpi-label">
                   <div id="member-home-kpi-label" className="member-home-section-label">Özet</div>
                   {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
@@ -3784,6 +3873,7 @@ export default function App() {
                   )}
                 </section>
 
+                <WorkOverview quotes={quotes} today={todayDate} onOpen={(tab, stage) => { if (stage) setApprovedStage(stage); requestMemberNavigation(tab); }} />
                 <section className="member-home-activity lg-glass lg-refract" aria-labelledby="member-home-activity-label">
                   <h2 id="member-home-activity-label">Son Hareketler</h2>
                   {homeGlance.recent.length === 0 ? (
@@ -3852,6 +3942,8 @@ export default function App() {
                     </span>
                   </div>
 
+                  {draftAvailable && !draftResumeRef.current ? <div className="cf-draft-card"><div><strong>Bu cihazda eski taslak var</strong><p>Devam etmek için taslağı geri yükleyin veya yeni teklif açın.</p></div><button type="button" className="cf-primary" onClick={resumeSavedDraft}>Geri yükle</button><button type="button" className="cf-ghost" onClick={() => resetForNewQuote()}>Yeni teklif</button></div> : <div className="cf-draft-status" role="status">{draftStatus === "failed" ? "⚠ Taslak cihazda saklanamadı; teklifinizi kaydedin." : draftStatus === "saved" ? "✓ Taslak bu cihazda otomatik saklanıyor" : "Taslak değişiklik yaptığınızda otomatik saklanır."}
+                    {editingQuoteId && <button type="button" className="cf-text-link" onClick={() => setRevisionDialog(quotes.find(q => q.id === editingQuoteId))}>Revizyon geçmişi</button>}</div>}
                   {/* Cam Balkon Kategori Hapları */}
                   <div className="flex flex-wrap gap-1.5">
                     {SYSTEM_CATEGORIES.map((cat) => (
@@ -3881,6 +3973,7 @@ export default function App() {
                       <input
                         type="text"
                         value={orderCode}
+                        readOnly={Boolean(editingQuoteId)}
                         onChange={(e) => setOrderCode(e.target.value)}
                         className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-bold text-white focus:border-amber-500 focus:outline-none"
                       />
@@ -4203,7 +4296,7 @@ export default function App() {
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300 transition"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Cephe / Sistem Sepete Ekle
+                        {editingItemId ? "Düzenlenen Kalemi Güncelle" : "Cephe / Sistem Sepete Ekle"}
                       </button>
                     </div>
                   </div>
@@ -4214,8 +4307,8 @@ export default function App() {
                     <div className="bg-slate-950/80 border border-amber-500/30 rounded-2xl p-3.5 space-y-2">
                       <div className="text-[11px] font-bold text-amber-400 uppercase">
                         Teklif Sepetindeki Cepheler ({basketItems.length} Kalem)
-                      </div>
-                      {basketItems.map((it, idx) => {
+                      </div><p className="text-xs text-slate-300">{editingItemId ? "Düzenlenen kalemin değişiklikleri toplam ve PDF’ye anında yansır." : "Yeni cepheyi teklif toplamına dahil etmek için sepete ekleyin."}</p>
+                      {effectiveItems.map((it, idx) => {
                         const rowM2 = (it.widthCm * it.heightCm * it.quantity) / 10000;
                         const rowTotal = Math.round(rowM2 * it.unitPrice);
                         return (
@@ -4236,14 +4329,14 @@ export default function App() {
                               <span className="font-bold text-amber-400">
                                 ₺{rowTotal.toLocaleString("tr-TR")}
                               </span>
-                              <button type="button" onClick={() => { setEditingQuoteId(it.id); setFacadeName(it.facadeName); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity||1); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); setBasketItems(prev=>prev.filter(x=>x.id!==it.id)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
+                              <button type="button" onClick={() => { if (editingItemId && editingItemId !== it.id) setBasketItems(prev => prev.map(row => row.id === editingItemId ? { ...currentDraftItem, id: row.id } : row)); setEditingItemId(it.id); setFacadeName(it.facadeName); setSelectedCategory(SYSTEM_SERIES.find(series => series.id === it.seriesId)?.category || selectedCategory); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity||1); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDialog({
                                   title: "Teklif Kalemini Sil",
                                   message: `${it.facadeName} (${Number(it.widthCm) * 10}×${Number(it.heightCm) * 10} mm) kalemi teklif sepetinden silinsin mi?`,
                                   confirmLabel: "Evet, Kalemi Sil",
-                                  onConfirm: () => setBasketItems((prev) => prev.filter((x) => x.id !== it.id)),
+                                  onConfirm: () => { setBasketItems(prev => prev.filter(x => x.id !== it.id)); if (editingItemId === it.id) setEditingItemId(null); if (basketItems.length === 1) { setWidthCm(0); setHeightCm(0); } },
                                 })}
                                 className="text-rose-400 hover:text-rose-300 p-1"
                               >
@@ -4735,7 +4828,7 @@ export default function App() {
                   {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!approvedQuotes.length} build={() => quotesExportSpec(approvedQuotes, "onaylanan-teklifler", "Onaylanan teklifler")} />}
                   <div className="flex flex-wrap gap-2">
                     <input value={approvedSearch} onChange={(e) => setApprovedSearch(e.target.value)} placeholder="Müşteri / teklif ara" className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
-                    <select value={approvedStage} onChange={(e) => setApprovedStage(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Tümü</option><option>Üretimde</option><option>Montajda</option><option>Teslim Edildi</option></select>
+                    <select value={approvedStage} onChange={(e) => setApprovedStage(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"><option>Tümü</option>{PRODUCTION_STAGES.map(stage => <option key={stage}>{stage}</option>)}</select>
                   </div>
                 </div>
 
@@ -4819,7 +4912,7 @@ export default function App() {
                               {financeEnabled && (jobStatusById.get(String(q.id))?.done
                                 ? <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><CheckCircle2 className="w-3.5 h-3.5" /> Tahsil edildi</span>
                                 : <button type="button" onClick={() => setMoneyIntent({ direction: "in", quoteId: String(q.id) })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold" title="Bu işe tahsilat / kapora ekle"><WalletCards className="w-3.5 h-3.5" /> Tahsilat ekle{jobStatusById.get(String(q.id)) ? " • kalan " + formatMoney(jobStatusById.get(String(q.id))!.remaining) : ""}</button>)}
-                              <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp</a>
+                              <a href={whatsappHref(q)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"><MessageCircle className="w-3.5 h-3.5" /> WhatsApp Özeti</a>
                               {hasFeature("cut_list") ? <button type="button" onClick={() => openCuttingQuote(q)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Layers className="w-3.5 h-3.5" /> Kesim Listesi</button> : <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-500/10 border border-slate-500/30 text-slate-400 text-xs font-bold" title="Kesim listesi paketinizde yok"><Layers className="w-3.5 h-3.5" /> Kesim Listesi (paketinizde yok)</span>}
                             </div>
                             <select
@@ -4827,10 +4920,9 @@ export default function App() {
                               onChange={(e) => updateProductionStage(q.id, e.target.value)}
                               className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200"
                             >
-                              <option value="Üretimde">🔨 Üretimde</option>
-                              <option value="Montajda">🚚 Montajda</option>
-                              <option value="Teslim Edildi">✅ Teslim Edildi</option>
+                              {PRODUCTION_STAGES.map(stage => <option key={stage} value={stage}>{stage}</option>)}
                             </select>
+                            <button type="button" className="cf-ghost" onClick={() => setRevisionDialog(q)}>Revizyon geçmişi</button>
                             <button type="button" onClick={() => unapproveQuote(q.id)} className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-[11px] font-bold text-amber-300">
                               <Clock className="w-3.5 h-3.5" /> Onayı Kaldır / Bekleyene Al
                             </button>
@@ -4858,6 +4950,7 @@ export default function App() {
                       Müşteri Arşivi (A → Z Sıralı • {visibleCustomers.length} Kayıt)
                     </h2>
                   </div>
+                  <button type="button" className="cf-primary" onClick={() => { setNewCustomerError(""); setNewCustomerOpen(v => !v); }}><Plus className="w-4 h-4" /> Yeni Müşteri</button>
                   {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!visibleCustomers.length} build={() => customersExportSpec(visibleCustomers)} />}
                   <div className="relative min-w-[240px]">
                     <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
@@ -4865,11 +4958,21 @@ export default function App() {
                   </div>
                 </div>
 
+                {newCustomerOpen && <form className="cf-panel cf-customer-form" onSubmit={e => { e.preventDefault(); createStandaloneCustomer(); }}>
+                  <h3>Yeni müşteri kartı</h3>
+                  <div className="cf-form-row">
+                    <label>Ad / Firma<input required value={newCustomerForm.name} onChange={e => setNewCustomerForm(v => ({ ...v, name: e.target.value }))} placeholder="Müşteri adı" /></label>
+                    <label>Telefon<input inputMode="tel" value={newCustomerForm.phone} onChange={e => setNewCustomerForm(v => ({ ...v, phone: e.target.value }))} placeholder="05xx xxx xx xx" /></label>
+                    <label>Adres<input value={newCustomerForm.address} onChange={e => setNewCustomerForm(v => ({ ...v, address: e.target.value }))} placeholder="İlçe / Şantiye" /></label>
+                  </div>
+                  {newCustomerError && <p role="alert" className="cf-error">{newCustomerError}</p>}
+                  <div className="cf-actions"><button type="submit" className="cf-primary">Müşteriyi kaydet</button><button type="button" className="cf-ghost" onClick={() => setNewCustomerOpen(false)}>Vazgeç</button></div>
+                </form>}
                 {visibleCustomers.length === 0 && (
                   <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 p-8 text-center">
                     <Users className="mx-auto h-8 w-8 text-slate-500" aria-hidden="true" />
                     <p className="mt-3 text-sm font-bold text-slate-200">{customers.length === 0 ? "Henüz müşteri yok" : "Aramanıza uygun müşteri bulunamadı"}</p>
-                    <p className="mt-1 text-xs text-slate-400">{customers.length === 0 ? "İlk teklifi oluşturduğunuzda müşteri bilgileri burada listelenir." : "Farklı bir ad, telefon veya ilçe deneyin."}</p>
+                    <p className="mt-1 text-xs text-slate-400">{customers.length === 0 ? "Yeni Müşteri ile kayıt açabilir veya ilk teklifinizden otomatik müşteri oluşturabilirsiniz." : "Farklı bir ad, telefon veya ilçe deneyin."}</p>
                     {customers.length === 0 && <button type="button" onClick={() => resetForNewQuote()} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950"><Plus className="h-4 w-4" aria-hidden="true" /> Yeni Teklif Oluştur</button>}
                   </div>
                 )}
@@ -4902,7 +5005,10 @@ export default function App() {
                             <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.address} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, address: e.target.value }))} placeholder="Adres" />
                             <div className="grid grid-cols-2 gap-2">
                               <button type="button" onClick={() => {
-                                const nextName = customerEditForm.name.trim() || c.name;
+                                const nextName = cleanCustomerName(customerEditForm.name);
+                                if (!nextName || customerNameCollision(customers, nextName, c.id)) { showToast("Hata: Boş veya başka bir müşteriye ait isim kullanılamaz. Ayırt edici isim girin."); return; }
+                                const valid = resolveQuoteCustomer([], { name: nextName, phone: customerEditForm.phone });
+                                if (valid.error) { showToast("Hata: " + valid.error); return; }
                                 const nextPhone = persistPhone(customerEditForm.phone) || customerEditForm.phone;
                                 const nextAddress = customerEditForm.address.trim();
                                 const renamed = renameCustomerRecords({
@@ -4914,7 +5020,7 @@ export default function App() {
                                   financeEntries,
                                   glassOrders,
                                 });
-                                setCustomers((prev) => prev.map((row) => row.id === c.id ? { ...row, name: nextName, phone: nextPhone, addresses: nextAddress ? [nextAddress, ...(Array.isArray(row.addresses) ? row.addresses.filter((addr) => addr !== nextAddress) : [])] : row.addresses } : row));
+                                setCustomers((prev) => prev.map((row) => row.id === c.id ? { ...row, name: nextName, phone: nextPhone, address: nextAddress || row.address, addresses: nextAddress ? [nextAddress, ...(Array.isArray(row.addresses) ? row.addresses.filter((addr) => addr !== nextAddress) : [])] : row.addresses } : row));
                                 setQuotes(renamed.quotes);
                                 setFinanceEntries(renamed.financeEntries);
                                 setGlassOrders(renamed.glassOrders);
@@ -5432,7 +5538,7 @@ export default function App() {
                   id="login-password"
                   name="password"
                   autoComplete="current-password"
-                  type="password"
+                  type={loginPasswordVisible ? "text" : "password"}
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
@@ -5441,6 +5547,11 @@ export default function App() {
                   className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none"
                 />
               </div>
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <button type="button" className="cf-text-link" onClick={() => setLoginPasswordVisible(v => !v)}>{loginPasswordVisible ? "Şifreyi gizle" : "Şifreyi göster"}</button>
+                <button type="button" className="cf-text-link" onClick={() => setLoginHelp(v => !v)}>Şifremi unuttum</button>
+              </div>
+              {loginHelp && <div className="cf-login-help" role="status"><strong>Hesap erişim desteği</strong><p>Firma hesapları yönetici tarafından doğrulanarak yenilenir. Şifrenizi paylaşmadan firma adınızı ve kullanıcı adınızı destek ekibine iletin.</p><a href={salesWhatsAppUrl("Merhaba, MARH-LAB firma hesabımın erişim bilgilerini güvenli şekilde yenilemek istiyorum.")} target="_blank" rel="noreferrer">WhatsApp destek</a><a href={`mailto:${LEGAL_DEFAULTS.contact_email}?subject=MARH-LAB%20hesap%20eri%C5%9Fim%20deste%C4%9Fi`}>E-posta</a></div>}
               <label className="flex items-center gap-2 text-xs text-slate-300">
                 <input
                   id="login-remember"
@@ -5745,7 +5856,7 @@ export default function App() {
                           </tr>
                         )}
 
-                        {pdfOutputMode !== "site" && pdfQuote.vatIncluded && <tr className="border-b border-slate-300 bg-white"><td colSpan={pdfShowUnitPrices ? 3 : 2} className="py-1 px-2 border-r border-slate-300" /><td className="py-1 px-2 text-right font-bold text-sky-700 border-r border-slate-300 text-[9.5px]">KDV (%{firmSettings.vatRate})</td><td className="py-1 px-2 text-right font-extrabold text-sky-700">₺{pdfTotals.vatAmount.toLocaleString("tr-TR")}</td></tr>}
+                        {pdfOutputMode !== "site" && pdfQuote.vatIncluded && <tr className="border-b border-slate-300 bg-white"><td colSpan={pdfShowUnitPrices ? 3 : 2} className="py-1 px-2 border-r border-slate-300" /><td className="py-1 px-2 text-right font-bold text-sky-700 border-r border-slate-300 text-[9.5px]">KDV (%{pdfQuote.vatRate ?? firmSettings.vatRate})</td><td className="py-1 px-2 text-right font-extrabold text-sky-700">₺{pdfTotals.vatAmount.toLocaleString("tr-TR")}</td></tr>}
                         <tr className="bg-slate-900 text-white">
                           <td className="py-1.5 px-2 text-right font-bold text-amber-300 border-r border-slate-700">
                             TOPLAM ALAN
@@ -5891,7 +6002,7 @@ export default function App() {
           </div>
 
           <div className="print-modal-actions no-print">
-            <a href={whatsappHref(pdfQuote)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold"><MessageCircle className="w-4 h-4" /> WhatsApp ile Paylaş</a>
+            <a href={whatsappHref(pdfQuote)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold"><MessageCircle className="w-4 h-4" /> WhatsApp Özeti Aç</a>
             <button
               type="button"
               onClick={() => void exportQuotePdfNow()}
@@ -5900,8 +6011,10 @@ export default function App() {
               className="print-pdf-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold shadow-lg transition"
             >
               <Printer className="w-4 h-4" />
-              {pdfBusy ? "PDF hazırlanıyor…" : `Yazdır / PDF Kaydet (${pdfIncludePage2 ? "2 Sayfa" : "1 Sayfa"})`}
+              {pdfBusy ? "PDF hazırlanıyor…" : preparedPdf ? "PDF dosyasını paylaş / indir" : `PDF hazırla (${pdfIncludePage2 ? "2 Sayfa" : "1 Sayfa"})`}
             </button>
+            {preparedPdf && <button type="button" className="px-3 py-2 rounded-xl bg-slate-700 text-xs font-bold text-white" onClick={() => downloadPdfFile(preparedPdf)}><Download className="inline w-4 h-4 mr-1" /> PDF İndir</button>}
+            <button type="button" className="px-3 py-2 rounded-xl bg-slate-700 text-xs font-bold text-white" onClick={printQuoteFallback}>Yazdır</button>
             <button
               type="button"
               onClick={closeOverlay}

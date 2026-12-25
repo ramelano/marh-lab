@@ -1,15 +1,17 @@
 // MARH-LAB tanıtım sayfası (nötr ürün markası). Saf arayüz: veri, auth veya senkron yok.
 // CTA'lar satış WhatsApp hattını (brand.ts) ve firma giriş penceresini açar.
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight, Calculator, Check, ChevronDown, Clock, FileText, Layers, Lock, MessageCircle, Palette, PenTool,
   Plus, RefreshCw, Ruler, Send, Smartphone, Sparkles, Users, WalletCards,
 } from "lucide-react";
 import { PRODUCT_BRAND, firmInitials, salesWhatsAppUrl } from "../lib/brand";
 import { openDemoDialog } from "./DemoRequestDialog";
+import InteractiveQuoteDemo from "./InteractiveQuoteDemo";
+import { fetchPublicPackages } from "../lib/member-api";
+import { DEFAULT_PACKAGES, FEATURE_KEYS, FEATURE_LABELS, priceText, type PlanPackage } from "../lib/plans";
 import { LegalLinks, useLegalInfo } from "./LegalPage";
 
-const INFO_MSG = "Merhaba " + PRODUCT_BRAND.name + " cam balkon programı hakkında bilgi almak istiyorum.";
 
 const STEPS = [
   { icon: Ruler, title: "Ölçüyü girin", text: "Genişlik, yükseklik ve kanat sayısı. Sahada, müşterinin yanında, tek elle." },
@@ -102,6 +104,15 @@ function PhoneMock() {
 export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () => void; logoUrl?: string; showcase?: React.ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const legal = useLegalInfo();
+  const [packages,setPackages] = useState<PlanPackage[]>(DEFAULT_PACKAGES);
+  const [catalog,setCatalog] = useState<"loading" | "live" | "fallback">("loading");
+  useEffect(() => {
+    let active = true;
+    fetchPublicPackages().then(list => {
+      if(active) {setPackages([...list].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)));setCatalog("live");}
+    }).catch(() => {if(active)setCatalog("fallback");});
+    return () => {active=false;};
+  }, []);
 
   // Scroll-reveal: yalnız JS çalışınca gizler; IntersectionObserver yoksa hepsi görünür kalır.
   useEffect(() => {
@@ -129,7 +140,8 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
             <span className="lp-brand-name">{PRODUCT_BRAND.name}</span>
           </a>
           <div className="lp-links">
-            <a href="#nasil">Nasıl çalışır?</a>
+            <a href="#dene">Hemen deneyin</a>
+            <a href="#paketler">Paketler</a>
             <a href="#ozellikler">Özellikler</a>
             <a href="#vitrin">Sistem vitrini</a>
             <a href="#sss">SSS</a>
@@ -149,10 +161,10 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
           <div className="lp-hero-copy" data-reveal>
             <span className="lp-eyebrow"><Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Cam balkon firmaları için teklif yazılımı</span>
             <h1 className="lp-h1">Teklifi sahada verin.<br /><span className="lp-grad">İşi rakipten önce alın.</span></h1>
-            <p className="lp-lead">Ölçüyü girin. Maliyet, teknik çizim ve firmanızın antetli PDF teklifi <strong>30 saniyede</strong> hazır. WhatsApp'tan tek dokunuşla müşterinize gönderin.</p>
+            <p className="lp-lead">Ölçüyü girin. Maliyet, teknik çizim ve firmanızın antetli PDF teklifi ölçülerinizle hızlıca hazır. PDF dosyasını paylaşın veya WhatsApp özetini gönderin.</p>
             <div className="lp-cta-row">
+              <a className="lp-btn lp-btn-primary lp-btn-lg" href="#dene"><Calculator className="w-5 h-5" /> Hemen dene <ArrowRight className="w-4 h-4" /></a>
               <DemoButton className="lp-btn-lg" />
-              <LoginButton onLogin={onLogin} className="lp-btn-lg" />
             </div>
             <ul className="lp-trust">
               <li><Check className="w-4 h-4" aria-hidden="true" /> Kurulum yok</li>
@@ -162,11 +174,15 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
           </div>
           <div className="lp-hero-visual" data-reveal>
             <PhoneMock />
-            <div className="lp-float lp-float-a lg-glass"><span className="lp-dot-ok"><Check className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>PDF hazır</b><span>28 saniye</span></div></div>
-            <div className="lp-float lp-float-b lg-glass"><span className="lp-dot-wa"><MessageCircle className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>Teklif gönderildi</b><span>WhatsApp • az önce</span></div></div>
+            <div className="lp-float lp-float-a lg-glass"><span className="lp-dot-ok"><Check className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>PDF hazır</b><span>Örnek çıktı</span></div></div>
+            <div className="lp-float lp-float-b lg-glass"><span className="lp-dot-wa"><MessageCircle className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>Teklif gönderildi</b><span>Paylaşım önizlemesi</span></div></div>
           </div>
         </section>
 
+        <section id="dene" className="lp-section" aria-labelledby="lp-demo-title">
+          <div className="lp-head" data-reveal><span className="lp-kicker">Ücretsiz ve girişsiz deneme</span><h2 id="lp-demo-title" className="lp-h2">Kendi ölçünüzle deneyin.</h2><p className="lp-sub">Sistemi seçin, ölçüleri değiştirin ve örnek teklifinizi indirin.</p></div>
+          <InteractiveQuoteDemo />
+        </section>
         {/* ACI NOKTALARI */}
         <section className="lp-section" aria-labelledby="lp-pain">
           <div className="lp-head" data-reveal>
@@ -188,7 +204,7 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
         <section id="nasil" className="lp-section" aria-labelledby="lp-flow">
           <div className="lp-head" data-reveal>
             <span className="lp-kicker">Nasıl çalışır?</span>
-            <h2 id="lp-flow" className="lp-h2">30 saniyede teklif.</h2>
+            <h2 id="lp-flow" className="lp-h2">Ölçüden teklife, dört adımda.</h2>
             <p className="lp-sub">Dört adım. Hepsi tek ekranda, telefonda bile.</p>
           </div>
           <ol className="lp-steps">
@@ -270,17 +286,17 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
 
         {/* PAKETLER */}
         <section id="paketler" className="lp-section" aria-labelledby="lp-price">
-          <div className="lp-card lp-price" data-reveal>
-            <div>
-              <span className="lp-kicker">Paketler</span>
-              <h2 id="lp-price" className="lp-h2">Paketler yakında. Demo ile başlayın.</h2>
-              <p className="lp-sub">Firmanızın büyüklüğüne göre paketler hazırlanıyor. Önce ücretsiz demo ile kendi ölçülerinizle deneyin. Size uygun planı birlikte belirleyelim.</p>
-            </div>
-            <div className="lp-price-cta">
-              <DemoButton className="lp-btn-lg" />
-              <a className="lp-btn lp-btn-glass lp-btn-lg" href={salesWhatsAppUrl(INFO_MSG)} target="_blank" rel="noreferrer"><MessageCircle className="w-4 h-4" aria-hidden="true" /><span>Bilgi Al</span></a>
-            </div>
+          <div className="lp-head"><span className="lp-kicker">Paketler</span><h2 id="lp-price" className="lp-h2">İşinize uygun planı seçin.</h2><p className="lp-sub">{catalog==="live"?"Yayındaki paket kapsamlarını karşılaştırın.":catalog==="loading"?"Paket kataloğu kontrol ediliyor…":"Aşağıdaki planlar örnek kapsamları gösterir. Güncel kapsam ve fiyatı görüşmede doğrulayın."}</p></div>
+          <div className="lp-package-grid">
+            {packages.map((pkg)=><article key={pkg.id} className="lp-card lp-package">
+              <h3>{pkg.name}</h3><p>{pkg.description}</p>
+              <strong>{catalog==="live" ? (priceText(pkg)||"Fiyat için görüşün") : "Fiyat için görüşün"}</strong>
+              <ul>{FEATURE_KEYS.map(k=><li key={k} className={pkg.features?.[k]?"included":"excluded"}><span aria-hidden="true">{pkg.features?.[k]?"✓":"—"}</span>{FEATURE_LABELS[k].label}<span className="sr-only">{pkg.features?.[k]?" dahil":" dahil değil"}</span></li>)}</ul>
+              <a className="lp-btn lp-btn-glass" href={salesWhatsAppUrl("Merhaba, MARH-LAB "+pkg.name+" paketi hakkında bilgi almak istiyorum.")} target="_blank" rel="noreferrer"><MessageCircle size={16}/> Paketi sor</a>
+            </article>)}
           </div>
+          {catalog==="live" && !packages.length && <p className="lp-sub">Şu anda yayında paket bulunmuyor. Demo görüşmesi isteyebilirsiniz.</p>}
+          <div className="lp-cta-row lp-center" style={{marginTop:24}}><DemoButton /></div>
         </section>
 
         {/* SSS */}

@@ -63,7 +63,7 @@ export default function DemoRequestDialog({ onClose }: { onClose: () => void }) 
             {errors.kvkk && <small className="mx-err">{errors.kvkk}</small>}
             {serverError && <p className="mx-alert" role="alert">{serverError}</p>}
             <div className="mx-modal-actions">
-              <a className="mx-btn mx-btn-ghost" href={salesWhatsAppUrl(waText)} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp'tan yaz</a>
+              <a className="mx-btn mx-btn-ghost" href={salesWhatsAppUrl(waText.replace("demo talebi gönderdim", "demo hakkında bilgi almak istiyorum"))} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp'tan yaz</a>
               <button type="submit" className="mx-btn mx-btn-primary" disabled={busy}><Send size={16} />{busy ? "Gönderiliyor…" : "Talebi gönder"}</button>
             </div>
           </form>

@@ -152,8 +152,9 @@ export function shareResultFromError(error: unknown): "cancelled" | "failed" {
 
 export async function shareOrDownloadQuotePdf(file: File): Promise<"shared" | "downloaded" | "cancelled"> {
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-  const mobile = /iphone|ipad|ipod|android/i.test(navigator.userAgent);
-  if (mobile && typeof nav.share === "function" && (!nav.canShare || nav.canShare({ files: [file] }))) {
+  let supported = false;
+  try { supported = typeof nav.share === "function" && Boolean(nav.canShare?.({ files: [file] })); } catch { /* fallback to download */ }
+  if (supported) {
     try {
       await nav.share({ files: [file], title: file.name });
       return "shared";

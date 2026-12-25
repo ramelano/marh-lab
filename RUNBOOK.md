@@ -159,3 +159,15 @@ değişiklikleri cihazda tutar ve "N değişiklik kaydedilemedi" bannerıyla gö
 - `strict` modda çevrimdışı giriş yalnız cihazda geçerli bir Supabase oturumu varsa mümkün.
 - Admin destek modunda veri yalnız okunur. Bu bilinçli bir tercih: servis anahtarıyla tarayıcıdan yazılmıyor.
 - `expires_at` (abonelik bitişi) RLS'te zorlanmıyor; erişimi yalnız `is_active=false` keser.
+
+## 2026-12-25 — Kullanıcı öncelikli güncelleme
+
+- Önceki kaynak kod: `backup/pre-ux-upgrade-2026-12-25` (commit `e3a3b0ba6364146f381672bbb613a113f095060d`). Bu, canlı Supabase veritabanının yedeği değildir.
+- Stüdyo taslağı firma kullanıcı adına göre yalnızca cihazda saklanır; yeni teklif / diğer teklif düzenleme işlemleri mevcut taslağı silmeden önce onay ister. Taslaklar cihazlar arası eşitlenmez.
+- Müşteri hesabında aynı isimli kartlar mevcut veri modelinin ada bağlı cari/senkron ilişkileri nedeniyle birleştirilmez: farklı kişiler için ayırt edici kart adı kullanın. Adresler mevcut tekliflerde anlık görüntü olarak korunur.
+- Teklif revizyonları ve tarih/KDV/müşteri anlık görüntüsü ilk kalemin JSON metadata alanından geriye uyumlu okunur; ek SQL migration gerekmez. Eski istemcilerin aynı kayıtları düzenlemesi yeni metadata alanlarını kaybettirebilir; yeni sürüm yayımlandığında tüm cihazları güncelleyin.
+- Onaylı teklif düzenleme üretim aşamasını ve teslim tarihini korur; iş akışındaki takip uyarıları uygulama içidir, push/SMS bildirimi değildir.
+- Müşteri PDF'si önce hazırlanır, ardından cihazın dosya paylaşımı varsa paylaşılır; yoksa indirilir. WhatsApp metin özeti ayrı bir işlemdir.
+- Girişsiz demodaki fiyatlar ve CAD şeması örnektir, kişisel bilgi istenmez. Gerçek firma hesaplayıcısı ile üretim ölçüsü arasında eşdeğerlik iddiası yoktur.
+- Yayındaki aktif paketleri göstermek için, yetkili Supabase projesine güncellenen `admin-audit-log` Edge Function'ı mevcut yayınlama yöntemiyle deploy edin. Deploy edilene kadar girişsiz sayfa "örnek kapsam, fiyat için görüşün" olarak çalışır.
+- Prod yayından önce: firma ekranından JSON yedeği alın; Supabase'in mevcut yedek politikası/geri yükleme seçeneklerini kontrol edin. Ayrı test firmasıyla müşteriyi kaydetme, çok kalemli teklifi düzeltme, tarayıcı yenileme, onay/montaj, PDF ve ikinci cihaz senkronunu tamamlayın.
