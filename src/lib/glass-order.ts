@@ -2,6 +2,7 @@
 // Saf hesaplar; tarayıcı/Supabase bağımlılığı yok.
 
 import { glassCutSizeMm } from "./cutting";
+import { persistPhone, whatsappDigits } from "./phone";
 import type { WorkshopSettings } from "./workshop-settings";
 
 export type GlassOrderStatus = "draft" | "ordered" | "received";
@@ -41,6 +42,7 @@ export type QuoteGlassItem = {
   facadeName?: string;
   hole?: string;
   holeNote?: string;
+  mechType?: string;
 };
 
 export type QuoteGlassSource = {
@@ -323,7 +325,7 @@ export function buildGlassLinesFromQuoteItems(
     const panelsRaw = Number(item.panels);
     const panels = Number.isFinite(panelsRaw) && panelsRaw >= 1 ? panelsRaw : 1;
     const copies = Math.max(1, Math.round(Number(item.quantity) || 1));
-    const cut = glassCutSizeMm(widthCm, heightCm, panels, allowance);
+    const cut = glassCutSizeMm(widthCm, heightCm, panels, allowance, item.mechType);
     if (!(cut.widthMm > 0) || !(cut.heightMm > 0)) continue;
     const spec = resolveQuoteGlassSpec(item, defaultSpec);
     const facade = String(item.facadeName || "").trim();
@@ -359,7 +361,7 @@ export function applyQuoteToGlassOrder(
     quoteId: String(quote.id || order.quoteId || ""),
     quoteCode: String(quote.orderCode || order.quoteCode || ""),
     customerName: String(quote.customerName || order.customerName || ""),
-    customerPhone: String(quote.customerPhone || order.customerPhone || ""),
+    customerPhone: persistPhone(quote.customerPhone || order.customerPhone || ""),
     customerAddress: String(quote.customerAddress || order.customerAddress || ""),
     projectTitle: String(quote.projectTitle || order.projectTitle || ""),
     jobName: String(quote.projectTitle || quote.orderCode || order.jobName || ""),
@@ -443,16 +445,7 @@ export function formatGlassWhatsApp(order: GlassOrder, prices: GlassSupplierPric
 }
 
 export function normalizeWhatsAppDigits(phone: string | null | undefined): string {
-  const digits = String(phone || "").replace(/\D/g, "");
-  if (!digits) return "";
-  const normalized = digits.startsWith("90")
-    ? digits
-    : digits.startsWith("0")
-      ? `9${digits}`
-      : digits.length === 10
-        ? `90${digits}`
-        : digits;
-  return normalized.length >= 11 ? normalized : "";
+  return whatsappDigits(phone);
 }
 
 export function glassWhatsAppUrl(order: GlassOrder, prices: GlassSupplierPrice[], companyName = "", supplierWhatsapp = "") {
@@ -484,7 +477,7 @@ export function normalizeGlassOrder(value: unknown): GlassOrder {
     jobName: String(src.jobName || ""),
     customerId: String(src.customerId || ""),
     customerName: String(src.customerName || ""),
-    customerPhone: String(src.customerPhone || ""),
+    customerPhone: persistPhone(src.customerPhone || "") || String(src.customerPhone || ""),
     customerAddress: String(src.customerAddress || ""),
     projectTitle: String(src.projectTitle || ""),
     quoteId: String(src.quoteId || ""),

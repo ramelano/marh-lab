@@ -41,6 +41,12 @@ import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
 import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
 import { OutputModeToggle } from "./components/OutputModeToggle";
 import { formatCustomerQuoteWhatsApp, formatSiteQuoteWhatsApp, siteWhatsAppHref, customerWhatsAppHref, type OutputMode } from "./lib/site-output";
+import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAppHref } from "./lib/phone";
+import { defaultOpeningDirection, giyotinPanelRole, normalizeOpeningDirection, openingFieldLabel, openingOptions, openingSummary, panelFieldLabel, profileCutPlans, surmePanelRole } from "./lib/system-opening";
+import { renameCustomerRecords } from "./lib/customer-rename";
+import { formatTabBadge } from "./lib/quote-badge";
+import { generateQuotePdf, printHtmlFallback, printQuoteFallback, shareOrDownloadQuotePdf } from "./lib/quote-pdf";
+import { A4PreviewFit } from "./components/A4PreviewFit";
 import { readQuoteDeliveryDate, stripPackedDeliveryDate, unpackQuoteDeliveryDate, withQuoteDeliveryDate } from "./lib/quote-schedule";
 import { DEFAULT_MEMBER_THEME, normalizeMemberTheme } from "./lib/member-theme";
 import Landing from "./components/Landing";
@@ -1104,11 +1110,12 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
               {/* A) GİYOTİN SİSTEM: Yatay Üst Üste Cam Bölme (Alt Sabit + Üst Hareketli) */}
               {mType === "giyotin" &&
                 (() => {
-                  const rowCount = Math.max(2, Math.min(5, panelCount));
+                  const rowCount = Math.max(1, Math.min(14, panelCount));
                   const rowH = innerH / rowCount;
                   return Array.from({ length: rowCount }).map((_, rIdx) => {
                     const py = innerY + rIdx * rowH;
-                    const isBottomFixed = rIdx === rowCount - 1;
+                    const role = giyotinPanelRole(item.openingDirection, rIdx, rowCount);
+                    const isFixed = role.fixed;
                     const midX = innerX + innerW / 2;
                     const midY = py + rowH / 2;
 
@@ -1153,7 +1160,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                           strokeWidth="1.1"
                         />
 
-                        {isBottomFixed ? (
+                        {isFixed ? (
                           <g>
                             <polygon
                               points={`${midX},${midY - 7} ${midX - 7},${midY + 6} ${
@@ -1199,22 +1206,21 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                               stroke="#0f172a"
                               strokeWidth="1.2"
                             />
-                            <polyline
-                              points={`${midX - 4},${py + 10} ${midX},${py + 6} ${
-                                midX + 4
-                              },${py + 10}`}
-                              fill="none"
-                              stroke="#0f172a"
-                              strokeWidth="1.2"
-                            />
-                            <polyline
-                              points={`${midX - 4},${py + rowH - 9} ${midX},${
-                                py + rowH - 5
-                              } ${midX + 4},${py + rowH - 9}`}
-                              fill="none"
-                              stroke="#0f172a"
-                              strokeWidth="1.2"
-                            />
+                            {role.slide === "down" ? (
+                              <polyline
+                                points={`${midX - 4},${py + rowH - 9} ${midX},${py + rowH - 5} ${midX + 4},${py + rowH - 9}`}
+                                fill="none"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                            ) : (
+                              <polyline
+                                points={`${midX - 4},${py + 10} ${midX},${py + 6} ${midX + 4},${py + 10}`}
+                                fill="none"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                            )}
                           </g>
                         )}
                       </g>
@@ -1226,10 +1232,13 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
               {(mType === "katlanir" || mType === "isicamli") &&
                 (() => {
                   const colW = innerW / panelCount;
+                  const foldRight = /sağ|sag/i.test(String(item.openingDirection || ""));
+                  const foldCenter = /orta/i.test(String(item.openingDirection || ""));
                   return Array.from({ length: panelCount }).map((_, cIdx) => {
                     const px = innerX + cIdx * colW;
                     const cx = px + colW / 2;
                     const cy = innerY + innerH / 2;
+                    const panelFoldsRight = foldCenter ? cIdx >= panelCount / 2 : foldRight;
 
                     return (
                       <g key={cIdx}>
@@ -1264,26 +1273,26 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                           />
                         )}
                         <polyline
-                          points={`${px + colW - 2},${innerY + 3} ${px + 3},${cy} ${
-                            px + colW - 2
-                          },${innerY + innerH - 3}`}
+                          points={panelFoldsRight
+                            ? `${px + 2},${innerY + 3} ${px + colW - 3},${cy} ${px + 2},${innerY + innerH - 3}`
+                            : `${px + colW - 2},${innerY + 3} ${px + 3},${cy} ${px + colW - 2},${innerY + innerH - 3}`}
                           fill="none"
                           stroke="#0f172a"
                           strokeWidth="1"
                           strokeDasharray="3.5 2.5"
                         />
                         <line
-                          x1={px + colW - 8}
+                          x1={panelFoldsRight ? px + 8 : px + colW - 8}
                           y1={cy}
-                          x2={px + 8}
+                          x2={panelFoldsRight ? px + colW - 8 : px + 8}
                           y2={cy}
                           stroke="#0f172a"
                           strokeWidth="1.1"
                         />
                         <polyline
-                          points={`${px + 12},${cy - 3.5} ${px + 8},${cy} ${
-                            px + 12
-                          },${cy + 3.5}`}
+                          points={panelFoldsRight
+                            ? `${px + colW - 12},${cy - 3.5} ${px + colW - 8},${cy} ${px + colW - 12},${cy + 3.5}`
+                            : `${px + 12},${cy - 3.5} ${px + 8},${cy} ${px + 12},${cy + 3.5}`}
                           fill="none"
                           stroke="#0f172a"
                           strokeWidth="1.1"
@@ -1323,7 +1332,8 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                     const cx = px + colW / 2;
                     const cy = innerY + innerH / 2;
                     const stepOffset = (cIdx % 3) * 2;
-                    const isFirstFixed = cIdx === 0;
+                    const role = surmePanelRole(item.openingDirection, cIdx, panelCount);
+                    const isFixed = role.fixed;
 
                     return (
                       <g key={cIdx}>
@@ -1338,7 +1348,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                           strokeWidth="1.3"
                         />
                         <rect x={px} y={innerY} width="3" height={innerH} fill={mAlum.fill} />
-                        {isFirstFixed ? (
+                        {isFixed ? (
                           <text
                             x={cx}
                             y={cy + 3}
@@ -1359,22 +1369,22 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
                               stroke="#0f172a"
                               strokeWidth="1.2"
                             />
-                            <polyline
-                              points={`${px + 13},${cy - 3.5} ${px + 9},${cy} ${
-                                px + 13
-                              },${cy + 3.5}`}
-                              fill="none"
-                              stroke="#0f172a"
-                              strokeWidth="1.2"
-                            />
-                            <polyline
-                              points={`${px + colW - 13},${cy - 3.5} ${
-                                px + colW - 9
-                              },${cy} ${px + colW - 13},${cy + 3.5}`}
-                              fill="none"
-                              stroke="#0f172a"
-                              strokeWidth="1.2"
-                            />
+                            {(role.slide === "left" || role.slide === "both") && (
+                              <polyline
+                                points={`${px + 13},${cy - 3.5} ${px + 9},${cy} ${px + 13},${cy + 3.5}`}
+                                fill="none"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                            )}
+                            {(role.slide === "right" || role.slide === "both") && (
+                              <polyline
+                                points={`${px + colW - 13},${cy - 3.5} ${px + colW - 9},${cy} ${px + colW - 13},${cy + 3.5}`}
+                                fill="none"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                            )}
                           </g>
                         )}
                       </g>
@@ -1648,7 +1658,7 @@ function normalizeCustomer(value: any) {
     ...source,
     id: String(source.id || `customer-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
     name: typeof source.name === "string" ? source.name : "Adsız müşteri",
-    phone: typeof source.phone === "string" ? source.phone : "",
+    phone: persistPhone(typeof source.phone === "string" ? source.phone : "") || (typeof source.phone === "string" ? source.phone : ""),
     addresses: addresses.filter((address: unknown): address is string => typeof address === "string"),
   };
 }
@@ -1678,7 +1688,7 @@ function normalizeQuote(value: any) {
     id: String(source.id || `quote-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
     orderCode: typeof source.orderCode === "string" ? source.orderCode : "KODSUZ",
     customerName: typeof source.customerName === "string" ? source.customerName : "Sayın Müşteri",
-    customerPhone: typeof source.customerPhone === "string" ? source.customerPhone : "",
+    customerPhone: persistPhone(typeof source.customerPhone === "string" ? source.customerPhone : "") || (typeof source.customerPhone === "string" ? source.customerPhone : ""),
     customerAddress: typeof source.customerAddress === "string" ? source.customerAddress : "",
     items: Array.isArray(source.items) ? stripPackedDeliveryDate(source.items).map(normalizeQuoteItem) : [],
     deliveryDate: readQuoteDeliveryDate(source),
@@ -1968,7 +1978,7 @@ export default function App() {
   const [widthCm, setWidthCm] = useState(560);
   const [heightCm, setHeightCm] = useState(240);
   const [panels, setPanels] = useState(3);
-  const [openingDirection, setOpeningDirection] = useState("Sola Toplanır");
+  const [openingDirection, setOpeningDirection] = useState("Yukarı Açılır");
   const [angleDeg, setAngleDeg] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [glassType, setGlassType] = useState("4+12+4");
@@ -1989,6 +1999,10 @@ export default function App() {
   const [pdfShowWatermark, setPdfShowWatermark] = useState(true);
   const [pdfShowUnitPrices, setPdfShowUnitPrices] = useState(true);
   const [pdfOutputMode, setPdfOutputMode] = useState<OutputMode>("customer");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfStatus, setPdfStatus] = useState("");
+  const [editingCustomerId, setEditingCustomerId] = useState("");
+  const [customerEditForm, setCustomerEditForm] = useState({ name: "", phone: "", address: "" });
 
   const [adminRevenueVisible, setAdminRevenueVisible] = useState(true);
   const [adminSearch, setAdminSearch] = useState("");
@@ -2424,6 +2438,7 @@ export default function App() {
       } else {
         setPanels(7);
       }
+      setOpeningDirection(defaultOpeningDirection(found.mechType));
     }
   };
 
@@ -2453,7 +2468,7 @@ export default function App() {
       widthCm: Number(widthCm) || 0,
       heightCm: Number(heightCm) || 0,
       panels: Math.max(1, Number(panels) || 1),
-      openingDirection,
+      openingDirection: normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection),
       angleDeg: Number(angleDeg) || 0,
       quantity: Math.max(1, Number(quantity) || 1),
       glassType,
@@ -2881,7 +2896,7 @@ export default function App() {
           : currentAddresses;
         updated[existingIdx] = {
           ...curr,
-          phone: phone || curr.phone,
+          phone: persistPhone(phone) || persistPhone(curr.phone) || phone || curr.phone,
           addresses: nextAddresses,
         };
         return updated;
@@ -2891,7 +2906,7 @@ export default function App() {
         {
           id: `c-${Date.now()}`,
           name: cleanName,
-          phone: phone || "",
+          phone: persistPhone(phone) || phone || "",
           addresses: address ? [address] : [],
         },
       ];
@@ -2912,7 +2927,7 @@ export default function App() {
       }),
       projectTitle: projectTitle.trim() || activeSeriesObj.shortName,
       customerName: finalCustomerName,
-      customerPhone: customerPhone.trim(),
+      customerPhone: persistPhone(customerPhone) || customerPhone.trim(),
       customerAddress: customerAddress.trim(),
       status: targetStatus,
       productionStage: "Üretimde",
@@ -2985,8 +3000,35 @@ export default function App() {
   };
 
   const whatsappHref = (q) => pdfOutputMode === "site"
-    ? siteWhatsAppHref({ ...q, deliveryDate: readQuoteDeliveryDate(q) }, firmSettings.companyName || "")
+    ? siteWhatsAppHref({ ...q, customerPhone: persistPhone(q.customerPhone) || q.customerPhone, deliveryDate: readQuoteDeliveryDate(q) }, firmSettings.companyName || "")
     : customerWhatsAppHref(q.customerPhone, `${firmSettings.companyName} ${q.orderCode} teklifiniz: ₺${quoteTotal(q).toLocaleString("tr-TR")}`);
+  const exportQuotePdfNow = async () => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    setPdfStatus("PDF hazırlanıyor…");
+    try {
+      const result = await generateQuotePdf(pdfQuote?.orderCode);
+      const mode = await shareOrDownloadQuotePdf(result.file);
+      if (mode === "cancelled") {
+        setPdfStatus("");
+        return;
+      }
+      setPdfStatus(mode === "shared" ? "PDF paylaşıldı." : "PDF indirildi.");
+      showToast(mode === "shared" ? "Teklif PDF paylaşıldı." : "Teklif PDF indirildi. Gerekirse yazdırabilirsiniz.");
+    } catch (error) {
+      try {
+        printQuoteFallback();
+        setPdfStatus("Yazdırma penceresi açıldı.");
+        showToast("PDF üretilemedi; yazdırma penceresi açıldı.");
+      } catch {
+        setPdfStatus("PDF kaydedilemedi. Lütfen tekrar deneyin.");
+        showToast("Yazdır / PDF kaydet tamamlanamadı.");
+        reportAppDataIssue("Teklif PDF", error);
+      }
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   const exportBackup = () => {
     const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
@@ -3035,7 +3077,7 @@ export default function App() {
     setOrderCode(q.orderCode);
     setProjectTitle(q.projectTitle);
     setCustomerName(q.customerName);
-    setCustomerPhone(q.customerPhone || "");
+    setCustomerPhone(persistPhone(q.customerPhone) || q.customerPhone || "");
     setCustomerAddress(q.customerAddress || "");
     setVatIncluded(Boolean(q.vatIncluded));
     setShowValidity(q.showValidity !== false);
@@ -3056,6 +3098,7 @@ export default function App() {
       setAluminumColor(first.aluminumColor);
       setMotorized(Boolean(first.motorized));
       setCustomUnitPrice(first.unitPrice);
+      setOpeningDirection(normalizeOpeningDirection(first.mechType, first.openingDirection));
     }
     draftBaselineRef.current = null;
     navigateRoute({ viewMode: "member", memberTab: "studio", overlay: null });
@@ -3423,7 +3466,7 @@ export default function App() {
       {legalDoc && <LegalPage doc={legalDoc} onClose={closeLegal} />}
       {viewMode !== "admin" && <CookieBanner />}
       {logoutDialogOpen && <div className="no-print fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><LogOut className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">Çıkış yapmak istiyor musunuz?</h3><p className="text-xs text-slate-400 mt-1">Oturumunuz güvenli şekilde kapatılacak.</p></div></div><div className="flex justify-end gap-2"><button type="button" onClick={closeOverlay} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Vazgeç</button><button type="button" onClick={() => { const wasSupport = Boolean(adminSupportFirm); clearAppSession(); void (wasSupport ? Promise.resolve() : Promise.resolve(recordMemberEvent("logout")).catch(() => undefined)).finally(() => { void signOutTenant(); }); loginEventSentRef.current = false; setMemberGate({ status: "idle" }); setAdminSupportFirm(null); const remembered = readRememberedUsername(); setLoginUser(remembered); setRememberLogin(Boolean(remembered)); setLoginPass(""); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); }} className="px-3.5 py-2 rounded-lg bg-amber-500 text-xs font-bold text-slate-950">Çıkış Yap</button></div></div></div>}
-      {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
+      {onboardingOpen && viewMode === "member" && <div className="no-print fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"><div><div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">İLK GİRİŞ KURULUMU</div><h2 className="text-xl font-black text-white">Kurum Profilini Tamamla</h2><p className="text-xs text-slate-400 mt-1">Bu bilgiler teklif ve A4 PDF antetinde kullanılacaktır.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["companyName","Kurum / Firma Adı"],["ownerName","Yetkili Adı"],["phone","Telefon"],["email","E-posta"],["cityDistrict","Şehir / İlçe"],["address","Açık Adres"]].map(([key,label]) => <div key={key}><label className="block text-[11px] text-slate-400 mb-1">{label}</label><input value={onboardingForm[key]} onChange={(e) => setOnboardingForm((v) => ({ ...v, [key]: e.target.value }))} className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /></div>)}</div><div className="space-y-2"><label className="block text-[11px] text-slate-400">Firma Logosu (görsel yükleme, URL veya kısa monogram)</label><input value={onboardingForm.logoUrl} onChange={(e) => setOnboardingForm((v) => ({ ...v, logoUrl: e.target.value }))} placeholder="https://... veya ML" className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" /><label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"><Upload className="w-3.5 h-3.5" /> Görsel yükle<input type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => { const file=e.target.files?.[0]; if (!file) return; const reader=new FileReader(); reader.onload=()=>setOnboardingForm((v)=>({...v,logoUrl:String(reader.result||"")})); reader.readAsDataURL(file); }} /></label></div><div className="flex justify-end gap-2"><button type="button" onClick={() => { setFirmSettings((v) => ({ ...v, onboardingCompleted: true })); closeOverlay(); }} className="px-3.5 py-2 rounded-lg bg-slate-800 text-xs text-slate-300">Daha sonra</button><button type="button" onClick={() => { const completed = { ...onboardingForm, companyName: onboardingForm.companyName.trim() || firmSettings.companyName, phone: persistPhone(onboardingForm.phone) || onboardingForm.phone, address: onboardingForm.address.trim(), onboardingCompleted: true }; setFirmSettings((v) => normalizeSettings({ ...v, ...completed, watermarkText: completed.companyName })); setSiteCity(onboardingForm.cityDistrict || siteCity); closeOverlay(); showToast("Kurum profili kaydedildi; teklif ve PDF anteti güncellendi."); }} className="px-4 py-2 rounded-lg bg-amber-500 text-xs font-extrabold text-slate-950">Profili Kaydet</button></div></div></div>}
       {/* ==================================================================== */}
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
       {/* ==================================================================== */}
@@ -3662,7 +3705,7 @@ export default function App() {
                 const active = tab === "pending" ? isQuoteSection : memberTab === tab;
                 return (
                   <button key={tab} type="button" className={"lg-tab" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
-                    <span className="lg-tab-ic"><TabIcon className="w-5 h-5" aria-hidden="true" />{typeof count === "number" && count > 0 && <b className="lg-tab-badge">{count}</b>}</span>
+                    <span className="lg-tab-ic"><TabIcon className="w-5 h-5" aria-hidden="true" />{typeof count === "number" && count > 0 && <b className="lg-tab-badge" aria-label={`${count} bekleyen teklif`}>{formatTabBadge(count)}</b>}</span>
                     <span>{label}</span>
                   </button>
                 );
@@ -3924,7 +3967,10 @@ export default function App() {
                         type="text"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="0532 000 00 00"
+                        onBlur={() => setCustomerPhone((prev) => persistPhone(prev) || prev)}
+                        placeholder="+90 500 000 00 00"
+                        inputMode="tel"
+                        autoComplete="tel"
                         className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
                       />
                     </div>
@@ -4022,9 +4068,7 @@ export default function App() {
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">
-                          {activeSeriesObj.mechType === "giyotin"
-                            ? "Yatay Cam Adedi"
-                            : "Kanat / Cam Adedi"}
+                          {panelFieldLabel(activeSeriesObj.mechType)}
                         </label>
                         <NumericInput
                           min="1"
@@ -4050,7 +4094,7 @@ export default function App() {
                           ))}
                         </select>
                       </div>
-                      <div><label className="block text-[11px] text-slate-400 mb-1">Kanat Toplanma Yönü</label><select value={openingDirection} onChange={e=>setOpeningDirection(e.target.value)} className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white"><option>Sola Toplanır</option><option>Sağa Toplanır</option><option>Ortadan İki Yana</option></select></div>
+                      <div><label className="block text-[11px] text-slate-400 mb-1">{openingFieldLabel(activeSeriesObj.mechType)}</label><select value={normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection)} onChange={e=>setOpeningDirection(e.target.value)} className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white">{openingOptions(activeSeriesObj.mechType).map((option) => <option key={option}>{option}</option>)}</select></div>
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Adet</label>
                         <NumericInput
@@ -4192,7 +4236,7 @@ export default function App() {
                               <span className="font-bold text-amber-400">
                                 ₺{rowTotal.toLocaleString("tr-TR")}
                               </span>
-                              <button type="button" onClick={() => { setEditingQuoteId(it.id); setFacadeName(it.facadeName); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity||1); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(it.openingDirection||"Sola Toplanır"); setBasketItems(prev=>prev.filter(x=>x.id!==it.id)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
+                              <button type="button" onClick={() => { setEditingQuoteId(it.id); setFacadeName(it.facadeName); setSelectedSeriesId(it.seriesId); setWidthCm(it.widthCm); setHeightCm(it.heightCm); setPanels(it.panels); setAngleDeg(it.angleDeg||0); setQuantity(it.quantity||1); setGlassType(it.glassType); setGlassColor(it.glassColor); setAluminumColor(it.aluminumColor); setMotorized(!!it.motorized); setCustomUnitPrice(it.unitPrice); setOpeningDirection(normalizeOpeningDirection(it.mechType, it.openingDirection)); setBasketItems(prev=>prev.filter(x=>x.id!==it.id)); }} className="text-sky-300 hover:text-white p-1">Düzenle</button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDialog({
@@ -4375,7 +4419,7 @@ export default function App() {
                           <div className="font-black text-sm text-slate-900 uppercase">
                             {firmSettings.companyName}
                           </div>
-                          <div className="text-slate-700 font-semibold">{firmSettings.phone}</div>
+                          <div className="text-slate-700 font-semibold">{formatPhoneDisplay(firmSettings.phone) || firmSettings.phone}</div>
                           <div className="text-slate-700 font-semibold uppercase">
                             {firmSettings.ownerName}
                           </div>
@@ -4844,8 +4888,43 @@ export default function App() {
                         </div>
                         <div className="text-xs text-slate-400 flex items-center gap-1.5">
                           <Phone className="w-3.5 h-3.5 text-amber-400" />
-                          {c.phone || "Telefon yok"}
+                          {formatPhoneDisplay(c.phone) || c.phone || "Telefon yok"}
                         </div>
+                        <div className="text-[11px] text-slate-400">
+                          {quotes.filter((quote) => String(quote.customerName || "").toLocaleLowerCase("tr") === String(c.name || "").toLocaleLowerCase("tr")).length} teklif
+                          {" • "}
+                          Bakiye {formatMoney(receivables.jobs.filter((job) => String(job.job.customerName || "").toLocaleLowerCase("tr") === String(c.name || "").toLocaleLowerCase("tr")).reduce((sum, job) => sum + (Number(job.remaining) || 0), 0))}
+                        </div>
+                        {editingCustomerId === c.id ? (
+                          <div className="space-y-2 pt-1">
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.name} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Müşteri adı" />
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.phone} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phone: e.target.value }))} onBlur={() => setCustomerEditForm((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))} placeholder="+90 500 000 00 00" inputMode="tel" />
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.address} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, address: e.target.value }))} placeholder="Adres" />
+                            <div className="grid grid-cols-2 gap-2">
+                              <button type="button" onClick={() => {
+                                const nextName = customerEditForm.name.trim() || c.name;
+                                const nextPhone = persistPhone(customerEditForm.phone) || customerEditForm.phone;
+                                const nextAddress = customerEditForm.address.trim();
+                                const renamed = renameCustomerRecords({
+                                  customerId: c.id,
+                                  oldName: c.name,
+                                  nextName,
+                                  nextPhone,
+                                  quotes,
+                                  financeEntries,
+                                  glassOrders,
+                                });
+                                setCustomers((prev) => prev.map((row) => row.id === c.id ? { ...row, name: nextName, phone: nextPhone, addresses: nextAddress ? [nextAddress, ...(Array.isArray(row.addresses) ? row.addresses.filter((addr) => addr !== nextAddress) : [])] : row.addresses } : row));
+                                setQuotes(renamed.quotes);
+                                setFinanceEntries(renamed.financeEntries);
+                                setGlassOrders(renamed.glassOrders);
+                                setEditingCustomerId("");
+                                showToast("Müşteri kartı güncellendi.");
+                              }} className="rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Kaydet</button>
+                              <button type="button" onClick={() => setEditingCustomerId("")} className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200">Vazgeç</button>
+                            </div>
+                          </div>
+                        ) : null}
                         {(Array.isArray(c.addresses) ? c.addresses : []).map((addr, idx) => (
                           <div
                             key={idx}
@@ -4862,13 +4941,22 @@ export default function App() {
                           <Plus className="w-3.5 h-3.5" /> Bu Müşteriye Yeni Teklif Hazırla
                         </button>
                         <div className="grid grid-cols-2 gap-2">
+                          <a href={c.phone ? buildWhatsAppHref(c.phone, `Merhaba ${c.name}`) : undefined} target="_blank" rel="noreferrer" className={`inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-500 px-2 py-2.5 text-[12px] font-extrabold text-slate-950 ${c.phone ? "" : "pointer-events-none opacity-50"}`}>
+                            <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                          </a>
+                          <a href={c.phone ? telHref(c.phone) : undefined} className={`inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 px-2 py-2.5 text-[12px] font-extrabold text-slate-950 ${c.phone ? "" : "pointer-events-none opacity-50"}`}>
+                            <Phone className="w-3.5 h-3.5" /> Ara
+                          </a>
+                          <button type="button" onClick={() => { setEditingCustomerId(c.id); setCustomerEditForm({ name: c.name || "", phone: c.phone || "", address: (Array.isArray(c.addresses) ? c.addresses[0] : "") || "" }); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-violet-500/10 border border-violet-500/25 px-2 py-2 text-[11px] font-bold text-violet-200">
+                            <Edit3 className="w-3.5 h-3.5" /> Düzenle
+                          </button>
                           <button type="button" onClick={() => { openFinanceCustomer(c); setFinanceKind("income"); setFinanceDate(new Date().toISOString().slice(0, 10)); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500/10 border border-sky-500/25 px-2 py-2 text-[11px] font-bold text-sky-300">
                             <WalletCards className="w-3.5 h-3.5" /> Mali İşlemler
                           </button>
-                          <button type="button" onClick={() => deleteCustomer(c)} className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500/10 border border-rose-500/25 px-2 py-2 text-[11px] font-bold text-rose-300">
-                            <Trash2 className="w-3.5 h-3.5" /> Müşteriyi Sil
-                          </button>
                         </div>
+                        <button type="button" onClick={() => deleteCustomer(c)} className="inline-flex items-center justify-center gap-1 self-start rounded-lg px-2 py-1 text-[10px] font-semibold text-rose-300/80">
+                          <Trash2 className="w-3 h-3" /> Müşteriyi Sil
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -4924,7 +5012,7 @@ export default function App() {
                   <button type="button" onClick={() => { setOnboardingForm({ companyName: firmSettings.companyName || "", logoUrl: firmSettings.logoUrl || "", ownerName: firmSettings.ownerName || "", phone: firmSettings.phone || "", email: firmSettings.email || "", cityDistrict: firmSettings.cityDistrict || siteCity || "", address: firmSettings.address || "" }); navigateRoute({ viewMode: "member", overlay: "onboarding" }); }} className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 text-xs font-extrabold">Kurum Profilini Düzenle</button>
                   <button
                     type="button"
-                    onClick={() => showToast("✅ Firma ayarları, logo ve filigran kaydedildi!")}
+                    onClick={() => { setFirmSettings((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone })); showToast("✅ Firma ayarları, logo ve filigran kaydedildi!"); }}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold shadow-lg"
                   >
                     <Check className="w-4 h-4" />
@@ -5064,6 +5152,8 @@ export default function App() {
                           onChange={(e) =>
                             setFirmSettings((prev) => ({ ...prev, phone: e.target.value }))
                           }
+                          onBlur={() => setFirmSettings((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))}
+                          inputMode="tel"
                           className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
                         />
                       </div>
@@ -5382,8 +5472,8 @@ export default function App() {
         </div>
       )}
 
-      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div>
-<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const cut = glassCutSizeMm(Number(it.widthCm), Number(it.heightCm), Number(it.panels), workshopSettings.cutAllowanceMm); return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{cut.widthMm} × {cut.heightMm} mm × {cut.quantity} adet</td><td className="p-2 text-amber-300">Üst/alt: {Number(it.widthCm)*10} mm • Dikme: {Number(it.heightCm)*10} mm</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=[{name:"Kasa üst / alt",lengths:[w,w]},{name:"Kasa yan dikme",lengths:[h,h]},{name:"Kanat dikey kayıt",lengths:Array(n*2).fill(Math.max(0,h-80))},{name:"Baza",lengths:[w]}];return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
+      {cuttingQuote && <div className="no-print fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div id="cutting-print-root" className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 space-y-4"><div className="flex justify-between"><h3 className="font-bold text-white">Atölye Kesim Listesi — {cuttingQuote.orderCode}</h3><button onClick={closeOverlay} className="text-slate-400"><X className="w-4 h-4" /></button></div>
+<div className="overflow-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 border-b border-slate-700"><th className="text-left p-2">Cephe</th><th className="text-left p-2">Net Cam</th><th className="text-left p-2">Alüminyum Profil</th></tr></thead><tbody>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it => { const cut = glassCutSizeMm(Number(it.widthCm), Number(it.heightCm), Number(it.panels), workshopSettings.cutAllowanceMm, it.mechType); return <tr key={it.id} className="border-b border-slate-800"><td className="p-2 text-white">{it.facadeName}</td><td className="p-2 text-sky-300">{cut.widthMm} × {cut.heightMm} mm × {cut.quantity} adet</td><td className="p-2 text-amber-300">{it.mechType === "giyotin" ? `Yatay ray: ${Number(it.widthCm)*10} mm • Yan kılavuz: ${Number(it.heightCm)*10} mm` : `Üst/alt: ${Number(it.widthCm)*10} mm • Dikme: ${Number(it.heightCm)*10} mm`}</td></tr>; })}</tbody></table></div><div className="space-y-3"><h4 className="text-xs font-extrabold uppercase tracking-wide text-amber-400">6.000 mm Standart Boy Profil Optimizasyonu ({workshopSettings.sawKerfMm} mm testere payı dahil)</h4>{(Array.isArray(cuttingQuote?.items) ? cuttingQuote.items : []).map(it=>{const w=Math.round(Number(it.widthCm)*10),h=Math.round(Number(it.heightCm)*10),n=Math.max(1,Number(it.panels)||1);const plans=profileCutPlans(it);return <div key={it.id+"-plan"} className="rounded-xl border border-slate-800 overflow-hidden"><div className="px-3 py-2 bg-slate-950 text-white text-xs font-bold">{it.facadeName} — mm cinsinden kesim yerleşimi</div><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead className="text-slate-400"><tr><th className="text-left p-2">Profil grubu</th><th className="text-left p-2">Kesimler (mm)</th><th className="text-right p-2">6 m boy</th><th className="text-right p-2">Tahmini fire</th></tr></thead><tbody>{plans.map(pl=>{const r=optimizeProfileCutsLib(pl.lengths,{kerfMm:workshopSettings.sawKerfMm,cutAllowanceMm:workshopSettings.cutAllowanceMm,maxScrapLengthMm:workshopSettings.maxScrapLengthMm});return <tr key={pl.name} className="border-t border-slate-800"><td className="p-2 text-slate-200">{pl.name}</td><td className="p-2 text-sky-300">{pl.lengths.join(" + ")} mm</td><td className="p-2 text-right text-white">{r.bars.length} boy</td><td className="p-2 text-right text-amber-300">{r.wastePct.toFixed(1)}% ({Math.round(r.waste)} mm)</td></tr>})}</tbody></table></div></div>})}<p className="text-[10px] text-slate-500">Tahmini şematik optimizasyondur; fire oranı %{workshopSettings.scrapRatePct}, maksimum fire {workshopSettings.maxScrapLengthMm} mm. Profil sistemine göre kanal/bağlantı payları atölyede kontrol edilmelidir.</p></div><button type="button" onClick={() => { const root = document.getElementById("cutting-print-root"); printHtmlFallback("Atölye Kesim Listesi", root ? root.innerHTML : ""); showToast("Kesim listesi yazdırma penceresi açıldı."); }} className="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Yazdır</button></div></div>}
 
       {/* ==================================================================== */}
       {/* RENKLİ TEK SAYFA DİKEY A4 (210mm x 297mm) PDF ÖNİZLEME & YAZDIRMA    */}
@@ -5449,28 +5539,10 @@ export default function App() {
                 label="PDF'te camları beyaz göster"
               />
             </div>
-
-            <div className="flex items-center gap-2">
-              <a href={whatsappHref(pdfQuote)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold"><MessageCircle className="w-4 h-4" /> WhatsApp ile Paylaş</a>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold shadow-lg transition"
-              >
-                <Printer className="w-4 h-4" />
-                Yazdır / PDF Kaydet ({pdfIncludePage2 ? "2 Sayfa" : "1 Sayfa"})
-              </button>
-              <button
-                type="button"
-                onClick={closeOverlay}
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
           </div>
 
           <div className="print-scroll-body flex-1 overflow-y-auto py-6 px-3 flex justify-center">
+            <A4PreviewFit>
             <div id="a4-print-root" className="flex flex-col items-center gap-6">
               {/* SAYFA 1: RENKLİ KURUMSAL TEKLİF FORMU (TEK SAYFA KİLİTLİ) */}
               <div className="a4-sheet relative w-[210mm] h-[288mm] bg-white text-slate-900 px-[11mm] py-[9mm] shadow-2xl flex flex-col justify-between overflow-hidden">
@@ -5488,7 +5560,7 @@ export default function App() {
                       <div className="text-base font-black tracking-tight text-slate-950 uppercase">
                         {firmSettings.companyName}
                       </div>
-                      <div className="font-bold text-slate-700">{firmSettings.phone}</div>
+                      <div className="font-bold text-slate-700">{formatPhoneDisplay(firmSettings.phone) || firmSettings.phone}</div>
                       <div className="font-bold text-slate-700 uppercase">
                         {firmSettings.ownerName}
                       </div>
@@ -5544,7 +5616,7 @@ export default function App() {
                         </span>
                         <span className="col-span-4 text-slate-500 font-semibold">Telefon</span>
                         <span className="col-span-8 font-semibold text-slate-800">
-                          {pdfQuote.customerPhone || "-"}
+                          {formatPhoneDisplay(pdfQuote.customerPhone) || pdfQuote.customerPhone || "-"}
                         </span>
                         <span className="col-span-4 text-slate-500 font-semibold">Adres</span>
                         <span className="col-span-8 font-semibold text-slate-800">
@@ -5618,7 +5690,7 @@ export default function App() {
                                 </div>
                                 {(workshopSettings.pdfShowProjectFeatures || pdfOutputMode === "site") && <div className="text-slate-700 text-[9.5px]">
                                   * {it.glassColor} {it.glassShortLabel || it.glassType} •{" "}
-                                  {Number(it.widthCm) * 10}×{Number(it.heightCm) * 10} mm ({it.panels} Cam)
+                                  {Number(it.widthCm) * 10}×{Number(it.heightCm) * 10} mm ({it.panels} Cam) • {openingSummary(it.mechType, it.openingDirection, it.motorized)}
                                   {pdfOutputMode === "site" ? ` • En ${Number(it.widthCm) * 10} × Boy ${Number(it.heightCm) * 10} × ${it.quantity} Adet` : ""}
                                 </div>}
                                 {(workshopSettings.pdfShowProjectFeatures || pdfOutputMode === "site") && <div className="text-slate-700 text-[9.5px]">
@@ -5815,6 +5887,29 @@ export default function App() {
                 </div>
               )}
             </div>
+            </A4PreviewFit>
+          </div>
+
+          <div className="print-modal-actions no-print">
+            <a href={whatsappHref(pdfQuote)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold"><MessageCircle className="w-4 h-4" /> WhatsApp ile Paylaş</a>
+            <button
+              type="button"
+              onClick={() => void exportQuotePdfNow()}
+              disabled={pdfBusy}
+              aria-busy={pdfBusy}
+              className="print-pdf-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold shadow-lg transition"
+            >
+              <Printer className="w-4 h-4" />
+              {pdfBusy ? "PDF hazırlanıyor…" : `Yazdır / PDF Kaydet (${pdfIncludePage2 ? "2 Sayfa" : "1 Sayfa"})`}
+            </button>
+            <button
+              type="button"
+              onClick={closeOverlay}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {pdfStatus ? <span className="text-[11px] font-semibold text-sky-200" role="status">{pdfStatus}</span> : null}
           </div>
         </div>
       )}

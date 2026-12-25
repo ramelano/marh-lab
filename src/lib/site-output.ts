@@ -1,4 +1,5 @@
 // Müşteri fiyatlı çıktı ile usta/şantiye fiyatsız çıktı metinleri.
+import { whatsappHref } from "./phone";
 
 export type OutputMode = "customer" | "site";
 
@@ -79,8 +80,7 @@ export function formatCustomerQuoteWhatsApp(quote: SiteQuote, companyName: strin
 }
 
 export function customerWhatsAppHref(phone: unknown, text: string): string {
-  const digits = String(phone || "").replace(/\D/g, "").replace(/^0/, "90");
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  return whatsappHref(phone, text);
 }
 
 export function siteWhatsAppHref(quote: SiteQuote, companyName: string): string {

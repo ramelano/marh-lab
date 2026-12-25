@@ -1,5 +1,6 @@
 // Atölye / fiyatlandırma ayarları: KDV, kademeli kâr, işçilik, fire ve proje kodu.
 // Saf fonksiyonlar; tarayıcı ve Supabase bağımlılığı yok.
+import { persistPhone } from "./phone";
 
 export type ProfitTier = "dealer" | "knockdown" | "retail";
 
@@ -64,7 +65,10 @@ export const PROFIT_TIER_LABELS: Record<ProfitTier, string> = {
 const num = (value: unknown, fallback: number) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
-const phoneText = (value: unknown, fallback: string) => String(value ?? fallback ?? "").trim().slice(0, 32);
+const phoneText = (value: unknown, fallback: string) => {
+  const raw = String(value ?? fallback ?? "").trim().slice(0, 32);
+  return persistPhone(raw) || raw;
+};
 
 export function normalizeWorkshopSettings(value: unknown, fallback: WorkshopSettings = DEFAULT_WORKSHOP_SETTINGS): WorkshopSettings {
   const src = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

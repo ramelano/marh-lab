@@ -14,6 +14,7 @@ import "./member-wallpaper.css";
 import "./member-home.css";
 import "./stats/stats.css";
 import "./calendar/calendar.css";
+import "./qa-fixes.css";
 import "./output-mode.css";
 import { startLiquidRefraction } from "./lib/liquid-refraction";
 import { startLiquidLens, startLiquidTilt } from "./lib/liquid-motion";
