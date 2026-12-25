@@ -2,7 +2,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Banknote, Briefcase, Camera, Check, ChevronLeft, Coins, Fuel, Hammer, House, Lock, Package, Paperclip, Percent, Receipt, Truck, Undo2, User, Users, Wallet, Wrench, Zap } from "lucide-react";
 import { DOCUMENT_TYPES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHODS, VAT_RATES, addDays, isLocked, nextDocumentNo, round2, type CustomerLike, type FinanceAccount, type FinanceCheque, type FinanceEntry, type FinanceInstallment, type FinanceParty, type JobStatus } from "./model";
-import { Field, Sheet, parseAmount, tl, dateTR } from "./ui";
+import { Field, Sheet, MoneyAmountInput, formatMoneyEntry, parseMoneyEntry, tl, dateTR } from "./ui";
 import type { ReceiptApi } from "./receipts";
 
 export type MoneyIntent = { direction: "in" | "out"; entry?: FinanceEntry; quoteId?: string; customerKey?: string; installment?: FinanceInstallment; amount?: number; partyId?: string; method?: string };
@@ -48,7 +48,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
   const presetJob = target.type === "job" ? jobs.find((j) => j.job.id === target.jobId) : undefined;
   const [amountText, setAmountText] = useState(() => {
     const v = editing?.amount ?? intent.installment?.amount ?? intent.amount ?? (presetJob && !presetJob.done ? presetJob.remaining : undefined);
-    return v ? String(v).replace(".", ",") : "";
+    return v ? formatMoneyEntry(v) : "";
   });
   const [method, setMethod] = useState(editing ? editing.paymentMethod || "" : intent.method || "Nakit");
   const [accountId, setAccountId] = useState(editing?.accountId || defaultAccountId || accounts[0]?.id || "");
@@ -61,7 +61,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
   const [busy, setBusy] = useState(false);
   const [jobSearch, setJobSearch] = useState("");
 
-  const amount = parseAmount(amountText);
+  const amount = parseMoneyEntry(amountText);
   const openJobs = useMemo(() => jobs.filter((j) => !j.done).sort((a, b) => b.remaining - a.remaining), [jobs]);
   const filteredJobs = openJobs.filter((j) => lower(j.job.customerName + " " + j.job.orderCode + " " + (j.job.projectTitle || "")).includes(lower(jobSearch)));
   const selectedJob = target.type === "job" ? jobs.find((j) => j.job.id === target.jobId) : undefined;
@@ -209,15 +209,11 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
       {step === 2 && (
         <div className="fx-stack">
           {(selectedJob || customerName || category) && <div className="fx-context">{isIn ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}<span>{selectedJob ? selectedJob.job.customerName + " • " + selectedJob.job.orderCode + " (kalan " + tl(selectedJob.remaining) + ")" : customerName || category}</span></div>}
-          <label className="fx-amount">
-            <span>Tutar (KDV dahil)</span>
-            <div><i>₺</i><input autoFocus inputMode="decimal" enterKeyHint="next" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0" aria-label="Tutar" /></div>
-            {Number.isFinite(amount) && amount > 0 && <small>{tl(amount)}</small>}
-          </label>
+          <MoneyAmountInput value={amountText} onChange={setAmountText} autoFocus />
           {isIn && selectedJob && selectedJob.remaining > 0 && !editing && (
             <div className="fx-chips">
-              <button type="button" onClick={() => setAmountText(String(selectedJob.remaining).replace(".", ","))}>Kalanın tamamı</button>
-              <button type="button" onClick={() => setAmountText(String(round2(selectedJob.remaining / 2)).replace(".", ","))}>Yarısı</button>
+              <button type="button" onClick={() => setAmountText(formatMoneyEntry(selectedJob.remaining))}>Kalanın tamamı</button>
+              <button type="button" onClick={() => setAmountText(formatMoneyEntry(round2(selectedJob.remaining / 2)))}>Yarısı</button>
             </div>
           )}
           <div className="fx-field"><span>Nasıl {isIn ? "ödendi" : "ödediniz"}?</span>
@@ -272,7 +268,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
           </>}
           {isIn && <Field label="Kategori"><select className="fx-input" value={category || (selectedJob ? "Tahsilat" : "Diğer gelir")} onChange={(e) => setCategory(e.target.value)}>{INCOME_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
           {!isIn && !isRefund && <Field label="Kategori"><select className="fx-input" value={category || "Diğer gider"} onChange={(e) => setCategory(e.target.value)}>{[...new Set([...EXPENSE_CATEGORIES, category].filter(Boolean))].map((c) => <option key={c}>{c}</option>)}</select></Field>}
-          <div className="fx-grid2">
+          <div className="fx-grid2 fx-money-document-grid">
             <Field label="Belge türü"><select className="fx-input" value={docType} onChange={(e) => { setDocType(e.target.value); if (e.target.value === "makbuz" && !docNo) setDocNo(nextDocumentNo(existingDocNos, receiptPrefix, Number(date.slice(0, 4)))); }}><option value="">Belge yok</option>{DOCUMENT_TYPES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
             <Field label="Belge no" hint={docType === "makbuz" ? "Otomatik verildi; değiştirebilirsiniz." : undefined}><input className="fx-input" value={docNo} maxLength={60} onChange={(e) => setDocNo(e.target.value)} placeholder={docType ? "Örn. ABC2026000123" : ""} disabled={!docType} /></Field>
           </div>
@@ -286,7 +282,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
             <small className="fx-hint">Fotoğraf otomatik küçültülür (en fazla 2 MB). Yalnızca firmanız görebilir.</small>
           </div>
           <div className="fx-summary">
-            <div><small>Tutar</small><b>{Number.isFinite(amount) ? tl(amount) : "—"}</b></div>
+            <div><small>Tutar</small><b>{Number.isFinite(amount) ? "₺"+formatMoneyEntry(amount) : "—"}</b></div>
             <div><small>Tarih</small><b>{dateTR(date)}</b></div>
             <div><small>Ödeme</small><b>{method || "Belirtilmemiş"}</b></div>
             {accounts.length > 1 && <div><small>Hesap</small><b><Wallet className="w-3.5 h-3.5 inline" /> {newCheque && isIn ? "Çek/Senet Portföyü" : accounts.find((a) => a.id === accountId)?.name || "—"}</b></div>}

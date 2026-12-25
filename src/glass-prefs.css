@@ -64,8 +64,6 @@ html[data-lg-transparency="reduced"] .lg-root :is(button, a, label):is(.bg-amber
 html[data-lg-transparency="reduced"] .lg-root .lg-tab-fab-orb, html[data-lg-transparency="reduced"] .lg-root .lg-fab, html[data-lg-transparency="reduced"] .lg-root .lg-empty-cta { background: rgb(var(--lg-glass-tint)) !important; }
 html[data-lg-transparency="reduced"] .lg-root .admin-shell :is(.firm-summary-modal, .admin-confirm) { background: #161d3a !important; }
 html[data-lg-transparency="reduced"] .lg-root.lg-light .admin-shell :is(.firm-summary-modal, .admin-confirm) { background: #ffffff !important; }
-html[data-lg-transparency="reduced"] .lg-root .fx-sheet { background: #1a2142 !important; }
-html[data-lg-transparency="reduced"] .lg-root.lg-light .fx-sheet { background: #ffffff !important; }
 
 /* Ayarlar sayfaları: WCAG AA kontrast (daha önce denetlenmemiş ekranlar) */
 .lg-root.lg-dark :is(button[aria-pressed="true"].bg-sky-500, button[aria-pressed="true"].bg-violet-500) { color: var(--brand-on, #0b1020) !important; }

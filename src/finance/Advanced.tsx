@@ -7,7 +7,7 @@ import {
   accountBalances, billPayments, chequeSummary, countFromBreakdown, docLabel, importEntriesFromCsv, isLocked, partyBalances, partyStatement, round2,
   type CustomerLike, type FinanceAccount, type FinanceBill, type FinanceCashCount, type FinanceCheque, type FinanceEntry, type FinanceExtras, type FinanceParty, type JobLike, type PartyKind,
 } from "./model";
-import { Empty, Field, Segmented, Sheet, dateTR, parseAmount, relativeDue, tl } from "./ui";
+import { Empty, Field, Segmented, Sheet, MoneyAmountInput, formatMoneyEntry, parseMoneyEntry, dateTR, parseAmount, relativeDue, tl } from "./ui";
 import { exportCsv, exportExcel, openTablePdf } from "./exports";
 import { ExportMenu, type ExportCompany } from "./ExportMenu";
 import type { MoneyIntent } from "./MoneyDialog";
@@ -128,9 +128,9 @@ function PartyDialog({ party, onClose, onSave, onDelete }: { party: FinanceParty
 
 function BillDialog({ bill, partyId, parties, jobs, today, lockedUntil, showToast, onClose, onSave }: { bill: FinanceBill | null; partyId?: string; parties: FinanceParty[]; jobs: JobLike[]; today: string; lockedUntil: string; showToast: (m: string) => void; onClose: () => void; onSave: (b: FinanceBill) => void }) {
   const [f, setF] = useState<FinanceBill>(() => bill || { id: crypto.randomUUID(), partyId: partyId || parties[0]?.id || "", date: today, amount: 0, documentType: "fatura", category: "Malzeme" });
-  const [amount, setAmount] = useState(bill ? String(bill.amount).replace(".", ",") : "");
+  const [amount, setAmount] = useState(bill ? formatMoneyEntry(bill.amount) : "");
   const set = (patch: Partial<FinanceBill>) => setF((p) => ({ ...p, ...patch }));
-  const a = parseAmount(amount);
+  const a = parseMoneyEntry(amount);
   const save = () => {
     if (!f.partyId) return showToast("Cari seçin.");
     if (!Number.isFinite(a) || a <= 0) return showToast("Tutar sıfırdan büyük olmalıdır.");
@@ -143,7 +143,7 @@ function BillDialog({ bill, partyId, parties, jobs, today, lockedUntil, showToas
       footer={<div className="fx-foot-row"><button type="button" className="fx-btn is-ghost" onClick={onClose}>Vazgeç</button><button type="button" className="fx-btn is-primary" onClick={save}>Kaydet</button></div>}>
       <div className="fx-stack">
         <Field label="Cari"><select className="fx-input" value={f.partyId} onChange={(e) => set({ partyId: e.target.value })}>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <label className="fx-amount"><span>Tutar (KDV dahil)</span><div><i>₺</i><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" aria-label="Tutar" /></div>{Number.isFinite(a) && a > 0 && <small>{tl(a)}</small>}</label>
+        <MoneyAmountInput value={amount} onChange={setAmount} />
         <div className="fx-grid2">
           <Field label="Tarih"><input className="fx-input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} /></Field>
           <Field label="Son ödeme tarihi (isteğe bağlı)" hint="Girerseniz Vadeler'de görünür."><input className="fx-input" type="date" value={f.dueDate || ""} onChange={(e) => set({ dueDate: e.target.value })} /></Field>
