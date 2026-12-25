@@ -14,9 +14,7 @@ describe("member home layout order", () => {
   it("keeps the 3-column square-tile order with quote tiles grouped and Ayarlar last", () => {
     expect(HOME_MODULES.map((item) => item.title)).toEqual([
       "Yeni Teklif",
-      "Teklifler",
-      "Bekleyenler",
-      "Onaylananlar",
+      "Formlar",
       "Cam Siparişi",
       "Takvim",
       "Ön Muhasebe",

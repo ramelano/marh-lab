@@ -9,9 +9,7 @@ export const HOME_KPIS = [
 
 export const HOME_MODULES = [
   { id: "new-quote", title: "Yeni Teklif", tab: "studio" },
-  { id: "quotes", title: "Teklifler", tab: "pending" },
-  { id: "pending", title: "Bekleyenler", tab: "pending" },
-  { id: "approved", title: "Onaylananlar", tab: "approved" },
+  { id: "quotes", title: "Formlar", tab: "pending" },
   { id: "glass", title: "Cam Siparişi", tab: "glass" },
   { id: "calendar", title: "Takvim", tab: "calendar" },
   { id: "accounting", title: "Ön Muhasebe", tab: "accounting" },
