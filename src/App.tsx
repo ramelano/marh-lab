@@ -28,7 +28,7 @@ import { applyProfitMargin, nextProjectCode, normalizeWorkshopSettings, profitPc
 import { glassCutSizeMm, optimizeProfileCuts as optimizeProfileCutsLib } from "./lib/cutting";
 import { estimateQuoteProfit, quoteMatchesSearch, quoteMatchesSystem } from "./lib/quote-profit";
 import { fetchGlassCloud, mergeGlassCloud, readLocalGlassBundle, syncGlassCloud, writeLocalGlassBundle } from "./lib/glass-store";
-import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
+import { buildGlassOrderFromQuote, findLiveGlassOrderForQuote, normalizeGlassOrder, normalizeGlassPayment, normalizeSupplierPrice, orderBalance, starterSupplierPrices, supplierPayableTotal, type GlassOrder, type GlassOrderPayment, type GlassSupplierPrice } from "./lib/glass-order";
 import { WorkshopSettingsCard } from "./glass/WorkshopSettingsCard";
 import { QuoteFilters, QuoteMoney, type QuoteStatusFilter } from "./glass/QuoteFilters";
 import { AUTH_MODE, SESSION_RENEW_MESSAGE, authSessionMatches, clearAppSession, currentAuthUsername, readAppSession, readAuthSession, routeAllowed, signInTenant, signOutTenant, writeAppSession } from "./lib/auth";
@@ -36,6 +36,8 @@ import { overlayQueuedRecords } from "./lib/sync-plan";
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmInitials, normalizeHexColor, resolveFirmAccent, salesWhatsAppUrl } from "./lib/brand";
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
+import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
+import { DEFAULT_MEMBER_THEME, normalizeMemberTheme } from "./lib/member-theme";
 import Landing from "./components/Landing";
 import LegalPage, { LegalLinks } from "./components/LegalPage";
 import CookieBanner from "./components/CookieBanner";
@@ -48,7 +50,7 @@ import "./extras.css";
 import "./landing.css";
 import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, adminGlassKey, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
 import { GlassSettingsCard, type WallpaperSettingsProps } from "./components/GlassSettingsCard";
-import { compressWallpaperFile, lightVeilForScrim, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, wallpaperKeyForView, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
+import { compressWallpaperFile, lightVeilForScrim, probeWallpaperBlob, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, wallpaperKeyForView, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
 import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
 import { defaultMarhLabRoute, parseMarhLabRoute, resolveOpeningRoute, serializeMarhLabRoute, type MarhLabRoute } from "./lib/route";
 import { hasRememberedUsername, migrateRememberedLogin, readRememberedUsername, writeRememberedUsername } from "./lib/remember-login";
@@ -185,7 +187,7 @@ const DEFAULT_FIRM_SETTINGS = {
   cityTariffs: [{ city: "Merkez", unitPrice: 13300, travel: 0 }],
   dailyAllowance: 1500,
   showClassicSignatures: false,
-  memberTheme: "dark",
+  memberTheme: DEFAULT_MEMBER_THEME,
   memberAccentTheme: "blue",
   // Custom firm accent (#rrggbb). Synced to tenant_settings.brand_color so every device shows it.
   brandColor: "",
@@ -1600,7 +1602,7 @@ function normalizeSettings(value: any, base = DEFAULT_FIRM_SETTINGS) {
       reportAppDataIssue("Firma ayarları", new Error(`${key} alanı sonlu bir sayı değil; varsayılan değer kullanıldı.`));
     }
   }
-  normalized.memberTheme = source.memberTheme === "light" ? "light" : "dark";
+  normalized.memberTheme = normalizeMemberTheme(source.memberTheme);
   const accentThemes = ["purple-orange", "purple", "orange", "emerald", "blue"];
   normalized.memberAccentTheme = accentThemes.includes(source.memberAccentTheme) ? source.memberAccentTheme : DEFAULT_ACCENT_ID;
   normalized.brandColor = normalizeHexColor(normalized.brandColor) || "";
@@ -2034,7 +2036,10 @@ export default function App() {
       showWallpaper(null, DEFAULT_WALLPAPER_SCRIM);
       return () => { cancelled = true; };
     }
-    void readWallpaper(wallpaperKey).then((record) => { if (!cancelled) showWallpaper(record.image, record.scrim); }).catch(() => { if (!cancelled) showWallpaper(null, DEFAULT_WALLPAPER_SCRIM); });
+    void readWallpaper(wallpaperKey).then(async (record) => {
+      const usable = record.image ? await probeWallpaperBlob(record.image) : false;
+      if (!cancelled) showWallpaper(usable ? record.image : null, record.scrim);
+    }).catch(() => { if (!cancelled) showWallpaper(null, DEFAULT_WALLPAPER_SCRIM); });
     return () => { cancelled = true; };
     // showWallpaper is stable enough for a key change; the url ref is revoked on the next apply.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2042,10 +2047,10 @@ export default function App() {
   useEffect(() => () => { if (wallpaperUrlRef.current) URL.revokeObjectURL(wallpaperUrlRef.current); }, []);
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute("data-lg-wallpaper", wallpaperView.active ? "custom" : "aurora");
+    root.setAttribute("data-lg-wallpaper", wallpaperView.active ? "custom" : viewMode === "member" ? "atelier" : "aurora");
     root.style.setProperty("--lg-wallpaper-scrim", String(wallpaperView.scrim));
     root.style.setProperty("--lg-wallpaper-veil", String(lightVeilForScrim(wallpaperView.scrim)));
-  }, [wallpaperView.active, wallpaperView.scrim]);
+  }, [wallpaperView.active, wallpaperView.scrim, viewMode]);
   const wallpaperSettings: WallpaperSettingsProps = {
     active: wallpaperView.active,
     previewUrl: wallpaperView.url,
@@ -2570,7 +2575,22 @@ export default function App() {
   const netCash = financeBalances.total;
   const jobStatusById = useMemo(() => new Map(receivables.jobs.map((item) => [item.job.id, item])), [receivables]);
   // "Bugün / Bu ay" bakış kartı: yalnız cihazdaki teklif ve mali hareketlerden hesaplanır.
-  const homeGlance = useMemo(() => summarizeHome(quotes.map((q) => ({ ...q, total: quoteTotal(q) })), allFinanceEntries), [quotes, allFinanceEntries]);
+  const liveGlassOrders = useMemo(() => glassOrders.filter((row) => !row.isDeleted), [glassOrders]);
+  const glassDebt = useMemo(() => supplierPayableTotal(liveGlassOrders, glassPrices, glassPayments), [liveGlassOrders, glassPrices, glassPayments]);
+  const homeGlance = useMemo(() => summarizeHome(
+    quotes.map((q) => ({ ...q, total: quoteTotal(q) })),
+    allFinanceEntries,
+    new Date(),
+    liveGlassOrders.map((order) => ({
+      id: order.id,
+      orderCode: order.orderCode,
+      customerName: order.customerName,
+      jobName: order.jobName,
+      date: order.createdAt || order.updatedAt || order.deliveryDate,
+      amount: orderBalance(order, glassPrices, glassPayments).payable,
+      isDeleted: order.isDeleted,
+    })),
+  ), [quotes, allFinanceEntries, liveGlassOrders, glassPrices, glassPayments]);
   const financeReceipts = useMemo(() => (financeCloudEnabled && cloudTenantId && !adminSupportFirm ? createReceiptApi(cloudTenantId) : null), [financeCloudEnabled, cloudTenantId, adminSupportFirm]);
   const visibleCustomers = sortedCustomers.filter((customer) =>
     `${customer.name} ${customer.phone || ""} ${customer.city || ""} ${customer.district || ""} ${customer.address || ""} ${(Array.isArray(customer.addresses) ? customer.addresses : []).join(" ")}`.toLocaleLowerCase("tr").includes(customerSearch.toLocaleLowerCase("tr"))
@@ -3264,7 +3284,7 @@ export default function App() {
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
   // Liquid glass theme layer: a signed-in firm sees its own accent; landing/admin use the product brand.
-  const uiTheme = viewMode === "member" ? (firmSettings.memberTheme === "light" ? "light" : "dark") : viewMode === "admin" && adminUiSettings.mode === "light" ? "light" : "dark";
+  const uiTheme = viewMode === "member" ? normalizeMemberTheme(firmSettings.memberTheme) : viewMode === "admin" && adminUiSettings.mode === "light" ? "light" : "dark";
   const activeAccent = viewMode === "member" ? resolveFirmAccent(firmSettings) : PRODUCT_BRAND.accent;
   // iPhone Safari tints its toolbar with theme-color; keep it in step with the glass theme.
   useEffect(() => {
@@ -3505,7 +3525,7 @@ export default function App() {
       {/* VIEW 2: ÜYE ÇALIŞMA ALANI (TEKLİF & 3D CAD STÜDYOSU)                 */}
       {/* ==================================================================== */}
       {viewMode === "member" && (
-        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${firmSettings.memberTheme || "dark"} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
+        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${normalizeMemberTheme(firmSettings.memberTheme)} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
@@ -3680,87 +3700,76 @@ export default function App() {
             {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={closeOverlay} />}
 
             {memberTab === "home" && (
-              <section className="max-w-[1440px] mx-auto px-3 sm:px-6 py-7 space-y-5">
+              <section className="member-home" aria-label="Çalışma alanı ana ekranı">
                 {!adminSupportFirm && memberNotices.length > 0 && <MemberAnnouncements items={memberNotices} onDismiss={dismissNotice} />}
-                <div className="bg-slate-900/90 border border-sky-500/25 rounded-2xl p-5 sm:p-7 shadow-xl">
-                  <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-400">ÜYE ÇALIŞMA ALANI</div>
-                      <h1 className="mt-1 text-2xl sm:text-3xl font-black text-white">Çalışma Alanı Modülleri</h1>
-                      <p className="mt-2 max-w-2xl text-sm text-slate-400">Tekliften tahsilata kadar tüm firma işlemlerinize tek ekrandan geçin. Kutucuklar mevcut canlı müşteri, teklif ve muhasebe verileriyle bağlıdır.</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-right text-xs text-slate-400">
-                      <div className="font-bold text-white">{firmSettings.companyName}</div>
-                      <div>{quotes.length} teklif • {customers.length} müşteri</div>
-                    </div>
+                <div className="member-home-head lg-glass lg-refract">
+                  <div>
+                    <div className="member-home-kicker">Üye çalışma alanı</div>
+                    <h1>{firmSettings.companyName || "Firma"}</h1>
+                  </div>
+                  <div className="member-home-meta">
+                    <b>{quotes.length} teklif</b>
+                    <span>{customers.length} müşteri</span>
                   </div>
                 </div>
 
-                <section className="lg-glance rounded-2xl bg-slate-900/90" aria-label="Bugün ve bu ay özeti">
-                  <div className="lg-glance-head">
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-400">Bugün / Bu ay</div>
-                      <h2 className="text-lg font-black text-white">Bir bakışta</h2>
-                    </div>
-                    <span className="lg-glance-date">{new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}</span>
-                  </div>
+                <section className="member-home-section" aria-labelledby="member-home-kpi-label">
+                  <div id="member-home-kpi-label" className="member-home-section-label">Özet</div>
                   {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
-                    <div className="lg-glance-stats" aria-busy="true" aria-label="Veriler yükleniyor">
-                      {[0, 1, 2, 3].map((i) => <div key={i} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
+                    <div className="member-home-kpis" aria-busy="true" aria-label="Veriler yükleniyor">
+                      {HOME_KPIS.map((item) => <div key={item.id} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
                     </div>
                   ) : (
-                    <div className="lg-glance-stats">
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bekleyen teklif</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
-                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Bu ay tahsilat</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>}
-                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>Açık alacak</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>}
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>Bu ay teklif</span><b>{homeGlance.monthQuoteCount}</b><em>Bugün {homeGlance.todayQuoteCount}</em></button>
+                    <div className="member-home-kpis" aria-label="Özet göstergeler">
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>{HOME_KPIS[0].label}</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[1].label}</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[2].label}</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>
+                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("glass")}><span>{HOME_KPIS[3].label}</span><b>{formatMoney(glassDebt)}</b><em>{liveGlassOrders.length} cam siparişi</em></button>
                     </div>
                   )}
-                  <div className="lg-activity">
-                    <h3>Son hareketler</h3>
-                    {homeGlance.recent.length === 0 ? (
-                      <EmptyState icon={Clock} title="Henüz hareket yok" text="İlk teklifinizi hazırladığınızda teklifler ve tahsilatlar burada sırayla görünür." actionLabel="İlk Teklifi Oluştur" onAction={() => resetForNewQuote()} compact />
-                    ) : (
-                      <ul>
-                        {homeGlance.recent.map((item) => (
-                          <li key={item.id} className={"lg-activity-item is-" + item.kind}>
-                            <span className="lg-activity-ic" aria-hidden="true">{item.kind === "income" ? <WalletCards className="w-4 h-4" /> : item.kind === "expense" ? <ArrowLeft className="w-4 h-4 rotate-[-45deg]" /> : item.kind === "quote-approved" ? <CheckCircle2 className="w-4 h-4" /> : <FileText className="w-4 h-4" />}</span>
-                            <span className="lg-activity-main"><strong>{item.title}</strong><small>{item.detail} • {relativeDayLabel(item.date)}</small></span>
-                            <span className="lg-activity-amt">{item.kind === "expense" ? "−" : item.kind === "income" ? "+" : ""}{formatMoney(item.amount)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
                 </section>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {[
-                    { tab: "studio", title: "Yeni Teklif Oluştur", description: "Ölçü, maliyet, CAD ve tek sayfa A4 PDF teklifinizi hazırlayın.", summary: `${pendingQuotes.length} bekleyen • ${approvedQuotes.length} onaylı teklif`, icon: Plus, tone: "amber", action: () => resetForNewQuote() },
-                    { tab: "accounting", title: "Ön Muhasebe", description: financeEnabled ? "Para geldi / çıktı, kasa ve banka, tahsilat bekleyen işler, vadeler ve raporlar." : "Bu özellik paketinizde yok.", summary: financeEnabled ? `Kasa ${formatMoney(netCash)} • Alacak ${formatMoney(overallReceivables)}` : "Paketinizi yükselterek açabilirsiniz", icon: financeEnabled ? WalletCards : Lock, tone: "emerald", action: () => requestMemberNavigation("accounting") },
-                    { tab: "archive", title: "Müşteri Arşivi", description: "Müşteri rehberine ulaşın, arayın ve müşteri bazlı mali işlemleri açın.", summary: financeEnabled ? `${customers.length} müşteri • ${allFinanceEntries.length} mali hareket` : `${customers.length} müşteri`, icon: Users, tone: "sky", action: () => requestMemberNavigation("archive") },
-                    { tab: "settings", title: "Ayarlar", description: "Firma bilgileri, tarifeler, numaralandırma ve eşitleme ayarları.", summary: syncState === "synced" ? "Bulut eşitlendi" : syncState === "queued" ? "Senkron kuyruğunda" : syncState === "error" ? "Senkron hatası" : "Yerel çalışma modu", icon: Settings, tone: "violet", action: () => requestMemberNavigation("settings") },
-                    { tab: "pending", title: "Provizyonda Bekleyenler", description: `${pendingQuotes.length} bekleyen teklif; düzenleyin, onaylayın veya çöp kutusuna taşıyın.`, summary: `${pendingQuotes.length} kayıt bekliyor`, icon: Clock, tone: "amber", action: () => requestMemberNavigation("pending") },
-                    { tab: "approved", title: "Onaylananlar", description: `${approvedQuotes.length} aktif iş; üretim, montaj, tahsilat ve kesim listesini takip edin.`, summary: financeEnabled ? `${approvedQuotes.length} aktif iş • Alacak ${formatMoney(overallReceivables)}` : `${approvedQuotes.length} aktif iş`, icon: CheckCircle2, tone: "emerald", action: () => requestMemberNavigation("approved") },
-                    { tab: "glass", title: "Cam Siparişi", description: "Cam ölçülerini yapıştırın, camcı m² maliyetini hesaplayın ve cari borcu takip edin.", summary: `${glassOrders.filter((row) => !row.isDeleted).length} sipariş • Borç ${formatMoney(supplierPayableTotal(glassOrders.filter((row) => !row.isDeleted), glassPrices, glassPayments))}`, icon: Layers, tone: "sky", action: () => requestMemberNavigation("glass") },
-                  ].map(({ title, description, summary, icon: Icon, tone, action }) => {
-                    const toneClasses = {
-                      amber: "border-amber-500/30 hover:border-amber-400/70 hover:bg-amber-500/10 text-amber-300 bg-amber-500/10",
-                      emerald: "border-emerald-500/30 hover:border-emerald-400/70 hover:bg-emerald-500/10 text-emerald-300 bg-emerald-500/10",
-                      sky: "border-sky-500/30 hover:border-sky-400/70 hover:bg-sky-500/10 text-sky-300 bg-sky-500/10",
-                      violet: "border-violet-500/30 hover:border-violet-400/70 hover:bg-violet-500/10 text-violet-300 bg-violet-500/10",
-                    }[tone];
-                    return (
-                      <button key={title} type="button" onClick={action} className={`group min-h-[170px] text-left rounded-2xl border bg-slate-900/90 p-5 shadow-lg transition duration-200 hover:-translate-y-0.5 ${toneClasses}`}>
-                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-slate-950/80 border border-current/20"><Icon className="w-5 h-5" /></span>
-                        <span className="mt-5 block text-lg font-extrabold text-white group-hover:text-current">{title}</span>
-                        <span className="mt-2 block text-xs leading-relaxed text-slate-400">{description}</span>
-                        <span className="mt-3 block text-xs font-extrabold text-white">{summary}</span>
-                        <span className="mt-3 block text-[11px] font-bold uppercase tracking-wider text-slate-500 group-hover:text-current">Modülü aç →</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <section className="member-home-activity lg-glass lg-refract" aria-labelledby="member-home-activity-label">
+                  <h2 id="member-home-activity-label">Son Hareketler</h2>
+                  {homeGlance.recent.length === 0 ? (
+                    <p className="member-home-empty">Henüz hareket yok. İlk teklif veya tahsilat burada görünür.</p>
+                  ) : (
+                    <ul>
+                      {homeGlance.recent.map((item) => (
+                        <li key={item.id} className="member-home-activity-row">
+                          <span className="member-home-activity-ic" aria-hidden="true">{item.kind === "income" ? <WalletCards className="w-3.5 h-3.5" /> : item.kind === "expense" ? <ArrowLeft className="w-3.5 h-3.5 rotate-[-45deg]" /> : item.kind === "quote-approved" ? <CheckCircle2 className="w-3.5 h-3.5" /> : item.kind === "glass-order" ? <Layers className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}</span>
+                          <span className="member-home-activity-main"><strong>{item.title}</strong><small>{item.detail} • {relativeDayLabel(item.date)}</small></span>
+                          <span className="member-home-activity-amt">{item.kind === "expense" ? "−" : item.kind === "income" ? "+" : ""}{formatMoney(item.amount)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="member-home-section" aria-labelledby="member-home-modules-label">
+                  <div id="member-home-modules-label" className="member-home-section-label">Modüller</div>
+                  <div className="member-home-grid" aria-label="Ana modüller">
+                    {HOME_MODULES.map((mod) => {
+                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "pending" ? Clock : CheckCircle2;
+                      const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen`
+                        : mod.id === "quotes" ? `${quotes.length} kayıt`
+                        : mod.id === "glass" ? `${liveGlassOrders.length} sipariş`
+                        : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paket yok")
+                        : mod.id === "archive" ? `${customers.length} müşteri`
+                        : mod.id === "settings" ? (syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel")
+                        : mod.id === "pending" ? `${pendingQuotes.length} bekleyen`
+                        : `${approvedQuotes.length} onaylı`;
+                      const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
+                      return (
+                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract">
+                          <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
+                          <strong>{mod.title}</strong>
+                          <small>{summary}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
               </section>
             )}
 
@@ -4835,7 +4844,7 @@ export default function App() {
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması &amp; Marka Rengi</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz ve firma vurgu renginiz bu cihazdaki firma ayarlarıyla birlikte kaydedilir.</p></div>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Üye paneli görünümü">
-                    {[{ id: "dark", label: "Koyu Mod" }, { id: "light", label: "Açık Mod" }].map((theme) => <button key={theme.id} type="button" aria-pressed={(firmSettings.memberTheme || "dark") === theme.id} onClick={() => setFirmSettings((prev) => ({ ...prev, memberTheme: theme.id }))} className={`rounded-xl px-4 py-2 text-xs font-bold border transition ${(firmSettings.memberTheme || "dark") === theme.id ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}>{theme.label}</button>)}
+                    {[{ id: "dark", label: "Koyu Mod" }, { id: "light", label: "Açık Mod" }].map((theme) => <button key={theme.id} type="button" aria-pressed={normalizeMemberTheme(firmSettings.memberTheme) === theme.id} onClick={() => setFirmSettings((prev) => ({ ...prev, memberTheme: theme.id }))} className={`rounded-xl px-4 py-2 text-xs font-bold border transition ${normalizeMemberTheme(firmSettings.memberTheme) === theme.id ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}>{theme.label}</button>)}
                     <div className="w-full flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Panel vurgu rengi">
                       {Object.entries(ACCENT_PRESETS).map(([id, accent]) => { const active = !firmSettings.brandColor && (firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID) === id; return <button key={id} type="button" aria-pressed={active} onClick={() => setFirmSettings((prev) => ({ ...prev, memberAccentTheme: id, brandColor: "" }))} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold border transition ${active ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}><span aria-hidden="true" className="lg-swatch" style={{ background: accent.color }} />{accent.label}</button>; })}
                       <label className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold border transition cursor-pointer ${firmSettings.brandColor ? "bg-violet-500 text-slate-950 border-violet-400" : "bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800"}`}><input type="color" className="lg-color-input" aria-label="Özel marka rengi seç" value={firmSettings.brandColor || resolveFirmAccent(firmSettings)} onChange={(e) => setFirmSettings((prev) => ({ ...prev, brandColor: normalizeHexColor(e.target.value) || "" }))} />Özel marka rengi</label>

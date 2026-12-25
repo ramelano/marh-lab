@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_WALLPAPER_SCRIM,
+  WALLPAPER_FALLBACK_DARK,
+  WALLPAPER_FALLBACK_LIGHT,
   WALLPAPER_MAX_EDGE,
   WALLPAPER_QUALITY,
   WALLPAPER_SCRIM_MAX,
+  probeWallpaperBlob,
+  wallpaperBlobLooksPresent,
   adminWallpaperKey,
   clampScrim,
   emptyWallpaper,
@@ -25,6 +29,21 @@ beforeEach(() => {
 afterEach(() => setWallpaperOpenerForTests(null));
 
 describe("wallpaper settings", () => {
+  it("never uses pitch-black fallback colours", () => {
+    expect(WALLPAPER_FALLBACK_LIGHT.toLowerCase()).not.toBe("#000000");
+    expect(WALLPAPER_FALLBACK_DARK.toLowerCase()).not.toBe("#000000");
+    expect(WALLPAPER_FALLBACK_LIGHT.toLowerCase()).not.toBe("#000");
+    expect(WALLPAPER_FALLBACK_DARK.toLowerCase()).not.toBe("#000");
+    expect(wallpaperBlobLooksPresent(null)).toBe(false);
+    expect(wallpaperBlobLooksPresent(new Blob([]))).toBe(false);
+    expect(wallpaperBlobLooksPresent(new Blob(["ok"]))).toBe(true);
+  });
+
+  it("rejects an empty blob so the default backdrop stays visible", async () => {
+    await expect(probeWallpaperBlob(null)).resolves.toBe(false);
+    await expect(probeWallpaperBlob(new Blob([]))).resolves.toBe(false);
+  });
+
   it("clamps the contrast scrim and maps the light veil", () => {
     expect(clampScrim(undefined)).toBe(DEFAULT_WALLPAPER_SCRIM);
     expect(clampScrim("nope")).toBe(12);

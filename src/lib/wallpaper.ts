@@ -6,6 +6,9 @@ export const WALLPAPER_QUALITY = 0.82;
 export const WALLPAPER_MIME_CANDIDATES = ["image/webp", "image/jpeg"] as const;
 export const DEFAULT_WALLPAPER_SCRIM = 12;
 export const WALLPAPER_SCRIM_MAX = 65;
+/** Custom photo fallback colours. Never flat black: a failed image must still show a lit field. */
+export const WALLPAPER_FALLBACK_LIGHT = "#efe8dc";
+export const WALLPAPER_FALLBACK_DARK = "#161c2c";
 const DB_NAME = "marhlab.wallpaper.v1";
 const STORE = "wallpapers";
 
@@ -196,7 +199,42 @@ export function saveWallpaperScrim(key: string, scrim: number) {
   return saveWallpaper(key, { scrim: clampScrim(scrim) });
 }
 
-/** Drop the custom image and restore the default scrim (Aurora). */
+/** True when a stored blob is large enough to be a real image. */
+export function wallpaperBlobLooksPresent(image: Blob | null | undefined): image is Blob {
+  return Boolean(image && typeof image.size === "number" && image.size > 0);
+}
+
+/** Decode the blob so a corrupt IndexedDB photo cannot leave a pitch-black custom layer. */
+export async function probeWallpaperBlob(image: Blob | null | undefined): Promise<boolean> {
+  if (!wallpaperBlobLooksPresent(image)) return false;
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(image);
+      const ok = bitmap.width > 0 && bitmap.height > 0;
+      bitmap.close?.();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof document === "undefined") return true;
+  const url = URL.createObjectURL(image);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve();
+      el.onerror = () => reject(new Error("wallpaper-decode"));
+      el.src = url;
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Drop the custom image and restore the default scrim (built-in backdrop). */
 export async function resetWallpaper(key: string): Promise<WallpaperSnapshot> {
   const next = emptyWallpaper();
   try {
