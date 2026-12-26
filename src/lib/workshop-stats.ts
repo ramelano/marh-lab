@@ -1,3 +1,4 @@
+import { glassPaymentAccountId } from "./glass-finance";
 // Atölye istatistikleri: teklif, tahsilat, gider ve cam siparişinden saf hesaplar.
 
 import { parseLooseDate } from "./home-summary";
@@ -133,14 +134,15 @@ export function computeWorkshopStats(input: {
     if (!inPeriod(entry.date, input.period, now) && !(input.period === "all" && !parseLooseDate(entry.date))) return sum;
     return sum + (Number(entry.amount) || 0);
   }, 0));
+  const linkedPaymentIds = new Set((input.glassPayments || []).filter(p=>!p.isDeleted&&glassPaymentAccountId(p)).map(p=>p.id));
   const expenses = round2((input.entries || []).reduce((sum, entry) => {
-    if (!OUTGO.has(String(entry.kind))) return sum;
+    if (!OUTGO.has(String(entry.kind)) || linkedPaymentIds.has(String(entry.id))) return sum;
     if (entry.dueDate && !entry.isClosed) return sum;
     if (!inPeriod(entry.date, input.period, now) && !(input.period === "all" && !parseLooseDate(entry.date))) return sum;
     return sum + (Number(entry.amount) || 0);
   }, 0));
 
-  const liveOrders = (input.glassOrders || []).filter((order) => order && !order.isDeleted);
+  const liveOrders = (input.glassOrders || []).filter((order) => order && !order.isDeleted && order.orderStatus !== "draft");
   const periodOrders = liveOrders.filter((order) => inPeriod(order.createdAt || order.deliveryDate || order.updatedAt, input.period, now) || (input.period === "all"));
   const glassCost = round2(periodOrders.reduce((sum, order) => sum + calcGlassOrderCost(order, input.glassPrices || []).payable, 0));
   const glassPaid = round2(periodOrders.reduce((sum, order) => sum + orderBalance(order, input.glassPrices || [], input.glassPayments || []).paid, 0));

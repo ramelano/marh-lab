@@ -124,7 +124,7 @@ function Overview(props: FinanceModuleProps & { dues: DueItem[] }) {
           <div><small>Camcı modülündeki borç</small><b className="is-out">{tl(liability.glassDebt)}</b></div>
           <div><small>Diğer vadeli çıkışlar</small><b>{tl(liability.otherDue)}</b></div>
         </div>
-        <p className="fx-hint">Cari borcu maaş borçları dahil tüm kayıtlı cari borçlarını kapsar. Camcı borcu ayrıca gösterilir; aynı borç cariye de kaydedilmiş olabilir. Vadeli çıkışlar ayrı takip edilir. Çifte sayımı önlemek için bu üç tutar otomatik toplanmaz.</p>
+        <p className="fx-hint">Cari borcu maaş borçları dahil tüm kayıtlı cari borçlarını kapsar. Cam siparişi verildiğinde camcı borcu otomatik burada görünür. Aynı borcu ayrıca cariye kaydetmeyin. Vadeli çıkışlar ayrı takip edilir. Çifte sayımı önlemek için bu üç tutar otomatik toplanmaz.</p>
         <button type="button" className="fx-btn is-ghost is-sm" onClick={() => props.onTabChange("payroll")}><Users className="w-4 h-4"/> Maaş takibini aç</button>
       </section>
 
