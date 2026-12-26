@@ -19,8 +19,8 @@ import "./output-mode.css";
 import "./visual-polish.css";
 import "./finance/finance-entry.css";
 import "./fixed-navigation.css";
-import { startLiquidRefraction } from "./lib/liquid-refraction";
-import { startLiquidLens, startLiquidTilt } from "./lib/liquid-motion";
+import "./design-system.css";
+import { startLiquidLens } from "./lib/liquid-motion";
 
 type ErrorBoundaryState = {
   error: Error | null;
@@ -98,10 +98,9 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBounda
   }
 }
 
-// Edge lensing for liquid glass chrome (Chromium only; other browsers keep the CSS rim).
-startLiquidRefraction();
+// Preserve active tab measurement for older segmented controls.
+// The new opaque surfaces no longer need continuous tilt or SVG refraction.
 startLiquidLens();
-startLiquidTilt();
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
