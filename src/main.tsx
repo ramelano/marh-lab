@@ -18,6 +18,7 @@ import "./qa-fixes.css";
 import "./output-mode.css";
 import "./visual-polish.css";
 import "./finance/finance-entry.css";
+import "./fixed-navigation.css";
 import { startLiquidRefraction } from "./lib/liquid-refraction";
 import { startLiquidLens, startLiquidTilt } from "./lib/liquid-motion";
 
