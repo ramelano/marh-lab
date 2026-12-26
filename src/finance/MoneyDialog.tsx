@@ -146,8 +146,8 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
       {step > 1 ? <button type="button" className="fx-btn is-ghost" onClick={() => setStep(step - 1)}><ChevronLeft className="w-4 h-4" /> Geri</button> : <button type="button" className="fx-btn is-ghost" onClick={onClose}>Vazgeç</button>}
       {step < 3 ? (
         <div className="fx-foot-actions">
-          {step === 2 && <button type="button" className="fx-btn is-ghost" disabled={busy} onClick={save}>Hemen kaydet</button>}
-          <button type="button" className={"fx-btn is-primary " + accent} disabled={busy} onClick={next}>Devam</button>
+          {step === 2 && <button type="button" className="fx-btn is-ghost" disabled={busy} onClick={save}>Not eklemeden kaydet</button>}
+          <button type="button" className={"fx-btn is-primary " + accent} disabled={busy} onClick={next}>{step === 2 ? "Not / belge ekle" : "Devam"}</button>
         </div>
       ) : (
         <button type="button" className={"fx-btn is-primary " + accent} disabled={busy} onClick={save}><Check className="w-4 h-4" /> {busy ? "Kaydediliyor…" : "Kaydet"}</button>
@@ -160,7 +160,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
       title={<span className={"fx-money-title " + accent}>{isIn ? <ArrowDownLeft className="w-5 h-5" /> : <ArrowUpRight className="w-5 h-5" />}{editing ? "Kaydı düzenle" : isIn ? "Para Geldi" : "Para Çıktı"}</span>}
       subtitle={isIn ? "Müşteriden ya da başka bir yerden gelen parayı kaydedin." : "Yaptığınız ödemeyi veya harcamayı kaydedin."}>
       <ol className="fx-steps" aria-label="Adımlar">
-        {steps.map((label, i) => <li key={label} className={(step === i + 1 ? "is-current " : "") + (step > i + 1 ? "is-done" : "")}><button type="button" onClick={() => { if(i+1<step) setStep(i+1); else if(i+1===step+1) next(); }}><b>{step > i + 1 ? <Check className="w-3 h-3" /> : i + 1}</b>{label}</button></li>)}
+        {steps.map((label, i) => <li key={label} className={(step === i + 1 ? "is-current " : "") + (step > i + 1 ? "is-done" : "")}><button type="button" aria-current={step === i+1 ? "step" : undefined} disabled={i+1>step+1} onClick={() => { if(i+1<step) setStep(i+1); else if(i+1===step+1) next(); }}><b>{step > i + 1 ? <Check className="w-3 h-3" /> : i + 1}</b>{label}</button></li>)}
       </ol>
 
       {step===1&&attempted&&!canNext&&<p className="ml-field-error" role="alert">{isIn?"Müşteri, iş veya diğer gelir seçin.":"Gider kategorisini seçin."}</p>}

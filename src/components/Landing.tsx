@@ -120,15 +120,15 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
 
       <header className="lp-header">
         <nav className="lg-glass lg-refract lp-nav" aria-label="Ana menü">
-          <a href="#top" className="lp-brand" aria-label={PRODUCT_BRAND.name + " ana sayfa"}>
-            <span className="lg-mark lp-mark">{logoUrl ? <img src={logoUrl} alt="" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}</span>
+          <a href="#top" className="lp-brand">
+            <span className="lg-mark lp-mark" aria-hidden="true">{logoUrl ? <img src={logoUrl} alt="" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}</span>
             <span className="lp-brand-name">{PRODUCT_BRAND.name}</span>
           </a>
           <div id="landing-links" className={"lp-links"+(menuOpen?" is-open":"")} onClick={()=>setMenuOpen(false)}>
             <a href="#dene">Ürünü keşfet</a>
             <a href="#paketler">Paketler</a>
             <a href="#ozellikler">Özellikler</a>
-            <a href="#vitrin">Sistem vitrini</a>
+
             <a href="#sss">SSS</a>
           </div>
           <div className="lp-nav-actions">
@@ -148,7 +148,7 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
             <p className="lp-lead">Teklif hazırlayın, teknik çizimi oluşturun, müşterilerinizi ve muhasebenizi yönetin. Sahada da ofiste de aynı çalışma alanı.</p>
             <div className="lp-cta-row">
               <a className="lp-btn lp-btn-primary lp-btn-lg" href="#dene">İnteraktif demoyu deneyin</a>
-              <a className="lp-btn lp-btn-glass lp-btn-lg" href="#ozellikler">Özellikleri inceleyin</a>
+              <a className="lp-btn lp-btn-glass lp-btn-lg" href="#ozellikler">Özellikler</a>
             </div>
             <ul className="lp-trust"><li><Smartphone className="w-4 h-4" aria-hidden="true" /> Tarayıcıda çalışır · Mobil uyumlu</li></ul>
           </div>
@@ -159,23 +159,6 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
           <div className="lp-head" data-reveal><span className="lp-kicker">Ücretsiz ve girişsiz deneme</span><h2 id="lp-demo-title" className="lp-h2">Kendi ölçünüzle deneyin.</h2><p className="lp-sub">Sistemi ve ölçüleri değiştirin; alanı, teknik çizimi ve örnek tutarı anında görün.</p></div>
           <InteractiveQuoteDemo />
         </section>
-        {/* ACI NOKTALARI */}
-        <section className="lp-section" aria-labelledby="lp-pain">
-          <div className="lp-head" data-reveal>
-            <span className="lp-kicker">Tanıdık geldi mi?</span>
-            <h2 id="lp-pain" className="lp-h2">Cam balkon işinin en yorucu kısmı teklif.</h2>
-          </div>
-          <div className="lp-grid-3">
-            {PAINS.map((p, i) => (
-              <DesignSpotlight key={p.title} theme={theme} className="lp-card lp-pain">
-                <span className="lp-before"><s>{p.before}</s></span>
-                <h3>{p.title}</h3>
-                <p>{p.text}</p>
-              </DesignSpotlight>
-            ))}
-          </div>
-        </section>
-
         {/* 30 SANİYEDE TEKLİF */}
         <section id="nasil" className="lp-section" aria-labelledby="lp-flow">
           <div className="lp-head" data-reveal>
@@ -243,7 +226,7 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
             <article className="lp-card lp-tile" data-reveal>
               <span className="lp-tile-ic"><Smartphone className="w-5 h-5" aria-hidden="true" /></span>
               <h3>Sahada tek elle</h3>
-              <p>Büyük dokunma alanları ve her ekranda "Yeni Teklif" düğmesi.</p>
+              <p>Büyük dokunma alanları ve menüden hızlı teklif oluşturma.</p>
             </article>
           </div>
         </section>
@@ -256,7 +239,7 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
               <h2 id="lp-vitrin" className="lp-h2">Müşterinize sistemi canlı gösterin.</h2>
               <p className="lp-sub">Katlanır, giyotin, sürme, ısıcamlı ve köşe dönüşlü sistemlerin açılışını telefonda oynatın.</p>
             </div>
-            <div className="lp-showcase-body" data-reveal>{showcase}</div>
+            <details className="ml-disclosure lp-showcase-body"><summary>Sistem vitrinini aç</summary>{showcase}</details>
           </section>
         )}
 
@@ -267,7 +250,7 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
             {packages.map((pkg)=><article key={pkg.id} className="lp-card lp-package">
               <h3>{pkg.name}</h3><p>{pkg.description}</p>
               <strong>{catalog==="live" ? (priceText(pkg)||"Fiyat için görüşün") : "Fiyat için görüşün"}</strong>
-              <ul>{FEATURE_KEYS.map(k=><li key={k} className={pkg.features?.[k]?"included":"excluded"}><span aria-hidden="true">{pkg.features?.[k]?"✓":"—"}</span>{FEATURE_LABELS[k].label}<span className="sr-only">{pkg.features?.[k]?" dahil":" dahil değil"}</span></li>)}</ul>
+              <details className="ml-disclosure"><summary>Paket kapsamı</summary><ul>{FEATURE_KEYS.map(k=><li key={k} className={pkg.features?.[k]?"included":"excluded"}><span aria-hidden="true">{pkg.features?.[k]?"✓":"—"}</span>{FEATURE_LABELS[k].label}<span className="sr-only">{pkg.features?.[k]?" dahil":" dahil değil"}</span></li>)}</ul></details>
               <a className="lp-btn lp-btn-glass" href={salesWhatsAppUrl("Merhaba, MARH-LAB "+pkg.name+" paketi hakkında bilgi almak istiyorum.")} target="_blank" rel="noreferrer"><MessageCircle size={16}/> Paketi sor</a>
             </article>)}
           </div>
@@ -307,7 +290,7 @@ export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeTogg
       <footer className="lp-footer">
         <span>{legal.service_name || PRODUCT_BRAND.name} • Cam balkon teklif, CAD ve muhasebe yazılımı</span>
         <LegalLinks className="lp-footer-legal" />
-        <span>Görsellerdeki firma ve rakamlar örnektir. · <a href="./react-bits-license.txt">React Bits lisansı</a></span>
+        <span>Görsellerdeki firma ve rakamlar örnektir. · <a className="ml-license-link" href="./react-bits-license.txt">React Bits lisansı</a></span>
       </footer>
 
     </div>

@@ -1,5 +1,5 @@
 // Ön muhasebe arayüz yardımcıları (Liquid Glass ile uyumlu, Türkçe, mobil öncelikli).
-import React, { useEffect } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -72,21 +72,53 @@ export function MoneyAmountInput({value,onChange,autoFocus=false,label="Tutar (K
   </label>;
 }
 
+let sheetCount = 0;
+let preSheetOverflow = "";
+
 export function Sheet({ title, subtitle, onClose, children, footer, wide = false, labelledBy }: { title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; labelledBy?: string }) {
+  const sheetRef = useRef<HTMLElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const previousFocus = useRef<HTMLElement | null>(typeof document !== "undefined" ? document.activeElement as HTMLElement : null);
+  const generatedId = useId();
+  const id = labelledBy || "fx-sheet-" + generatedId;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const tabbable = () => Array.from(sheet.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]')).filter(el=>el.tabIndex>=0 && el.getClientRects().length>0 && getComputedStyle(el).visibility!=="hidden");
+    if (!sheet.contains(document.activeElement)) (tabbable()[0] || sheet).focus();
+    const onKey = (e: KeyboardEvent) => {
+      const sheets = Array.from(document.querySelectorAll(".fx-sheet"));
+      if (sheets[sheets.length-1] !== sheet) return;
+      // App-level confirmation overlays can sit above this sheet.
+      const currentDialog = (document.activeElement as HTMLElement | null)?.closest('[role="dialog"]');
+      if (currentDialog && currentDialog !== sheet && !sheet.contains(currentDialog)) return;
+      if (e.key === "Escape") { e.preventDefault(); closeRef.current(); }
+      if (e.key === "Tab") {
+        const controls = tabbable();
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first || !last) { e.preventDefault(); sheet.focus(); }
+        else if (!sheet.contains(document.activeElement) || (e.shiftKey && document.activeElement === first) || (!e.shiftKey && document.activeElement === last)) {
+          e.preventDefault(); (e.shiftKey ? last : first).focus();
+        }
+      }
+    };
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
+    if (sheetCount++ === 0) preSheetOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
-  const id = labelledBy || "fx-sheet-title";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (--sheetCount === 0) document.body.style.overflow = preSheetOverflow;
+      const previous = previousFocus.current;
+      if (previous?.isConnected && (!document.activeElement || document.activeElement === document.body || sheet.contains(document.activeElement))) previous.focus();
+    };
+  }, []);
   // Cam kartların backdrop-filter'ı position:fixed için yeni bir taşıyıcı oluşturur; sayfa her zaman
   // görünüm alanına sabitlensin diye tema köküne (.lg-root) portal ile taşınır.
   const host = typeof document !== "undefined" ? (document.querySelector(".lg-root") as HTMLElement | null) || document.body : null;
   const node = (
     <div className="fx-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section className={"fx-sheet" + (wide ? " is-wide" : "")} role="dialog" aria-modal="true" aria-labelledby={id}>
+      <section ref={sheetRef} tabIndex={-1} className={"fx-sheet" + (wide ? " is-wide" : "")} role="dialog" aria-modal="true" aria-labelledby={id}>
         <span className="fx-grabber" aria-hidden="true" />
         <header className="fx-sheet-head">
           <div><h2 id={id}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
@@ -102,9 +134,9 @@ export function Sheet({ title, subtitle, onClose, children, footer, wide = false
 
 export function Segmented<T extends string>({ value, options, onChange, label, scroll = false }: { value: T; options: Array<{ value: T; label: string; icon?: React.ComponentType<{ className?: string }>; badge?: number }>; onChange: (v: T) => void; label: string; scroll?: boolean }) {
   return (
-    <div className={"fx-seg" + (scroll ? " is-scroll" : "")} role="tablist" aria-label={label}>
+    <div className={"fx-seg" + (scroll ? " is-scroll" : "")} role="group" aria-label={label}>
       {options.map(({ value: v, label: l, icon: Icon, badge }) => (
-        <button key={v} type="button" role="tab" aria-selected={value === v} className={value === v ? "is-active" : ""} onClick={() => onChange(v)}>
+        <button key={v} type="button" aria-pressed={value === v} className={value === v ? "is-active" : ""} onClick={() => onChange(v)}>
           {Icon && <Icon className="w-4 h-4" />}<span>{l}</span>{badge ? <b>{badge}</b> : null}
         </button>
       ))}
@@ -120,7 +152,7 @@ export function Empty({ icon: Icon, title, text, action }: { icon: React.Compone
   return <div className="fx-empty"><span><Icon className="w-6 h-6" /></span><b>{title}</b><p>{text}</p>{action}</div>;
 }
 
-export function Progress({ value }: { value: number }) {
+export function Progress({ value, label = "İlerleme" }: { value: number; label?: string }) {
   const pct = Math.max(0, Math.min(100, value));
-  return <div className="fx-progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + "%" }} /></div>;
+  return <div className="fx-progress" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + "%" }} /></div>;
 }

@@ -365,3 +365,94 @@ html .lg-root.app-ui-shell .admin-shell .admin-topbar .admin-menu-button{width:4
 @media screen {
 html .lg-root.app-ui-shell .a4-sheet {font-family:ui-sans-serif,system-ui,sans-serif; font-variant-numeric:normal}
 }
+
+/* Premium IA, opaque admin and accessible interaction affordances. Screen only. */
+@media screen {
+html .lg-root.app-ui-shell .ml-studio-step[hidden],
+html .lg-root.app-ui-shell .ml-settings-panel[hidden]{display:none!important}
+html .lg-root.app-ui-shell :is(.ml-studio-step,.ml-settings-panel){display:grid;gap:16px;min-width:0}
+html .lg-root.app-ui-shell .ml-page-title{font-size:28px;line-height:1.2;font-weight:700;letter-spacing:-.03em}
+html .lg-root.app-ui-shell .ml-steps{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-block:8px 16px}
+html .lg-root.app-ui-shell .ml-steps button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1 1 110px;min-height:44px;padding:8px 12px;border:1px solid var(--ds-field-border);border-radius:12px;background:var(--ds-surface);color:var(--ds-text);font-size:14px;font-weight:650;text-align:center}
+html .lg-root.app-ui-shell .ml-steps button[aria-current]{background:var(--ds-selected);color:var(--ds-accent);border-color:var(--ds-accent)}
+html .lg-root.app-ui-shell .ml-steps button span{font-variant-numeric:tabular-nums}
+html .lg-root.app-ui-shell .ml-step-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-block:8px}
+html .lg-root.app-ui-shell .ml-step-next{margin-inline-start:auto;min-height:44px}
+html .lg-root.app-ui-shell .ml-disclosure{border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-surface);padding:0 12px;color:var(--ds-text);min-width:0}
+html .lg-root.app-ui-shell .ml-disclosure summary{cursor:pointer;min-height:44px;padding-block:12px;font-size:14px;font-weight:650;color:var(--ds-text)}
+html .lg-root.app-ui-shell .ml-disclosure[open]{padding-bottom:12px}
+html .lg-root.app-ui-shell .ml-disclosure[open]>:not(summary){margin-top:12px}
+html .lg-root.app-ui-shell .ml-record-list{display:grid;gap:8px;min-width:0}
+html .lg-root.app-ui-shell .ml-record-list>article{padding:16px!important;border-radius:12px!important;box-shadow:none!important}
+html .lg-root.app-ui-shell .ml-record-total{display:grid;gap:4px;text-align:end;font-variant-numeric:tabular-nums}
+html .lg-root.app-ui-shell .ml-record-total small{font-size:12px;color:var(--ds-muted)}
+html .lg-root.app-ui-shell .ml-record-total strong{font-size:20px;color:var(--ds-text)}
+html .lg-root.app-ui-shell .ml-record-quick{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+html .lg-root.app-ui-shell .ml-license-link{text-decoration:underline!important;text-underline-offset:3px}
+html .lg-root.app-ui-shell .ml-cad-heading{color:#26444c!important}
+html .lg-root.app-ui-shell .wc-day.is-out{opacity:1!important;color:var(--ds-muted)!important}
+html .lg-root.app-ui-shell :is(.ml-skip){position:fixed;inset:8px auto auto 8px;z-index:300;background:var(--ds-accent);color:var(--ds-on);padding:12px;border-radius:12px;transform:translateY(-150%);font-weight:700}
+html .lg-root.app-ui-shell .ml-skip:focus{transform:none}
+html .lg-root.app-ui-shell :is(.admin-card,.member-home-head,.member-home-activity,.member-home-kpis .lg-stat,.fx-panel,.fx-card,.ws-card,.wc-card,.cf-panel,.member-header-card,.admin-topbar,.admin-sidebar):not(.a4-sheet *, .print-modal-shell *){border-radius:12px!important}
+html .lg-root.app-ui-shell :is(.ml-studio-step,.ml-settings-panel) :is(label,legend){font-size:14px!important;line-height:1.45}
+html .lg-root.app-ui-shell :is(.ml-studio-step,.ml-settings-panel) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),textarea,select){font-size:14px!important}
+html .lg-root.app-ui-shell :is(.ml-disclosure,.ml-steps button,.ml-record-quick button,.cf-primary,.cf-ghost) {transition:background-color 160ms,color 160ms,border-color 160ms}
+html .lg-root.app-ui-shell :is(.ml-steps button,.ml-disclosure summary,.ml-preview-toggle):focus-visible{outline:3px solid var(--ds-focus)!important;outline-offset:2px}
+html .lg-root.app-ui-shell .ml-preview-toggle{display:none}
+html .lg-root.app-ui-shell .ml-pdf-options{min-width:180px}
+html .lg-root.app-ui-shell[data-lg-view=admin] .lg-wallpaper,
+html .lg-root.app-ui-shell[data-lg-view=admin] .lg-wallpaper-scrim{display:none!important}
+html .lg-root.app-ui-shell[data-lg-view=admin] .admin-shell :is(.admin-sidebar,.admin-card,.admin-topbar,.admin-confirm,.firm-summary-modal){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html .lg-root.app-ui-shell #member-content{scroll-margin-top:96px}
+html .lg-root.app-ui-shell :is(.ml-studio-step input,.ml-studio-step select,.ml-studio-step textarea){scroll-margin:120px 0}
+@media(max-width:1023px){
+html .lg-root.app-ui-shell .ml-studio-preview:not(.is-open){display:none}
+html .lg-root.app-ui-shell .ml-preview-toggle{display:inline-flex}
+html .lg-root.app-ui-shell .ml-studio-preview{position:static}
+}
+@media(max-width:768px){
+html .lg-root.app-ui-shell[data-lg-view=member] .member-mobile-menu-trigger{display:none!important}
+html .lg-root.app-ui-shell .lg-tabbar .lg-tab{min-height:44px;min-width:44px}
+html .lg-root.app-ui-shell .ml-steps button{flex-basis:96px;min-height:48px;font-size:13px;padding:8px}
+html .lg-root.app-ui-shell :is(.ml-studio-step,.ml-settings-panel) :is(button,select,input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]),summary){min-height:44px}
+html .lg-root.app-ui-shell .ml-record-total{text-align:start}
+html .lg-root.app-ui-shell :is(.ml-studio-step,.ml-settings-panel) :is(input,select,textarea){font-size:16px!important}
+html .lg-root.app-ui-shell .wc-day{min-height:44px}
+html .lg-root.app-ui-shell .lp-section{padding-block:32px}
+html{scroll-padding-top:88px;scroll-padding-bottom:92px}
+}
+@media(prefers-reduced-motion:reduce){
+html .lg-root.app-ui-shell :is(.ml-disclosure,.ml-steps button,.ml-record-quick button,.cf-primary,.cf-ghost){transition:none!important}
+html{scroll-behavior:auto!important}
+}
+}
+@media screen {
+html .lg-root.app-ui-shell[data-lg-view="member"] .member-mobile-shell:not([data-member-tab="home"]) .member-sidebar-new{background:var(--ds-raised)!important;color:var(--ds-text)!important;border-color:var(--ds-field-border)!important}
+html .lg-root.app-ui-shell .ml-steps button:hover{background:var(--ds-raised)}
+html .lg-root.app-ui-shell .ml-steps button[aria-current]:hover{background:var(--ds-selected)}
+html .lg-root.app-ui-shell .lp-footer-legal a{text-decoration:underline;text-underline-offset:3px}
+html .lg-root.app-ui-shell .ml-step-actions :is(button,a){min-height:44px}
+html .lg-root.app-ui-shell .member-mobile-dock-panel .member-mobile-dock-item:last-of-type{margin-top:auto}
+@media(max-width:768px){
+html .lg-root.app-ui-shell .lp-nav-actions button,html .lg-root.app-ui-shell .lp-nav-actions a{min-width:44px;min-height:44px}
+html .lg-root.app-ui-shell .wc-tabs button,html .lg-root.app-ui-shell .wc-month-nav button{min-height:44px;min-width:44px}
+html .lg-root.app-ui-shell :is(.ml-global-notice,.ml-validation-summary) button{min-height:44px;min-width:44px}
+}
+}
+@media screen {
+html .lg-root.app-ui-shell.lg-light .admin-shell .ax-error[role="alert"],
+html .lg-root.app-ui-shell.lg-light .admin-shell .ax-error[role="alert"]>span{color:#881337!important}
+html .lg-root.app-ui-shell .ml-global-notice{border-radius:12px!important;animation-duration:180ms}
+html .lg-root.app-ui-shell .ml-validation-summary :is(button,a){text-decoration:underline;text-underline-offset:3px}
+@media(max-width:768px) {
+html .lg-root.app-ui-shell .ml-global-notice{top:auto;bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+}
+}
+@media screen {
+html .lg-root.app-ui-shell .ax-table-wrap:focus-visible{outline:3px solid var(--ds-focus);outline-offset:2px}
+}
+@media screen {
+html .lg-root.app-ui-shell.lg-light .lp-vis-fields>span{background:var(--ds-surface)!important}
+html .lg-root.app-ui-shell.lg-light .lp-vis-fields>span :is(em,b){color:var(--ds-text)!important}
+html .lg-root.app-ui-shell.lg-light .mx-legal-links>button{color:var(--ds-muted)!important;text-decoration:underline;text-underline-offset:3px}
+}

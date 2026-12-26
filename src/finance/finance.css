@@ -377,3 +377,22 @@ select.fx-input{background-image:linear-gradient(45deg,transparent 50%,currentCo
   .fx-export-menu button{min-height:52px}
 }
 
+
+/* Premium çalışma alanı: tek ana işlem, kısa ve taşmayan gruplanmış gezinme. */
+.fx-module-nav{display:grid;gap:8px;min-width:0}
+.fx-module-groups{display:flex;flex-wrap:wrap;gap:8px}
+.fx-module-groups .fx-btn{flex:1 1 auto;min-height:44px;white-space:normal}
+.fx-module-groups .fx-btn.is-on{background:var(--ds-selected,var(--fx-ctl));color:var(--ds-accent,var(--brand));border-color:currentColor}
+.fx-module-nav .fx-seg{width:100%;flex-wrap:wrap;overflow:visible}
+.fx-module-nav .fx-seg button{min-height:44px}
+.fx-transaction-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fx-transaction-options .fx-btn{min-width:0;white-space:normal}
+.fx-card-note{font-size:13px;color:var(--fx-muted)}
+.fx-liability-kpis>div{border:0!important;background:transparent!important;box-shadow:none!important;padding:8px}
+.fx-root .fx-card-big,.fx-root .fx-row-amt,.fx-root .fx-kpis b{font-variant-numeric:tabular-nums}
+@media(max-width:700px){.fx-module-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.fx-module-groups .fx-btn{padding:8px;font-size:13px}.fx-module-nav .fx-seg button{flex:1 1 auto;justify-content:center}.fx-transaction-options{grid-template-columns:1fr}.fx-root .fx-link{min-height:44px}.fx-root .fx-chips button{min-height:44px}}
+
+.fx-sheet :is(button,input,select,textarea,summary,a):focus-visible,.fx-root :is(button,input,select,textarea,summary,a):focus-visible{outline:3px solid var(--ds-focus,#9dcdff);outline-offset:2px}
+.fx-root .fx-seg{max-width:100%;flex-wrap:wrap}
+.fx-root .fx-seg button{white-space:normal}
+@media(max-width:700px){.fx-root .fx-seg button,.fx-sheet .fx-seg button,.fx-sheet .fx-steps button,.fx-sheet .fx-chips button,.fx-sheet .fx-icon-btn{min-height:44px}.fx-sheet .fx-icon-btn{width:44px;flex-basis:44px}.fx-export-menu button{min-height:44px}}

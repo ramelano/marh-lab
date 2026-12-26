@@ -61,6 +61,7 @@ function SpecBars({ rows }: { rows: Array<{ name: string; m2: number }> }) {
 
 export function StatsModule({ quotes, entries, glassOrders, glassPrices, glassPayments, vatRate, receivables, installments, formatMoney }: Props) {
   const [period, setPeriod] = useState<StatsPeriod>("month");
+  const [report, setReport] = useState("overview");
   const stats = useMemo(
     () => computeWorkshopStats({ quotes, entries, glassOrders, glassPrices, glassPayments, period, vatRate, receivables, installments }),
     [quotes, entries, glassOrders, glassPrices, glassPayments, period, vatRate, receivables, installments],
@@ -71,18 +72,20 @@ export function StatsModule({ quotes, entries, glassOrders, glassPrices, glassPa
       <header className="ws-head lg-glass lg-refract">
         <div>
           <div className="ws-kicker">Atölye özeti</div>
-          <h1>İstatistikler</h1>
+          <h1>Raporlar</h1>
         </div>
-        <div className="ws-period" role="tablist" aria-label="Dönem">
+        <div className="ws-period" role="group" aria-label="Dönem">
           {STATS_PERIODS.map((item) => (
-            <button key={item.id} type="button" role="tab" aria-selected={period === item.id} className={period === item.id ? "is-active" : ""} onClick={() => setPeriod(item.id)}>
+            <button key={item.id} type="button" aria-pressed={period === item.id} className={period === item.id ? "is-active" : ""} onClick={() => setPeriod(item.id)}>
               {item.label}
             </button>
           ))}
         </div>
       </header>
 
-      <div className="ws-kpis" aria-label="Dönem göstergeleri">
+      <nav className="ml-steps" aria-label="Rapor türü">{[["overview","Genel"],["quotes","Teklifler"],["glass","Cam ve tedarik"],["customers","Müşteriler"],["overdue","Alacaklar"]].map(([id,label]) => <button key={id} type="button" aria-current={report === id ? "page" : undefined} onClick={() => setReport(id)}>{label}</button>)}</nav>
+      {report === "overview" && <>
+      <div className="ws-kpis" role="group" aria-label="Dönem göstergeleri">
         <article className="ws-kpi lg-glass lg-refract"><span>Toplam Ciro</span><b>{formatMoney(stats.revenue)}</b></article>
         <article className="ws-kpi lg-glass lg-refract"><span>Tahsil Edilen</span><b>{formatMoney(stats.collected)}</b></article>
         <article className="ws-kpi lg-glass lg-refract"><span>Camcı Maliyeti</span><b>{formatMoney(stats.glassCost)}</b></article>
@@ -93,9 +96,9 @@ export function StatsModule({ quotes, entries, glassOrders, glassPrices, glassPa
         <h2>Aylık Ciro & Tahsilat Karşılaştırması</h2>
         <div className="ws-legend"><span className="is-rev">Ciro</span><span className="is-col">Tahsilat</span></div>
         <MonthChart rows={stats.monthly} formatMoney={formatMoney} />
-      </article>
+      </article></>}
 
-      <article className="ws-card lg-glass lg-refract">
+      {report === "quotes" && <article className="ws-card lg-glass lg-refract">
         <h2>Teklif Dönüşüm Analizi</h2>
         <div className="ws-mini">
           <div><span>Verilen</span><b>{stats.given}</b></div>
@@ -109,9 +112,9 @@ export function StatsModule({ quotes, entries, glassOrders, glassPrices, glassPa
             <li key={row.name}><span>{row.name}</span><b>{row.count} teklif • {formatMoney(row.amount)}</b></li>
           ))}
         </ul>
-      </article>
+      </article>}
 
-      <article className="ws-card lg-glass lg-refract">
+      {report === "glass" && <article className="ws-card lg-glass lg-refract">
         <h2>Cam Tüketimi & Tedarikçi Özeti</h2>
         <div className="ws-mini">
           <div><span>Sipariş m²</span><b>{stats.glassM2.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}</b></div>
@@ -119,25 +122,25 @@ export function StatsModule({ quotes, entries, glassOrders, glassPrices, glassPa
           <div><span>Kalan borç</span><b>{formatMoney(stats.glassDebt)}</b></div>
         </div>
         <SpecBars rows={stats.glassSpecs} />
-      </article>
+      </article>}
 
-      <article className="ws-card lg-glass lg-refract">
+      {report === "customers" && <article className="ws-card lg-glass lg-refract">
         <h2>En Çok İş Yapan Müşteriler</h2>
         <ul className="ws-plain">
           {stats.topCustomers.length === 0 ? <li>Bu dönemde onaylı iş yok.</li> : stats.topCustomers.map((row) => (
             <li key={row.name}><span>{row.name}</span><b>{row.jobs} iş • {formatMoney(row.revenue)}</b></li>
           ))}
         </ul>
-      </article>
+      </article>}
 
-      <article className="ws-card lg-glass lg-refract">
+      {report === "overdue" && <article className="ws-card lg-glass lg-refract">
         <h2>Vadesi Geçen Alacaklar</h2>
         <ul className="ws-plain">
           {stats.overdue.length === 0 ? <li>Vadesi geçen alacak yok.</li> : stats.overdue.map((row) => (
             <li key={row.id}><span>{row.customerName}{row.quoteCode ? ` • ${row.quoteCode}` : ""}<small>{row.reason} • {row.dueDate.split("-").reverse().join(".")}</small></span><b>{formatMoney(row.amount)}</b></li>
           ))}
         </ul>
-      </article>
+      </article>}
     </section>
   );
 }

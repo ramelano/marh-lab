@@ -50,7 +50,7 @@ export function GlassSettingsCard({ prefs, system, onChange, variant = "member",
           </div>
         </div>
         {wallpaper && (
-          <div className="glass-wallpaper" aria-labelledby={"glass-wallpaper-title-" + variant}>
+          <div className="glass-wallpaper" role="group" aria-labelledby={"glass-wallpaper-title-" + variant}>
             <div className="glass-wallpaper-copy">
               <b id={"glass-wallpaper-title-" + variant}>Arka Plan Görseli</b>
               <small>Cam yüzeyler seçtiğiniz fotoğrafın üzerinde durur. Görsel buluta gitmez. Yazdırma ve A4 önizleme beyaz kâğıtta kalır.</small>

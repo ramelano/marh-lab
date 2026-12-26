@@ -44,7 +44,7 @@ import { overlayQueuedRecords } from "./lib/sync-plan";
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, PRODUCT_BRAND, brandCssVars, firmInitials, normalizeHexColor, resolveFirmAccent, salesWhatsAppUrl } from "./lib/brand";
 import { reloadForBuild, startVersionWatch } from "./lib/version-check";
 import { relativeDayLabel, summarizeHome } from "./lib/home-summary";
-import { HOME_KPIS, HOME_MODULES } from "./lib/member-home";
+import { HOME_KPIS } from "./lib/member-home";
 import { OutputModeToggle } from "./components/OutputModeToggle";
 import { formatCustomerQuoteWhatsApp, formatSiteQuoteWhatsApp, siteWhatsAppHref, customerWhatsAppHref, type OutputMode } from "./lib/site-output";
 import { formatPhoneDisplay, persistPhone, telHref, whatsappHref as buildWhatsAppHref } from "./lib/phone";
@@ -73,7 +73,7 @@ import { analyticsAllowed, CONSENT_EVENT } from "./lib/consent";
 import { acceptTerms, dismissAnnouncement, memberBootstrap, recordMemberEvent, reportLoginFailed, type MemberAnnouncement } from "./lib/member-api";
 import "./extras.css";
 import "./landing.css";
-import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, adminGlassKey, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
+import { applyGlassPrefs, readGlassPrefs, writeGlassPrefs, readSystemTransparency, memberGlassKey, normalizeGlassPrefs, GlassPrefs } from "./lib/glass-prefs";
 import { GlassSettingsCard, type WallpaperSettingsProps } from "./components/GlassSettingsCard";
 import { compressWallpaperFile, lightVeilForScrim, probeWallpaperBlob, readWallpaper, resetWallpaper, saveWallpaperImage, saveWallpaperScrim, wallpaperKeyForView, DEFAULT_WALLPAPER_SCRIM } from "./lib/wallpaper";
 import { mergeStoredSettings, isOnboardingDone, headerCompanyName } from "./lib/onboarding";
@@ -907,7 +907,7 @@ function ISOTechnicalCADDrawing({ items, largeMode = false, whiteGlass = false }
           <span className="px-1.5 py-0.2 rounded bg-[#d2e5df] text-[#254a43] font-black">
             1. ÇİZİM
           </span>
-          <span className="font-bold tracking-wide uppercase">
+          <span className="font-bold tracking-wide uppercase ml-cad-heading">
             ÖLÇÜLÜ CEPHE GÖRÜNÜŞÜ
           </span>
         </div>
@@ -1967,6 +1967,24 @@ export default function App() {
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   const [confirmDialog, setConfirmDialog] = useState(null);
+  useEffect(() => {
+    if (!mobileMemberMenuOpen || viewMode !== "member" || confirmDialog || !window.matchMedia("(max-width: 900px)").matches) return;
+    const panel = document.getElementById("member-workspace-nav");
+    if (!panel) return;
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled),a[href]")).filter(el => el.getClientRects().length > 0);
+    const frame = requestAnimationFrame(() => focusable()[0]?.focus());
+    const keydown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); navigateRoute({overlay:null}); }
+      if (e.key !== "Tab") return;
+      const nodes = focusable(); if (!nodes.length) return;
+      const first = nodes[0], last = nodes[nodes.length-1];
+      if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("keydown",keydown); if (origin && origin.getClientRects().length) requestAnimationFrame(() => origin.focus()); };
+  }, [mobileMemberMenuOpen, viewMode, confirmDialog]);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [rememberLogin, setRememberLogin] = useState(() => (typeof window === "undefined" ? false : hasRememberedUsername()));
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -1975,6 +1993,9 @@ export default function App() {
   // TEKLİF STÜDYOSU DURUMLARI
   const [editingQuoteId, setEditingQuoteId] = useState(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [studioStep, setStudioStep] = useState(0);
+  const [studioPreview, setStudioPreview] = useState(false);
+  const [memberSettingsSection, setMemberSettingsSection] = useState("profile");
   const [quoteValidationMode, setQuoteValidationMode] = useState<"save" | "items" | "current" | null>(null);
   const [draftAvailable, setDraftAvailable] = useState<QuoteDraft | null>(null);
   const [draftStatus, setDraftStatus] = useState<"idle" | "saved" | "failed">("idle");
@@ -2051,7 +2072,7 @@ export default function App() {
   });
   useEffect(() => { try { localStorage.setItem("marhlab.admin.brand.v1", JSON.stringify(adminBrandSettings)); } catch { showToast("Marka ayarları bu tarayıcıda saklanamadı."); } }, [adminBrandSettings]);
   // Liquid Glass tercihleri kullanıcı başına: yönetici ve her firma ayrı anahtar.
-  const [adminGlassPrefs, setAdminGlassPrefs] = useState<GlassPrefs>(() => readGlassPrefs(adminGlassKey()));
+  const opaqueAdminGlass = useMemo<GlassPrefs>(() => ({ reduce: "on", density: "orta" }), []);
   const [memberGlassPrefs, setMemberGlassPrefs] = useState<GlassPrefs>(() => ({ reduce: "auto", density: "orta" }));
   const [systemTransparency, setSystemTransparency] = useState(() => readSystemTransparency());
   useEffect(() => {
@@ -2064,14 +2085,13 @@ export default function App() {
   useEffect(() => {
     if (viewMode === "member" && firmSettings.username) setMemberGlassPrefs(readGlassPrefs(memberGlassKey(firmSettings.username)));
   }, [viewMode, firmSettings.username]);
-  const activeGlassPrefs = viewMode === "admin" ? adminGlassPrefs : memberGlassPrefs;
+  const activeGlassPrefs = viewMode === "admin" ? opaqueAdminGlass : memberGlassPrefs;
   useEffect(() => { applyGlassPrefs(activeGlassPrefs, systemTransparency); }, [activeGlassPrefs, systemTransparency, viewMode]);
   const updateGlassPrefs = (patch: Partial<GlassPrefs>) => {
     const next = normalizeGlassPrefs({ ...activeGlassPrefs, ...patch });
-    if (viewMode === "admin") { setAdminGlassPrefs(next); writeGlassPrefs(adminGlassKey(), next); }
-    else { setMemberGlassPrefs(next); writeGlassPrefs(memberGlassKey(firmSettings.username), next); }
+    if (viewMode === "member") { setMemberGlassPrefs(next); writeGlassPrefs(memberGlassKey(firmSettings.username), next); }
   };
-  const wallpaperKey = wallpaperKeyForView(viewMode, firmSettings.username || "");
+  const wallpaperKey = viewMode === "member" ? wallpaperKeyForView(viewMode, firmSettings.username || "") : null;
   const wallpaperUrlRef = useRef<string | null>(null);
   const [wallpaperView, setWallpaperView] = useState<{ active: boolean; url: string | null; scrim: number; busy: boolean }>({ active: false, url: null, scrim: DEFAULT_WALLPAPER_SCRIM, busy: false });
   const showWallpaper = (image: Blob | null, scrim: number) => {
@@ -2097,7 +2117,7 @@ export default function App() {
   useEffect(() => () => { if (wallpaperUrlRef.current) URL.revokeObjectURL(wallpaperUrlRef.current); }, []);
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute("data-lg-wallpaper", wallpaperView.active ? "custom" : viewMode === "member" ? "atelier" : "aurora");
+    root.setAttribute("data-lg-wallpaper", viewMode === "member" && wallpaperView.active ? "custom" : viewMode === "member" ? "atelier" : "aurora");
     root.style.setProperty("--lg-wallpaper-scrim", String(wallpaperView.scrim));
     root.style.setProperty("--lg-wallpaper-veil", String(lightVeilForScrim(wallpaperView.scrim)));
   }, [wallpaperView.active, wallpaperView.scrim, viewMode]);
@@ -2132,7 +2152,7 @@ export default function App() {
   };
 
   const [adminUiSettings, setAdminUiSettings] = useState<AdminUiSettings>(() => {
-    try { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard", ...JSON.parse(localStorage.getItem("marhlab.admin.ui.v1") || "{}") }; }
+    try { const stored = JSON.parse(localStorage.getItem("marhlab.admin.ui.v1") || "{}"); return { radius: "rounded", density: "comfortable", contrast: "standard", ...stored, mode: stored.mode === "light" ? "light" : "dark" }; }
     catch { return { mode: "dark", radius: "rounded", density: "comfortable", contrast: "standard" }; }
   });
   useEffect(() => { try { localStorage.setItem("marhlab.admin.ui.v1", JSON.stringify(adminUiSettings)); } catch { showToast("Görsel arayüz ayarları bu tarayıcıda saklanamadı."); } }, [adminUiSettings]);
@@ -2548,6 +2568,7 @@ export default function App() {
     ? firmSettings.username : "";
 
   const restoreDraftFields = (values: Record<string, any>) => {
+    setStudioStep(0); setStudioPreview(false);
     setQuoteValidationMode(null);
     setGlassReferenceId("");
     const setters: Record<string, (value: any) => void> = { editingQuoteId: setEditingQuoteId, editingItemId: setEditingItemId, orderCode: setOrderCode,
@@ -3086,10 +3107,12 @@ export default function App() {
   };
   const quoteIssues = quoteIssuesFor(quoteValidationMode);
   const focusQuoteIssue = (target: string) => {
+    const step = target === "quote-field-discountPercent" ? 2 : ["quote-field-orderCode","quote-field-customerName","quote-field-customerPhone","quote-field-form"].includes(target) ? 0 : 1;
+    setStudioStep(step);
     requestAnimationFrame(() => {
       const element = document.getElementById(target);
       if (!element) return;
-      element.scrollIntoView({ block: "center", behavior: "smooth" });
+      element.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       const field = element.querySelector<HTMLElement>("[data-quote-row-edit]") || element;
       field.focus({ preventScroll: true });
     });
@@ -3098,7 +3121,7 @@ export default function App() {
     const issues = quoteIssuesFor(mode);
     setQuoteValidationMode(issues.length ? mode : null);
     if (!issues.length) return true;
-    showToast(issues.length === 1 ? issues[0].message : `${issues.length} alanı kontrol edin. İlk eksik alan işaretlendi.`);
+    showToast(issues.length === 1 ? issues[0].message : `${issues.length} alanı kontrol edin. İlk eksik alan işaretlendi.`, "warning");
     focusQuoteIssue(issues[0].target);
     return false;
   };
@@ -3227,6 +3250,7 @@ export default function App() {
       return;
     }
     discardStoredDraft();
+    setStudioStep(0); setStudioPreview(false);
     setQuoteValidationMode(null);
     setEditingQuoteId(q.id);
     setSelectedArchiveCustomer(customers.find(c => customerNameKey(c.name) === customerNameKey(q.customerName)) || null);
@@ -3487,7 +3511,6 @@ export default function App() {
   }, [pdfQuote, firmSettings.vatRate]);
 
   const activeShowcase = SHOWCASE_SYSTEMS[showcaseIndex] || SHOWCASE_SYSTEMS[0];
-  const isQuoteSection = ["studio", "pending", "approved"].includes(memberTab);
   const quoteProfitOf = (q) => estimateQuoteProfit(quoteTotal(q), Array.isArray(q?.items) ? q.items : [], SYSTEM_SERIES, { aluminumKgPrice: Number(firmSettings.aluminumKgPrice || 0), glassPricePerM2: Number(firmSettings.glassPricePerM2 ?? 850), workshop: workshopSettings });
   const visibleQuoteList = (fallbackStatus: "pending" | "approved") => {
     const status = quoteStatusFilter === "all" ? "all" : fallbackStatus;
@@ -3506,7 +3529,7 @@ export default function App() {
 
   return (
     <div data-lg-view={viewMode} data-design-accent={activeAccent.toLowerCase() === PRODUCT_BRAND.accent.toLowerCase() ? "default" : "custom"} className={`lg-root ${uiTheme === "light" ? "lg-light" : "lg-dark"} app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px", ...brandCssVars(activeAccent) } as React.CSSProperties}>
-      <div className="lg-wallpaper" aria-hidden="true" style={wallpaperView.active && wallpaperView.url ? { backgroundImage: `url("${wallpaperView.url}")` } : undefined} />
+      <div className="lg-wallpaper" aria-hidden="true" style={viewMode === "member" && wallpaperView.active && wallpaperView.url ? { backgroundImage: `url("${wallpaperView.url}")` } : undefined} />
       <div className="lg-wallpaper-scrim" aria-hidden="true" />
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
       {newBuildReady && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-sky-500/50 bg-sky-950/80 p-3 text-sky-100 shadow-xl" role="status"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs">Uygulamanın yeni sürümü yayında. Kayıtlarınız korunur; sekmeye geri döndüğünüzde sayfa otomatik yenilenir.</p><button type="button" onClick={() => reloadForBuild(pendingBuildRef.current)} className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Şimdi yenile</button></div></div>}
@@ -3723,7 +3746,7 @@ export default function App() {
                     </div>
                   </div>
                   <input
-                    type="range"
+                    type="range" aria-label="Mekanik açılım yüzdesi"
                     min="0"
                     max="100"
                     value={showcaseOpenness}
@@ -3746,6 +3769,7 @@ export default function App() {
         <div data-member-tab={memberTab} className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${normalizeMemberTheme(firmSettings.memberTheme)} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
+            <a className="ml-skip" href="#member-content" onClick={e => { e.preventDefault(); document.getElementById("member-content")?.focus(); }}>İçeriğe geç</a>
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
               <div className="member-header-card lg-glass lg-nav lg-refract bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
                 <div className="member-brand flex items-center gap-3 min-w-0">
@@ -3773,14 +3797,13 @@ export default function App() {
 
 
                 <div className="member-desktop-actions flex flex-wrap items-center justify-end gap-2">
-                  {isQuoteSection && <button type="button" onClick={() => resetForNewQuote()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition"><Plus className="w-3.5 h-3.5" /> Yeni Teklif / CAD</button>}
-                  {memberTab === "studio" && <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition"><FileText className="w-3.5 h-3.5" /> A4 Teklif PDF</button>}
+
 
                   <button
                     type="button"
                     onClick={syncLocalDataToCloud}
                     title={syncMessage || (isSupabaseConfigured ? "Firma ayarları, müşteriler, teklifler ve mali hareketleri Supabase ile eşitler. Bağlantı yoksa değişiklikler cihazda sıraya alınır." : "Supabase bağlantısı ayarlı değil. Veriler yerelde kalır; .env içinde VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY tanımlayın.")}
-                    aria-label="Yerel firma verilerini Supabase ile eşitle. Bağlantı yoksa değişiklikler çevrimdışı kuyruğa alınır."
+                    aria-label={"Senkronize Et · " + (syncBusy || syncState === "syncing" ? "Eşitleniyor" : syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel mod")} disabled={syncBusy}
                     className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
                       syncState === "error" ? "bg-rose-500/10 border-rose-500/30 text-rose-300" :
                       syncState === "queued" ? "bg-amber-500/10 border-amber-500/30 text-amber-300" :
@@ -3789,21 +3812,21 @@ export default function App() {
                     }`}
                   >
                     <DatabaseBackup className="w-3.5 h-3.5" />
-                    <span>Senkronize Et</span>
+                    <span className="sr-only">Senkronize Et</span>
                     <span className="border-l border-current/30 pl-1.5 text-[10px] opacity-80">
                       {syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel mod"}
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => navigateRoute({ overlay: "logout" })}
-                    title="Çıkış Yap"
+                    onClick={() => requestMemberNavigation("settings")}
+                    title="Hesap ve ayarlar"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
                   >
-                    <LogOut className="w-4 h-4" /> Çıkış Yap
+                    <Settings className="w-4 h-4" /> Hesap
                   </button>
                 </div>
-                <button type="button" className="member-mobile-sync-trigger" onClick={syncLocalDataToCloud} disabled={syncBusy} title={syncMessage || "Bulutla senkronize et"} aria-label={syncBusy ? "Senkronizasyon sürüyor" : "Senkronize Et"}>
+                <button type="button" className="member-mobile-sync-trigger" onClick={syncLocalDataToCloud} disabled={syncBusy} title={syncMessage || "Bulutla senkronize et"} aria-label={syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi · Senkronize et" : "Eşitle"}>
                   <DatabaseBackup className="w-4 h-4" />
                   <span className="lg-sync-label">{syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : "Eşitle"}</span>
                   <span className={"lg-sync-dot is-" + (syncBusy ? "syncing" : syncState)} aria-hidden="true" />
@@ -3817,11 +3840,11 @@ export default function App() {
             {/* iOS tarzı yüzen alt sekme çubuğu (yalnız telefon genişliğinde görünür) */}
             <nav className="lg-tabbar lg-glass lg-refract no-print" aria-label="Alt sekme çubuğu">
               {[
-                { tab: "home", label: "Modüller", icon: Layers },
+                { tab: "home", label: "Özet", icon: Layers },
                 { tab: "pending", label: "Formlar", icon: FileText, count: pendingQuotes.length },
                 { tab: "new", label: "Yeni Teklif", icon: Plus },
                 { tab: "archive", label: "Müşteriler", icon: Users },
-                { tab: "accounting", label: "Muhasebe", icon: WalletCards },
+                { tab: "more", label: "Diğer", icon: Menu },
               ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: TabIcon, count }) => {
                 if (tab === "new") return (
                   <button key={tab} type="button" className="lg-tab-fab" aria-label="Yeni teklif oluştur" onClick={() => resetForNewQuote()}>
@@ -3830,20 +3853,13 @@ export default function App() {
                 );
                 const active = tab === "pending" ? ["pending", "approved"].includes(memberTab) : memberTab === tab;
                 return (
-                  <button key={tab} type="button" className={"lg-tab" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined} onClick={() => requestMemberNavigation(tab)}>
+                  <button key={tab} type="button" className={"lg-tab" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined} aria-expanded={tab === "more" ? mobileMemberMenuOpen : undefined} aria-controls={tab === "more" ? "member-workspace-nav" : undefined} onClick={() => tab === "more" ? (mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })) : requestMemberNavigation(tab)}>
                     <span className="lg-tab-ic"><TabIcon className="w-5 h-5" aria-hidden="true" />{typeof count === "number" && count > 0 && <b className="lg-tab-badge" aria-label={`${count} bekleyen teklif`}>{formatTabBadge(count)}</b>}</span>
                     <span>{label}</span>
                   </button>
                 );
               })}
             </nav>
-
-            {/* Masaüstü/tablet: ana ekranlarda yüzen "Yeni Teklif" cam düğmesi */}
-            {["home", "archive", "pending", "approved"].includes(memberTab) && (
-              <button type="button" className="lg-fab lg-refract no-print" onClick={() => resetForNewQuote()} aria-label="Yeni teklif oluştur">
-                <Plus className="w-5 h-5" aria-hidden="true" /> <span>Yeni Teklif</span>
-              </button>
-            )}
 
             <div className={`member-mobile-dock ${mobileMemberMenuOpen ? "is-open" : ""}`}>
               <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
@@ -3857,16 +3873,16 @@ export default function App() {
                 <button type="button" className="member-sidebar-new" onClick={() => resetForNewQuote()}><Plus className="w-4 h-4" /> Yeni Teklif</button>
 
                 {[
-                  { tab: "home", label: "Modüller", icon: Layers },
+                  { tab: "home", label: "Özet", icon: Layers },
                   { tab: "studio", label: "Teklif & CAD", icon: Compass },
                   { tab: "pending", label: "Formlar", icon: FileText, count: pendingQuotes.length },
-                  { tab: "archive", label: "Müşteri Arşivi", icon: Users },
+                  { tab: "archive", label: "Müşteriler", icon: Users },
                   { tab: "accounting", label: "Ön Muhasebe", icon: WalletCards },
                   { tab: "glass", label: "Cam Siparişi", icon: Layers },
-                  { tab: "stats", label: "İstatistikler", icon: BarChart3 },
-                  { tab: "calendar", label: "Takvim", icon: CalendarDays },
+                  { tab: "stats", label: "Raporlar", icon: BarChart3 },
+                  { tab: "calendar", label: "Planlama", icon: CalendarDays },
                   { tab: "settings", label: "Ayarlar", icon: Settings },
-                ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: Icon, count }) => (
+                 ].map(({ tab, label, icon: Icon, count }) => (
                   <button key={tab} type="button" className={`member-mobile-dock-item ${(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "is-active" : ""}`} aria-current={(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "page" : undefined} onClick={() => navigateFromMobileDock(tab)}>
                     <Icon className="w-4 h-4" />
                     <span>{label}</span>
@@ -3885,13 +3901,14 @@ export default function App() {
             </div>
             {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={closeOverlay} />}
 
+            <main id="member-content" tabIndex={-1}>
             {memberTab === "home" && (
               <section className="member-home" aria-label="Çalışma alanı ana ekranı">
                 {!adminSupportFirm && memberNotices.length > 0 && <MemberAnnouncements items={memberNotices} onDismiss={dismissNotice} />}
                 <div className="member-home-head lg-glass lg-refract">
                   <div>
                     <div className="member-home-kicker">Üye çalışma alanı</div>
-                    <h1>{firmSettings.companyName || "Firma"}</h1>
+                    <h1>Genel bakış</h1>
                   </div>
                   <div className="member-home-meta">
                     <b>{quotes.length} teklif</b>
@@ -3906,14 +3923,14 @@ export default function App() {
                 <section className="member-home-section" aria-labelledby="member-home-kpi-label">
                   <div id="member-home-kpi-label" className="member-home-section-label">Özet</div>
                   {syncState === "syncing" && quotes.length === 0 && customers.length === 0 ? (
-                    <div className="member-home-kpis" aria-busy="true" aria-label="Veriler yükleniyor">
+                    <div className="member-home-kpis" role="group" aria-busy="true" aria-label="Veriler yükleniyor">
                       {HOME_KPIS.map((item) => <div key={item.id} className="lg-stat lg-skeleton"><i /><i /><i /></div>)}
                     </div>
                   ) : (
-                    <div className="member-home-kpis" aria-label="Özet göstergeler">
+                    <div className="member-home-kpis" role="group" aria-label="Özet göstergeler">
                       <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("pending")}><span>{HOME_KPIS[0].label}</span><b>{homeGlance.pendingCount}</b><em>{formatMoney(homeGlance.pendingTotal)}</em></button>
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[1].label}</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>
-                      <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[2].label}</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>
+                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[1].label}</span><b>{formatMoney(homeGlance.monthIncome)}</b><em>Bugün {formatMoney(homeGlance.todayIncome)}</em></button>}
+                      {financeEnabled && <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("accounting")}><span>{HOME_KPIS[2].label}</span><b>{formatMoney(overallReceivables)}</b><em>{receivables.open.length} işte tahsilat bekliyor</em></button>}
                       <button type="button" className="lg-stat" onClick={() => requestMemberNavigation("glass")}><span>{HOME_KPIS[3].label}</span><b>{formatMoney(glassDebt)}</b><em>{liveGlassOrders.length} cam siparişi</em></button>
                     </div>
                   )}
@@ -3926,7 +3943,7 @@ export default function App() {
                     <p className="member-home-empty">Henüz hareket yok. İlk teklif veya tahsilat burada görünür.</p>
                   ) : (
                     <ul>
-                      {homeGlance.recent.map((item) => (
+                      {homeGlance.recent.slice(0, 5).map((item) => (
                         <li key={item.id} className="member-home-activity-row">
                           <span className="member-home-activity-ic" aria-hidden="true">{item.kind === "income" ? <WalletCards className="w-3.5 h-3.5" /> : item.kind === "expense" ? <ArrowLeft className="w-3.5 h-3.5 rotate-[-45deg]" /> : item.kind === "quote-approved" ? <CheckCircle2 className="w-3.5 h-3.5" /> : item.kind === "glass-order" ? <Layers className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}</span>
                           <span className="member-home-activity-main"><strong>{item.title}</strong><small>{item.detail} • {relativeDayLabel(item.date)}</small></span>
@@ -3937,31 +3954,6 @@ export default function App() {
                   )}
                 </section>
 
-                <section className="member-home-section" aria-labelledby="member-home-modules-label">
-                  <div id="member-home-modules-label" className="member-home-section-label">Modüller</div>
-                  <div className="member-home-grid" aria-label="Ana modüller">
-                    {HOME_MODULES.map((mod) => {
-                      const Icon = mod.id === "new-quote" ? Plus : mod.id === "quotes" ? FileText : mod.id === "glass" ? Layers : mod.id === "accounting" ? (financeEnabled ? WalletCards : Lock) : mod.id === "archive" ? Users : mod.id === "settings" ? Settings : mod.id === "stats" ? BarChart3 : mod.id === "calendar" ? CalendarDays : CheckCircle2;
-                      const summary = mod.id === "new-quote" ? `${pendingQuotes.length} bekleyen`
-                        : mod.id === "quotes" ? `${pendingQuotes.length} bekleyen · ${approvedQuotes.length} onaylı`
-                        : mod.id === "glass" ? `${liveGlassOrders.length} sipariş`
-                        : mod.id === "accounting" ? (financeEnabled ? `Kasa ${formatMoney(netCash)}` : "Paket yok")
-                        : mod.id === "archive" ? `${customers.length} müşteri`
-                        : mod.id === "settings" ? (syncState === "synced" ? "Eşitlendi" : syncState === "queued" ? "Kuyrukta" : syncState === "error" ? "Hata" : "Yerel")
-                        : mod.id === "stats" ? "Ciro ve kâr"
-                        : mod.id === "calendar" ? "Montaj planı"
-                        : "";
-                      const action = mod.id === "new-quote" ? () => resetForNewQuote() : () => requestMemberNavigation(mod.tab);
-                      return (
-                        <button key={mod.id} type="button" onClick={action} className="member-home-tile lg-glass lg-refract min-w-0 overflow-hidden">
-                          <span className="member-home-tile-ic" aria-hidden="true"><Icon className="w-4 h-4" /></span>
-                          <strong className="truncate">{mod.title}</strong>
-                          <small className="truncate">{summary}</small>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
               </section>
             )}
 
@@ -3978,7 +3970,7 @@ export default function App() {
                           : `YENİ TEKLİF FORMU (${orderCode})`}
                       </span>
                       <h2 className="text-base font-bold text-white">
-                        Mühendislik Maliyet &amp; Teklif Formu
+                        Teklif stüdyosu
                       </h2>
                     </div>
                     <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
@@ -3989,28 +3981,8 @@ export default function App() {
 
                   {draftAvailable && !draftResumeRef.current ? <div className="cf-draft-card"><div><strong>Bu cihazda eski taslak var</strong><p>Devam etmek için taslağı geri yükleyin veya yeni teklif açın.</p></div><button type="button" className="cf-primary" onClick={resumeSavedDraft}>Geri yükle</button><button type="button" className="cf-ghost" onClick={() => resetForNewQuote()}>Yeni teklif</button></div> : <div className="cf-draft-status" role="status">{draftStatus === "failed" ? "⚠ Taslak cihazda saklanamadı; teklifinizi kaydedin." : draftStatus === "saved" ? "✓ Taslak bu cihazda otomatik saklanıyor" : "Taslak değişiklik yaptığınızda otomatik saklanır."}
                     {editingQuoteId && <button type="button" className="cf-text-link" onClick={() => setRevisionDialog(quotes.find(q => q.id === editingQuoteId))}>Revizyon geçmişi</button>}</div>}
-                  {/* Cam Balkon Kategori Hapları */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {SYSTEM_CATEGORIES.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(cat);
-                          const firstInCat = SYSTEM_SERIES.find((s) => s.category === cat);
-                          if (firstInCat) handleSelectSeries(firstInCat.id);
-                        }}
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
-                          selectedCategory === cat
-                            ? "bg-amber-500/15 border-amber-400 text-amber-300"
-                            : "bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700"
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-
+                  <nav className="ml-steps" aria-label="Teklif adımları">{["Müşteri ve proje","Sistem ve ölçü","Fiyat ve teklif"].map((label, step) => <button type="button" key={label} aria-current={studioStep === step ? "step" : undefined} onClick={() => setStudioStep(step)}><span>{step + 1}</span>{label}</button>)}</nav>
+                  <section className="ml-studio-step" aria-label="Müşteri ve proje" hidden={studioStep !== 0}>
                   {/* Sipariş Kodu & Proje Adı */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -4026,9 +3998,9 @@ export default function App() {
                         {quoteFieldError("orderCode")}
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Proje Adı</label>
+                      <label htmlFor="quote-project-title" className="block text-[11px] text-slate-400 mb-1">Proje Adı</label>
                       <input
-                        type="text"
+                        type="text" id="quote-project-title"
                         value={projectTitle}
                         onChange={(e) => setProjectTitle(e.target.value)}
                         className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
@@ -4125,7 +4097,7 @@ export default function App() {
                       </label>
                       <input
                         type="text"
-                        value={customerAddress}
+                        aria-label="Şantiye / Teslimat Adresi" value={customerAddress}
                         onChange={(e) => setCustomerAddress(e.target.value)}
                         placeholder="İlçe / İl / Şantiye"
                         className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
@@ -4145,6 +4117,30 @@ export default function App() {
                         </div>
                       )}
                     </div>
+                  </div>
+
+                  </section>
+                  <section className="ml-studio-step" aria-label="Sistem ve ölçü" hidden={studioStep !== 1}>
+                  {/* Cam Balkon Kategori Hapları */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {SYSTEM_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat);
+                          const firstInCat = SYSTEM_SERIES.find((s) => s.category === cat);
+                          if (firstInCat) handleSelectSeries(firstInCat.id);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                          selectedCategory === cat
+                            ? "bg-amber-500/15 border-amber-400 text-amber-300"
+                            : "bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700"
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
                   </div>
 
                   {/* CEPHE / SİSTEM & ÖLÇÜ TANIMLA */}
@@ -4168,7 +4164,7 @@ export default function App() {
                         </label>
                         <input
                           type="text"
-                          value={facadeName}
+                          aria-label="Cephe / Bölüm Adı" value={facadeName}
                           onChange={(e) => setFacadeName(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
                         />
@@ -4178,7 +4174,7 @@ export default function App() {
                           Sistem / Profil Serisi
                         </label>
                         <select
-                          value={selectedSeriesId}
+                          aria-label="Sistem / Profil Serisi" value={selectedSeriesId}
                           onChange={(e) => handleSelectSeries(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
                         >
@@ -4236,7 +4232,7 @@ export default function App() {
                           Köşe Dönüş Açısı
                         </label>
                         <select
-                          value={angleDeg}
+                          aria-label="Köşe Dönüş Açısı" value={angleDeg}
                           onChange={(e) => setAngleDeg(Number(e.target.value))}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white"
                         >
@@ -4247,7 +4243,7 @@ export default function App() {
                           ))}
                         </select>
                       </div>
-                      <div><label className="block text-[11px] text-slate-400 mb-1">{openingFieldLabel(activeSeriesObj.mechType)}</label><select value={normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection)} onChange={e=>setOpeningDirection(e.target.value)} className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white">{openingOptions(activeSeriesObj.mechType).map((option) => <option key={option}>{option}</option>)}</select></div>
+                      <div><label className="block text-[11px] text-slate-400 mb-1">{openingFieldLabel(activeSeriesObj.mechType)}</label><select aria-label={openingFieldLabel(activeSeriesObj.mechType)} value={normalizeOpeningDirection(activeSeriesObj.mechType, openingDirection)} onChange={e=>setOpeningDirection(e.target.value)} className="w-full rounded-xl bg-slate-900 border border-slate-800 px-2 py-2 text-xs text-white">{openingOptions(activeSeriesObj.mechType).map((option) => <option key={option}>{option}</option>)}</select></div>
                       <div>
                         <label htmlFor="quote-field-quantity" className="block text-[11px] text-slate-400 mb-1">Adet *</label>
                         <NumericInput
@@ -4274,7 +4270,7 @@ export default function App() {
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Cam Tipi</label>
                         <select
-                          value={glassType}
+                          aria-label="Cam Tipi" value={glassType}
                           onChange={(e) => setGlassType(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
                         >
@@ -4288,7 +4284,7 @@ export default function App() {
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Cam Rengi</label>
                         <select
-                          value={glassColor}
+                          aria-label="Cam Rengi" value={glassColor}
                           onChange={(e) => setGlassColor(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
                         >
@@ -4304,7 +4300,7 @@ export default function App() {
                           Alüminyum Profil Rengi
                         </label>
                         <select
-                          value={aluminumColor}
+                          aria-label="Alüminyum Rengi" value={aluminumColor}
                           onChange={(e) => setAluminumColor(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
                         >
@@ -4375,7 +4371,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-slate-900 border border-amber-500/25 rounded-2xl p-4 space-y-3"><div className="flex items-center justify-between"><h3 className="text-sm font-extrabold text-amber-400">Şantiye Mesafe, Ekip Masrafı & Hedef Net Kâr</h3><button onClick={()=>setSiteMode(!siteMode)} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-sky-300">{siteMode?"Şantiye Hızlı Mod: Açık":"Standart Görünüm / Şantiye Hızlı Mod"}</button></div><div className="grid grid-cols-2 md:grid-cols-5 gap-2"><label className="text-[11px] text-slate-400">Montaj Şehri<select value={siteCity} onChange={e=>{setSiteCity(e.target.value);const c=(firmSettings.cityTariffs||[]).find(x=>x.city===e.target.value);if(c){setTravelCost(Number(c.travel)||0);if(c.unitPrice>0)setCustomUnitPrice(Number(c.unitPrice));}}} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white">{(firmSettings.cityTariffs||[]).map(c=><option key={c.city}>{c.city}</option>)}</select></label><label className="text-[11px] text-slate-400">Yol / Nakliye ₺<NumericInput value={travelCost} onChange={setTravelCost} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><label className="text-[11px] text-slate-400">Eleman Sayısı<NumericInput min="1" value={teamSize} onChange={setTeamSize} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><label className="text-[11px] text-slate-400">Montaj Süresi (Gün)<NumericInput min="1" value={workDays} onChange={setWorkDays} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><div className="text-[11px] text-slate-400">Toplam Ekip Masrafı <div className="mt-2 text-sm font-bold text-sky-300">₺{(teamSize*workDays*Number(firmSettings.dailyAllowance||0)).toLocaleString("tr-TR")}</div></div></div><div className="flex flex-wrap gap-2 items-center"><button onClick={()=>setPriceMode(priceMode==="unit"?"target":"unit")} className="rounded-lg bg-slate-800 px-3 py-2 text-xs text-white">Mod: {priceMode==="unit"?"Birim Fiyat / Kâr (%)":"Hedef Net Kâr (₺)"} • Değiştir</button>{priceMode==="target"?<label className="text-xs text-slate-300">Hedef net kâr ₺ <NumericInput value={targetProfit} onChange={setTargetProfit} className="ml-2 w-36 rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-white"/></label>:null}<div className="text-xs text-slate-300">{(()=>{const cost=(activeSeriesObj.baseCostPerM2+Number(firmSettings.glassPricePerM2??850)-850)*currentDraftItem.areaM2+travelCost+teamSize*workDays*Number(firmSettings.dailyAllowance||0);const profit=currentDraftItem.total-cost;return <>Toplam iç maliyet ₺{cost.toLocaleString("tr-TR")} • Net kâr ₺{profit.toLocaleString("tr-TR")} • Net marj %{(currentDraftItem.total?profit/currentDraftItem.total*100:0).toFixed(1)}</>;})()} <span className="text-slate-500">(müşteri belgesinde gösterilmez)</span></div>{priceMode==="target"&&<button onClick={()=>{const costs=(activeSeriesObj.baseCostPerM2+Number(firmSettings.glassPricePerM2??850)-850)*currentDraftItem.areaM2+travelCost+teamSize*workDays*Number(firmSettings.dailyAllowance||0);setCustomUnitPrice(Math.ceil((costs+targetProfit)/Math.max(.01,currentDraftItem.areaM2)));}} className="rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950">Hedefi Fiyata Uygula</button>}</div></div>
                   {/* SEPETTEKİ ÇOKLU CEPHE KALEMLERİ */}
                   {basketItems.length > 0 && (
                     <div className="bg-slate-950/80 border border-amber-500/30 rounded-2xl p-3.5 space-y-2">
@@ -4426,6 +4421,10 @@ export default function App() {
                     </div>
                   )}
 
+                  </section>
+                  <section className="ml-studio-step" aria-label="Fiyat ve teklif" hidden={studioStep !== 2}>
+                  <details className="ml-disclosure"><summary>İç maliyet, ekip ve kâr analizi</summary>
+                  <div className="bg-slate-900 border border-amber-500/25 rounded-2xl p-4 space-y-3"><div className="flex items-center justify-between"><h3 className="text-sm font-extrabold text-amber-400">Şantiye Mesafe, Ekip Masrafı & Hedef Net Kâr</h3><button onClick={()=>setSiteMode(!siteMode)} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-sky-300">{siteMode?"Şantiye Hızlı Mod: Açık":"Standart Görünüm / Şantiye Hızlı Mod"}</button></div><div className="grid grid-cols-2 md:grid-cols-5 gap-2"><label className="text-[11px] text-slate-400">Montaj Şehri<select value={siteCity} onChange={e=>{setSiteCity(e.target.value);const c=(firmSettings.cityTariffs||[]).find(x=>x.city===e.target.value);if(c){setTravelCost(Number(c.travel)||0);if(c.unitPrice>0)setCustomUnitPrice(Number(c.unitPrice));}}} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white">{(firmSettings.cityTariffs||[]).map(c=><option key={c.city}>{c.city}</option>)}</select></label><label className="text-[11px] text-slate-400">Yol / Nakliye ₺<NumericInput value={travelCost} onChange={setTravelCost} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><label className="text-[11px] text-slate-400">Eleman Sayısı<NumericInput min="1" value={teamSize} onChange={setTeamSize} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><label className="text-[11px] text-slate-400">Montaj Süresi (Gün)<NumericInput min="1" value={workDays} onChange={setWorkDays} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-2 text-xs text-white"/></label><div className="text-[11px] text-slate-400">Toplam Ekip Masrafı <div className="mt-2 text-sm font-bold text-sky-300">₺{(teamSize*workDays*Number(firmSettings.dailyAllowance||0)).toLocaleString("tr-TR")}</div></div></div><div className="flex flex-wrap gap-2 items-center"><button onClick={()=>setPriceMode(priceMode==="unit"?"target":"unit")} className="rounded-lg bg-slate-800 px-3 py-2 text-xs text-white">Mod: {priceMode==="unit"?"Birim Fiyat / Kâr (%)":"Hedef Net Kâr (₺)"} • Değiştir</button>{priceMode==="target"?<label className="text-xs text-slate-300">Hedef net kâr ₺ <NumericInput value={targetProfit} onChange={setTargetProfit} className="ml-2 w-36 rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-white"/></label>:null}<div className="text-xs text-slate-300">{(()=>{const cost=(activeSeriesObj.baseCostPerM2+Number(firmSettings.glassPricePerM2??850)-850)*currentDraftItem.areaM2+travelCost+teamSize*workDays*Number(firmSettings.dailyAllowance||0);const profit=currentDraftItem.total-cost;return <>Toplam iç maliyet ₺{cost.toLocaleString("tr-TR")} • Net kâr ₺{profit.toLocaleString("tr-TR")} • Net marj %{(currentDraftItem.total?profit/currentDraftItem.total*100:0).toFixed(1)}</>;})()} <span className="text-slate-500">(müşteri belgesinde gösterilmez)</span></div>{priceMode==="target"&&<button onClick={()=>{const costs=(activeSeriesObj.baseCostPerM2+Number(firmSettings.glassPricePerM2??850)-850)*currentDraftItem.areaM2+travelCost+teamSize*workDays*Number(firmSettings.dailyAllowance||0);setCustomUnitPrice(Math.ceil((costs+targetProfit)/Math.max(.01,currentDraftItem.areaM2)));}} className="rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950">Hedefi Fiyata Uygula</button>}</div></div>
                   {(() => {
                     const yol = Number(travelCost) || 0;
                     const ekip = Number(teamSize) * Number(workDays) * Number(firmSettings.dailyAllowance || 0);
@@ -4458,6 +4457,7 @@ export default function App() {
                       </section>}
                     </section>;
                   })()}
+                  </details>
                   {/* GEÇERLİLİK SÜRESİ & KDV */}
                   <div className="space-y-3 bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -4499,7 +4499,7 @@ export default function App() {
                         </label>
                         <textarea
                           rows={3}
-                          value={quoteTerms}
+                          aria-label="Teklif Şartları" value={quoteTerms}
                           onChange={(e) => setQuoteTerms(e.target.value)}
                           className="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
                         />
@@ -4520,6 +4520,7 @@ export default function App() {
                     </div>
                   </div>
 
+                  </section>
                   {/* FİNANSAL ÖZET & KAYDET / ONAYLA BUTONLARI */}
                   <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 grid grid-cols-3 gap-3">
                     <div>
@@ -4548,20 +4549,15 @@ export default function App() {
                     <ul>{quoteIssues.map((issue, index) => <li key={index}><button type="button" onClick={() => focusQuoteIssue(issue.target)}>{issue.message}</button></li>)}</ul>
                   </div>}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={saveQuote} className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition">
-                        <CheckCircle2 className="w-4 h-4" /> Kaydet
-                      </button>
-                      <p className="text-xs text-slate-400 self-center">Formlar'a kaydedilir. Yeni teklifler onay bekler.</p>
-                    </div>
-
-
+                  <div className="ml-step-actions">
+                    {studioStep > 0 && <button type="button" className="cf-ghost" onClick={() => setStudioStep(step => step - 1)}>Geri</button>}
+                    <button type="button" className="cf-ghost ml-preview-toggle" aria-expanded={studioPreview} aria-controls="studio-live-preview" onClick={() => setStudioPreview(v => !v)}>{studioPreview ? "Önizlemeyi gizle" : "Çizimi gör"}</button>
+                    {studioStep < 2 ? <button type="button" className="cf-primary ml-step-next" onClick={() => setStudioStep(step => step + 1)}>Devam</button> : <button type="button" className="cf-primary ml-step-next" onClick={saveQuote}><CheckCircle2 className="w-4 h-4" /> Teklifi Kaydet</button>}
                   </div>
                 </div>
 
                 {/* SAĞ PANEL: CANLI RENKLİ TEKLİF FORMU & ISO 128 CAD ÇİZİM ÖNİZLEMESİ */}
-                <div className="lg:col-span-6 space-y-4 sticky top-4">
+                <div id="studio-live-preview" className={"lg:col-span-6 space-y-4 sticky top-4 ml-studio-preview" + (studioPreview ? " is-open" : "")}>
                   <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-amber-400">
@@ -4689,14 +4685,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-                    <div className="text-xs font-bold text-amber-400 uppercase">Çöp Kutusu & Veri Yedeği</div>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={exportBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Download className="w-3.5 h-3.5" /> JSON Dışa Aktar</button>
-                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"><DatabaseBackup className="w-3.5 h-3.5" /> JSON İçe Aktar<input type="file" accept="application/json" onChange={importBackup} className="hidden" /></label>
-                      <button type="button" onClick={() => { trash.forEach(item => { if (item.type === "quote") setQuotes(prev => [item.data, ...prev]); }); setTrash([]); showToast("Çöp kutusu geri yüklendi."); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold"><Trash2 className="w-3.5 h-3.5" /> Geri Yükle ({trash.length})</button>
-                    </div>
-                  </div>
+
                 </div>
               </div>
             )}
@@ -4786,9 +4775,6 @@ export default function App() {
                 <QuoteFilters status={quoteStatusFilter} search={quoteSearch} system={quoteSystemFilter} pendingCount={pendingQuotes.length} approvedCount={approvedQuotes.length}
                   onStatus={(value) => { setApprovedStage("Tümü"); setQuoteStatusFilter(value); if (value !== "all" && value !== memberTab) requestMemberNavigation(value); }}
                   onSearch={setQuoteSearch} onSystem={setQuoteSystemFilter} />
-                {quoteStatusFilter === "approved" && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(financeEnabled ? [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)], ['Tahsil Edilen', receivables.jobs.reduce((a,item)=>a+item.collected,0)], ['Kalan Alacak', receivables.totalRemaining]] : [['Toplam Ciro', approvedQuotes.reduce((a,q)=>a+quoteTotal(q),0)]]).map(([label,value]) => <div key={label} className="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div className="text-[11px] font-bold text-slate-400 uppercase">{label}</div><div className="text-xl font-black text-emerald-400 mt-1">₺{Number(value).toLocaleString("tr-TR")}</div></div>)}
-                </div>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-bold text-white">{quoteStatusFilter === "all" ? "Tüm teklifler" : quoteStatusFilter === "approved" ? "Onaylanan işler" : "Onay bekleyen teklifler"} ({visibleQuoteList(memberTab).length})</h2>
                   <div className="flex flex-wrap items-center gap-2">
@@ -4797,7 +4783,7 @@ export default function App() {
                   </div>
                 </div>
                 {!visibleQuoteList(memberTab).length ? <EmptyState icon={FileText} title="Bu görünümde teklif yok" text="Filtreleri değiştirin veya yeni teklif oluşturun." actionLabel="Yeni Teklif Oluştur" onAction={() => resetForNewQuote()} /> :
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="ml-record-list">
                     {visibleQuoteList(memberTab).map(q => {
                       const approved = q.status === "approved";
                       const profit = quoteProfitOf(q);
@@ -4811,15 +4797,18 @@ export default function App() {
                             <p className="text-xs text-slate-400 break-words">{q.projectTitle} · {q.customerAddress || "Adres belirtilmedi"}</p>
                             <p className="text-xs text-slate-400 mt-1">{q.date}</p>
                           </div>
-                          <QuoteMoney total={quoteTotal(q)} net={profit.net} marginPct={profit.marginPct} />
+                          <div className="ml-record-total"><small>Teklif tutarı</small><strong>{formatMoney(quoteTotal(q))}</strong></div>
                         </div>
+                        <div className="ml-record-quick">{!approved && <button type="button" onClick={() => setConfirmDialog({title:"Müşteri teklifi onayladı mı?",message:`${q.orderCode} onaylanan işlere taşınacak; müşteri alacağı oluşacak. Üretim ölçüsü onayı ayrı bir adımdır.`,confirmLabel:"Evet, onayla",positive:true,onConfirm:()=>approvePendingQuote(q.id)})} className="cf-primary"><CheckCircle2 className="w-4 h-4" /> Onayla</button>}{approved && <span>{q.productionStage || "Üretimde"}</span>}<button type="button" className="cf-ghost" onClick={() => openCustomerQuotePdf(q)}>Teklif PDF</button></div>
+                        <details className="ml-disclosure ml-record-detail"><summary>Proje detayları ve işlemler</summary>
+                        <QuoteMoney total={quoteTotal(q)} net={profit.net} marginPct={profit.marginPct} />
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" aria-label="Proje belgeleri">
                           <button type="button" onClick={() => openCustomerQuotePdf(q)} className="forms-doc forms-doc-customer"><FileText className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">Teklif Formu</strong><span className="block text-[11px] text-slate-400">Müşteri · PDF / paylaş</span></button>
                           <button type="button" disabled={!access.glass} onClick={() => openGlassOrderFromQuote(q)} className="forms-doc"><Layers className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">Camcı Formu</strong><span className="block text-[11px] text-slate-400">{glass ? `${glass.orderCode} · ${glass.orderStatus === "received" ? "Teslim alındı" : glass.orderStatus === "ordered" ? "Sipariş verildi" : "Taslak"}` : approved ? "Camcı · Taslak oluştur" : "Onay sonrası açılır"}</span></button>
                           <button type="button" disabled={!access.manufacturing} onClick={() => openCuttingQuote(q)} className="forms-doc"><Layers className="w-4 h-4 text-sky-400 mb-1" /><strong className="block text-xs text-white">İmalat Formu</strong><span className="block text-[11px] text-slate-400">{!hasFeature("cut_list") ? "Paketinizde yok" : approved ? "Atölye · Kesim listesi" : "Onay sonrası açılır"}</span></button>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800">
-                          {!approved && <button type="button" onClick={() => setConfirmDialog({title:"Müşteri teklifi onayladı mı?",message:`${q.orderCode} onaylanan işlere taşınacak; müşteri alacağı oluşacak. Üretim ölçüsü onayı ayrı bir adımdır.`,confirmLabel:"Evet, onayla",positive:true,onConfirm:()=>approvePendingQuote(q.id)})} className="cf-primary"><CheckCircle2 className="w-4 h-4" /> Onayla</button>}
+
                           <button type="button" onClick={() => loadQuoteIntoStudio(q)} className="cf-ghost"><Edit3 className="w-3.5 h-3.5" /> Düzenle</button>
                           <button type="button" onClick={() => setRevisionDialog(q)} className="cf-ghost">Revizyonlar</button>
                           {approved && <>
@@ -4830,14 +4819,11 @@ export default function App() {
                           </>}
                           <button type="button" onClick={() => moveQuoteToTrash(q)} className="cf-ghost text-rose-400" aria-label={`${q.orderCode} çöp kutusuna taşı`}><Trash2 className="w-3.5 h-3.5" /> Sil</button>
                         </div>
+                        </details>
                       </article>;
                     })}
                   </div>}
-                <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
-                  <div className="flex flex-wrap justify-between items-center gap-2"><div><h2 className="font-bold text-white">Bağımsız cam siparişleri</h2><p className="text-xs text-slate-400">Bir teklife bağlı olmayan veya teklifi arşivden kaldırılmış camcı formları.</p></div><button type="button" className="cf-ghost" onClick={() => { setGlassFocusOrderId(null); requestMemberNavigation("glass"); }}>Tüm cam siparişleri <ArrowRight className="w-4 h-4" /></button></div>
-                  {liveGlassOrders.filter(order => !quotes.some(q => String(q.id) === String(order.quoteId))).map(order => <button type="button" key={order.id} onClick={() => { setGlassFocusOrderId(order.id); requestMemberNavigation("glass"); }} className="w-full flex flex-wrap gap-2 justify-between text-left rounded-xl bg-slate-800/60 border border-slate-700 p-3"><strong className="text-sm text-white">{order.orderCode} · {order.customerName || order.jobName || "Cam siparişi"}</strong><span className="text-xs text-slate-400">Camcı formunu aç →</span></button>)}
-                  {!liveGlassOrders.some(order => !quotes.some(q => String(q.id) === String(order.quoteId))) && <p className="text-xs text-slate-400">Bağımsız cam siparişi yok.</p>}
-                </section>
+                <button type="button" className="cf-ghost" onClick={() => { setGlassFocusOrderId(null); requestMemberNavigation("glass"); }}>Bağımsız cam siparişleri ({liveGlassOrders.filter(order => !quotes.some(q => String(q.id) === String(order.quoteId))).length})</button>
               </div>
             )}
 
@@ -4857,7 +4843,7 @@ export default function App() {
                   {hasFeature("data_export") && <ExportMenu company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} disabled={!visibleCustomers.length} build={() => customersExportSpec(visibleCustomers)} />}
                   <div className="relative min-w-[240px]">
                     <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
-                    <input value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Ad, telefon, adres veya ilçe ara" className="w-full rounded-xl bg-slate-950 border border-slate-700 py-2 pl-9 pr-3 text-xs text-white focus:border-amber-500 focus:outline-none" />
+                    <input aria-label="Müşteri ara" value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Ad, telefon, adres veya ilçe ara" className="w-full rounded-xl bg-slate-950 border border-slate-700 py-2 pl-9 pr-3 text-xs text-white focus:border-amber-500 focus:outline-none" />
                   </div>
                 </div>
 
@@ -4879,7 +4865,7 @@ export default function App() {
                     {customers.length === 0 && <button type="button" onClick={() => resetForNewQuote()} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950"><Plus className="h-4 w-4" aria-hidden="true" /> Yeni Teklif Oluştur</button>}
                   </div>
                 )}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="ml-record-list">
                   {visibleCustomers.map((c) => (
                     <div
                       key={c.id}
@@ -4901,11 +4887,12 @@ export default function App() {
                           {" • "}
                           Bakiye {formatMoney(receivables.jobs.filter((job) => String(job.job.customerName || "").toLocaleLowerCase("tr") === String(c.name || "").toLocaleLowerCase("tr")).reduce((sum, job) => sum + (Number(job.remaining) || 0), 0))}
                         </div>
+                        <details className="ml-disclosure ml-record-detail" open={editingCustomerId === c.id ? true : undefined}><summary>Müşteri detayları</summary>
                         {editingCustomerId === c.id ? (
                           <div className="space-y-2 pt-1">
-                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.name} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Müşteri adı" />
-                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.phone} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phone: e.target.value }))} onBlur={() => setCustomerEditForm((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))} placeholder="+90 500 000 00 00" inputMode="tel" />
-                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" value={customerEditForm.address} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, address: e.target.value }))} placeholder="Adres" />
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" aria-label="Müşteri adı" value={customerEditForm.name} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Müşteri adı" />
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" aria-label="Müşteri telefonu" value={customerEditForm.phone} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phone: e.target.value }))} onBlur={() => setCustomerEditForm((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))} placeholder="+90 500 000 00 00" inputMode="tel" />
+                            <input className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" aria-label="Müşteri adresi" value={customerEditForm.address} onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, address: e.target.value }))} placeholder="Adres" />
                             <div className="grid grid-cols-2 gap-2">
                               <button type="button" onClick={() => {
                                 const nextName = cleanCustomerName(customerEditForm.name);
@@ -4943,8 +4930,6 @@ export default function App() {
                             <span>{addr}</span>
                           </div>
                         ))}
-                      </div>
-
                       <div className="space-y-2">
                         <button type="button" onClick={() => resetForNewQuote(c)} className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition">
                           <Plus className="w-3.5 h-3.5" /> Bu Müşteriye Yeni Teklif Hazırla
@@ -4966,6 +4951,8 @@ export default function App() {
                         <button type="button" onClick={() => deleteCustomer(c)} className="inline-flex items-center justify-center gap-1 self-start rounded-lg px-2 py-1 text-[10px] font-semibold text-rose-300/80">
                           <Trash2 className="w-3 h-3" /> Müşteriyi Sil
                         </button>
+                      </div>
+                      </details>
                       </div>
                     </div>
                   ))}
@@ -4990,14 +4977,10 @@ export default function App() {
             {/* SEKME 5: AYARLAR */}
             {memberTab === "settings" && (
               <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
+                <h1 className="ml-page-title">Ayarlar</h1>
+                <nav className="ml-steps ml-settings-nav" aria-label="Firma ayarları">{[["profile","Firma profili"],["appearance","Görünüm"],["workshop","Atölye"],["pricing","Fiyatlandırma"],["documents","Belgeler"],["data","Veri ve yedek"],["security","Güvenlik"]].map(([id,label]) => <button key={id} type="button" aria-current={memberSettingsSection === id ? "page" : undefined} onClick={() => setMemberSettingsSection(id)}>{label}</button>)}</nav>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "appearance"} aria-label="Görünüm">
                 <GlassSettingsCard prefs={memberGlassPrefs} system={systemTransparency} onChange={updateGlassPrefs} wallpaper={wallpaperSettings} />
-                <WorkshopSettingsCard settings={workshopSettings} onChange={(patch) => {
-                  setWorkshopSettings((prev) => {
-                    const next = normalizeWorkshopSettings({ ...prev, ...patch });
-                    setFirmSettings((firm) => ({ ...firm, vatRate: next.vatRate, defaultProfitMargin: next.retailProfitPct, orderPrefix: next.projectCodePrefix, nextOrderNumber: next.projectCodeNext }));
-                    return next;
-                  });
-                }} />
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div><h2 className="text-sm font-bold text-white">Üye Paneli Teması &amp; Marka Rengi</h2><p className="text-xs text-slate-400 mt-1">Panel görünümünüz ve firma vurgu renginiz bu cihazdaki firma ayarlarıyla birlikte kaydedilir.</p></div>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Üye paneli görünümü">
@@ -5008,13 +4991,24 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "workshop"} aria-label="Atölye">
+                <WorkshopSettingsCard settings={workshopSettings} onChange={(patch) => {
+                  setWorkshopSettings((prev) => {
+                    const next = normalizeWorkshopSettings({ ...prev, ...patch });
+                    setFirmSettings((firm) => ({ ...firm, vatRate: next.vatRate, defaultProfitMargin: next.retailProfitPct, orderPrefix: next.projectCodePrefix, nextOrderNumber: next.projectCodeNext }));
+                    return next;
+                  });
+                }} />
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "profile"} aria-label="Firma profili">
                 <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
                       FİRMA KİMLİĞİ, LOGO &amp; PDF FİLİGRAN AYARLARI
                     </span>
                     <h2 className="text-lg font-bold text-white">
-                      Sistem, Birim Fiyat ve Kurumsal Marka Ayarları
+                      Firma profili
                     </h2>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -5030,6 +5024,154 @@ export default function App() {
                   </div>
                 </div>
 
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <div className="text-xs font-bold text-amber-400 uppercase">
+                      Firma Bilgileri
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Firma Ünvanı
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Firma Ünvanı" value={firmSettings.companyName}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({
+                              ...prev,
+                              companyName: e.target.value,
+                              watermarkText: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Yetkili Adı Soyadı
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Yetkili Adı Soyadı" value={firmSettings.ownerName}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({ ...prev, ownerName: e.target.value }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Telefon</label>
+                        <input
+                          type="text"
+                          aria-label="Telefon" value={firmSettings.phone}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({ ...prev, phone: e.target.value }))
+                          }
+                          onBlur={() => setFirmSettings((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))}
+                          inputMode="tel"
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">E-posta</label>
+                        <input
+                          type="text"
+                          aria-label="E-posta" value={firmSettings.email}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({ ...prev, email: e.target.value }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                                          </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Firma Açık Adresi
+                      </label>
+                      <input
+                        type="text"
+                        aria-label="Firma Açık Adresi" value={firmSettings.address}
+                        onChange={(e) =>
+                          setFirmSettings((prev) => ({ ...prev, address: e.target.value }))
+                        }
+                        className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "pricing"} aria-label="Fiyatlandırma">
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"><div className="flex justify-between items-center"><h3 className="text-sm font-bold text-amber-400">Şehir Tarifeleri & Ekip Maliyeti</h3><button type="button" onClick={() => setFirmSettings(v => ({...v, cityTariffs:[...(v.cityTariffs||[]),{city:"",unitPrice:0,travel:0}]}))} className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">+ Şehir Ekle</button></div>{(firmSettings.cityTariffs||[]).map((t,i)=><div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2"><input aria-label={"Şehir " + (i+1)} placeholder="Şehir" value={t.city} onChange={e=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,city:e.target.value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/><NumericInput aria-label={"Baz fiyat " + (i+1)} placeholder="Baz ₺/m²" value={t.unitPrice} onChange={(value)=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,unitPrice:value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/><NumericInput aria-label={"Yol maliyeti " + (i+1)} placeholder="Gidiş-dönüş yol ₺" value={t.travel} onChange={(value)=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,travel:value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/></div>)}<label className="text-xs text-slate-300">Günlük eleman harcırahı (yevmiye + konaklama + yemek) ₺ <NumericInput value={firmSettings.dailyAllowance||0} onChange={(value)=>setFirmSettings(v=>({...v,dailyAllowance:value}))} className="ml-2 w-36 rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/></label></div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <div className="text-xs font-bold text-amber-400 uppercase">
+                      Alüminyum Kg Fiyatı, Kâr Oranı &amp; KDV
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Alüminyum Kg (₺)
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="Alüminyum Kg (₺)" value={firmSettings.aluminumKgPrice}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({
+                              ...prev,
+                              aluminumKgPrice: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Cam m² Fiyatı (₺)
+                        </label>
+                        <NumericInput
+                          aria-label="Cam m² Fiyatı (₺)" value={firmSettings.glassPricePerM2 ?? 850}
+                          onChange={(value) => setFirmSettings((prev) => ({ ...prev, glassPricePerM2: value }))}
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                        <p className="text-[10px] text-slate-500 mt-1">850 ₺ referansı mevcut tahmini maliyetleri korur; fark iç maliyete yansır.</p>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Kâr Oranı (%)
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="Kâr Oranı (%)" value={firmSettings.defaultProfitMargin}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({
+                              ...prev,
+                              defaultProfitMargin: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          KDV Oranı (%)
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="KDV Oranı (%)" value={firmSettings.vatRate}
+                          onChange={(e) =>
+                            setFirmSettings((prev) => ({
+                              ...prev,
+                              vatRate: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "documents"} aria-label="Belgeler">
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
                   <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                     PDF Antet Logosu, Arka Plan Filigranı &amp; WhatsApp Onay Şeridi
@@ -5091,7 +5233,7 @@ export default function App() {
                         </label>
                         <input
                           type="text"
-                          value={firmSettings.watermarkText}
+                          aria-label="PDF Arka Plan Filigran Yazısı" value={firmSettings.watermarkText}
                           onChange={(e) =>
                             setFirmSettings((prev) => ({
                               ...prev,
@@ -5114,157 +5256,14 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"><div className="flex justify-between items-center"><h3 className="text-sm font-bold text-amber-400">Şehir Tarifeleri & Ekip Maliyeti</h3><button type="button" onClick={() => setFirmSettings(v => ({...v, cityTariffs:[...(v.cityTariffs||[]),{city:"",unitPrice:0,travel:0}]}))} className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">+ Şehir Ekle</button></div>{(firmSettings.cityTariffs||[]).map((t,i)=><div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2"><input placeholder="Şehir" value={t.city} onChange={e=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,city:e.target.value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/><NumericInput placeholder="Baz ₺/m²" value={t.unitPrice} onChange={(value)=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,unitPrice:value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/><NumericInput placeholder="Gidiş-dönüş yol ₺" value={t.travel} onChange={(value)=>setFirmSettings(v=>({...v,cityTariffs:v.cityTariffs.map((x,n)=>n===i?{...x,travel:value}:x)}))} className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/></div>)}<label className="text-xs text-slate-300">Günlük eleman harcırahı (yevmiye + konaklama + yemek) ₺ <NumericInput value={firmSettings.dailyAllowance||0} onChange={(value)=>setFirmSettings(v=>({...v,dailyAllowance:value}))} className="ml-2 w-36 rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"/></label></div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-                    <div className="text-xs font-bold text-amber-400 uppercase">
-                      Firma Bilgileri
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Firma Ünvanı
-                        </label>
-                        <input
-                          type="text"
-                          value={firmSettings.companyName}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({
-                              ...prev,
-                              companyName: e.target.value,
-                              watermarkText: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Yetkili Adı Soyadı
-                        </label>
-                        <input
-                          type="text"
-                          value={firmSettings.ownerName}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({ ...prev, ownerName: e.target.value }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Telefon</label>
-                        <input
-                          type="text"
-                          value={firmSettings.phone}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({ ...prev, phone: e.target.value }))
-                          }
-                          onBlur={() => setFirmSettings((prev) => ({ ...prev, phone: persistPhone(prev.phone) || prev.phone }))}
-                          inputMode="tel"
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">E-posta</label>
-                        <input
-                          type="text"
-                          value={firmSettings.email}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({ ...prev, email: e.target.value }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                                          </div>
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
-                        Firma Açık Adresi
-                      </label>
-                      <input
-                        type="text"
-                        value={firmSettings.address}
-                        onChange={(e) =>
-                          setFirmSettings((prev) => ({ ...prev, address: e.target.value }))
-                        }
-                        className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-                    <div className="text-xs font-bold text-amber-400 uppercase">
-                      Alüminyum Kg Fiyatı, Kâr Oranı &amp; KDV
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Alüminyum Kg (₺)
-                        </label>
-                        <input
-                          type="number"
-                          value={firmSettings.aluminumKgPrice}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({
-                              ...prev,
-                              aluminumKgPrice: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Cam m² Fiyatı (₺)
-                        </label>
-                        <NumericInput
-                          value={firmSettings.glassPricePerM2 ?? 850}
-                          onChange={(value) => setFirmSettings((prev) => ({ ...prev, glassPricePerM2: value }))}
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                        <p className="text-[10px] text-slate-500 mt-1">850 ₺ referansı mevcut tahmini maliyetleri korur; fark iç maliyete yansır.</p>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Kâr Oranı (%)
-                        </label>
-                        <input
-                          type="number"
-                          value={firmSettings.defaultProfitMargin}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({
-                              ...prev,
-                              defaultProfitMargin: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          KDV Oranı (%)
-                        </label>
-                        <input
-                          type="number"
-                          value={firmSettings.vatRate}
-                          onChange={(e) =>
-                            setFirmSettings((prev) => ({
-                              ...prev,
-                              vatRate: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                    </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">
                         Varsayılan Teklif &amp; Garanti Şartları Şablonu
                       </label>
                       <textarea
                         rows={4}
-                        value={firmSettings.termsTemplate}
+                        aria-label="Varsayılan Teklif ve Garanti Şartları Şablonu" value={firmSettings.termsTemplate}
                         onChange={(e) =>
                           setFirmSettings((prev) => ({ ...prev, termsTemplate: e.target.value }))
                         }
@@ -5272,7 +5271,18 @@ export default function App() {
                       />
                     </div>
                   </div>
-                </div>
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "data"} aria-label="Veri ve yedek">
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <div className="text-xs font-bold text-amber-400 uppercase">Çöp Kutusu & Veri Yedeği</div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={exportBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold"><Download className="w-3.5 h-3.5" /> JSON Dışa Aktar</button>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"><DatabaseBackup className="w-3.5 h-3.5" /> JSON İçe Aktar<input type="file" accept="application/json" onChange={importBackup} className="hidden" /></label>
+                      <button type="button" onClick={() => { trash.forEach(item => { if (item.type === "quote") setQuotes(prev => [item.data, ...prev]); }); setTrash([]); showToast("Çöp kutusu geri yüklendi."); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold"><Trash2 className="w-3.5 h-3.5" /> Geri Yükle ({trash.length})</button>
+                    </div>
+                  </div>
+                </section>
+                <section className="ml-settings-panel" hidden={memberSettingsSection !== "security"} aria-label="Güvenlik">
                 <div className="member-settings-session bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 shrink-0 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center"><LogOut className="w-5 h-5" aria-hidden="true" /></div>
@@ -5282,8 +5292,10 @@ export default function App() {
                     <LogOut className="w-4 h-4" aria-hidden="true" /> Çıkış Yap
                   </button>
                 </div>
+                </section>
               </div>
             )}
+            </main>
           </div>
 
           <footer className="border-t border-slate-900 bg-slate-950/90 py-3.5 px-4 mt-8">
@@ -5347,10 +5359,6 @@ export default function App() {
           onRevokeSessions={async () => { await revokeAdminSessions(); window.sessionStorage.removeItem("marhlab.audit.session"); setAdminAuditConfigured(false); navigateRoute({ viewMode: "landing", memberTab: "home", adminSection: "overview", adminDrawer: false, overlay: null }); showToast("Tüm admin oturumları sonlandırıldı."); }}
           brandSettings={adminBrandSettings}
           onBrandChange={setAdminBrandSettings}
-          glassPrefs={adminGlassPrefs}
-          glassSystem={systemTransparency}
-          onGlassChange={updateGlassPrefs}
-          wallpaper={wallpaperSettings}
           uiSettings={adminUiSettings}
           onUiChange={setAdminUiSettings}
           firmSummaries={adminFirmSummaries}
@@ -5525,6 +5533,7 @@ export default function App() {
 
               <OutputModeToggle value={pdfOutputMode} onChange={(mode) => { setPdfOutputMode(mode); if (mode === "site") setPdfShowUnitPrices(false); }} />
 
+              <details className="ml-disclosure ml-pdf-options"><summary>Çıktı seçenekleri</summary>
               <IOSSwitch
                 compact
                 checked={pdfIncludePage2}
@@ -5552,6 +5561,7 @@ export default function App() {
                 onChange={(value) => setWorkshopSettings((prev) => ({ ...prev, pdfGlassWhite: value }))}
                 label="PDF'te camları beyaz göster"
               />
+              </details>
             </div>
           </div>
 

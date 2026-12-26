@@ -251,3 +251,25 @@
   .admin-shell .admin-firm-form .admin-form-grid > label:has(.admin-password-field) { grid-column: 1 / -1; }
 }
 .admin-shell :is(.admin-confirm, .admin-password-dialog, .admin-credentials-dialog) { max-height: calc(100dvh - 32px); overflow-y: auto; }
+
+/* Administrative information architecture: compact disclosures, one active section. */
+.admin-shell .admin-section-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 16px; }
+.admin-shell .admin-section-tabs > button { padding:8px 14px; min-height:36px; border:1px solid hsl(var(--border)); border-radius:8px; color:hsl(var(--foreground)); background:hsl(var(--background)); font-weight:600; }
+.admin-shell .admin-section-tabs > button[aria-pressed="true"] { border-color:hsl(var(--primary)); color:hsl(var(--foreground)); background:hsl(var(--accent)); box-shadow:inset 0 -2px hsl(var(--primary)); }
+.admin-shell .admin-action-menu { min-width:0; }
+.admin-shell .admin-action-menu > summary { cursor:pointer; display:flex; align-items:center; justify-content:center; min-height:36px; min-width:36px; padding:6px 10px; border:1px solid hsl(var(--border)); border-radius:8px; background:hsl(var(--background)); color:hsl(var(--foreground)); font-weight:600; list-style:none; }
+.admin-shell .admin-action-menu > summary::-webkit-details-marker { display:none; }
+.admin-shell .admin-action-menu-list { display:grid; gap:4px; margin-top:6px; min-width:150px; padding:4px; border:1px solid hsl(var(--border)); border-radius:8px; background:hsl(var(--card)); }
+.admin-shell .admin-action-menu-list button { justify-content:flex-start; text-align:left; width:100%; }
+.admin-shell .admin-connection-summary { display:flex; align-items:center; gap:8px; width:100%; padding:8px; min-height:36px; text-align:left; font-size:12px; color:hsl(var(--foreground)); border:1px solid hsl(var(--border)); border-radius:8px; }
+.admin-shell.sidebar-collapsed .admin-connection-summary span:not(.status-dot), .admin-shell.sidebar-collapsed .admin-connection-summary svg { display:none; }
+.admin-shell .admin-firm-edit-dialog { width:min(94vw, 720px); max-height:90dvh; overflow:auto; text-align:left; }
+.admin-shell .firm-detail-drawer [hidden], .admin-shell .ax-firm-extras[hidden] { display:none!important; }
+.admin-shell .ax-list-main { min-width:0; }
+@media(max-width:900px){.admin-shell .admin-section-tabs > button,.admin-shell .admin-action-menu > summary,.admin-shell .admin-connection-summary{min-height:44px}.admin-shell .admin-firm-edit-dialog{width:100%; max-height:92dvh}.admin-shell .admin-section-tabs{gap:6px}}
+.admin-shell .admin-subnav[hidden] { display:none!important; }
+.admin-shell .admin-row-actions > button { width:auto; min-width:44px; height:auto; min-height:36px; display:inline-flex; align-items:center; gap:5px; padding:6px 9px; }
+.admin-shell .admin-action-menu-list > button { width:100%; height:auto; min-height:36px; display:flex; align-items:center; gap:6px; padding:7px 10px; }
+.admin-shell.sidebar-collapsed .admin-profile .profile-settings-trigger { display:flex!important; width:100%; justify-content:center; min-height:36px; flex:1; }
+.admin-shell.sidebar-collapsed .admin-profile .profile-settings-trigger .profile-avatar { flex:none; }
+@media(max-width:900px){.admin-shell .admin-row-actions > button,.admin-shell .admin-action-menu-list > button{min-height:44px}}

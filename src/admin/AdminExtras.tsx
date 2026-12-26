@@ -70,51 +70,50 @@ function Modal({ title, onClose, children, wide = false }: { title: string; onCl
 }
 
 // ------------------------------------------------------------------ overview
-export function OverviewExtras({ firms, onOpenFirm, navigate, lastLoginFallback }: { firms: ExtrasFirm[]; onOpenFirm: (firm: ExtrasFirm) => void; navigate: (section: string) => void; lastLoginFallback: (firm: ExtrasFirm) => string | null }) {
+export function OverviewExtras({ firms, onOpenFirm, navigate, lastLoginFallback, criticalCount, connectionIssue }: { firms: ExtrasFirm[]; onOpenFirm: (firm: ExtrasFirm) => void; navigate: (section: string) => void; lastLoginFallback: (firm: ExtrasFirm) => string | null; criticalCount: number; connectionIssue: boolean }) {
   const insights = useLoad(() => adminApi.insights());
-  const billing = useLoad(() => adminApi.billing());
-  const today = todayIso();
-  const active = firms.filter((f) => f.isActive !== false);
-  const summary = billing.data ? summarizeBilling(billing.data.subscriptions, billing.data.payments, active.map((f) => f.id), today) : null;
-  const rows = active.map((firm) => {
-    const t = insights.data?.tenants[firm.id];
-    const lastLoginAt = t?.last_login_at || lastLoginFallback(firm);
-    return { firm, lastLoginAt, health: healthScore({ lastLoginAt, quotesThisWeek: countThisWeek(t?.quotes_by_day || {}), modules: t?.modules || [] }) };
+  const demos = useLoad(() => adminApi.demos());
+  const active = firms.filter(f => f.isActive !== false);
+  const expiring = active.map(firm => ({ firm, expiry: expiryStatus(firm.expiresAt) })).filter(({ expiry }) => expiry.state === "soon" || expiry.state === "expired");
+  const openDemos = demos.data?.filter(d => d.status === "new" || d.status === "contacted");
+  const rows = active.map(firm => {
+    const tenant = insights.data?.tenants[firm.id];
+    const lastLoginAt = tenant?.last_login_at || lastLoginFallback(firm);
+    return { firm, lastLoginAt, health: healthScore({ lastLoginAt, quotesThisWeek: countThisWeek(tenant?.quotes_by_day || {}), modules: tenant?.modules || [] }) };
   });
   const stale = inactiveFirms(rows, 7);
-  const risky = rows.filter((row) => row.health.level === "risk").length;
+  const attention = [
+    { label: "Üyelik yenilemeleri", value: expiring.length, detail: "Süresi biten veya 30 gün içinde bitecek aktif firmalar.", target: "sales-billing" },
+    { label: "Açık demo talepleri", value: openDemos?.length ?? "—", detail: demos.error ? "Demo verisi alınamadı." : "Yeni veya iletişim kurulmuş talepler.", target: "sales-demos" },
+    { label: "7+ gündür girmeyen firmalar", value: insights.error ? "—" : stale.length, detail: insights.error ? "Kullanım verisi alınamadı." : "Son giriş ve kullanım takibi.", target: "security-logins" },
+    { label: "Sistem bağlantısı", value: connectionIssue ? "Kontrol" : "Hazır", detail: connectionIssue ? "Bağlantı ve denetim durumunu inceleyin." : "Kayıtlı bağlantı uyarısı yok.", target: "health" },
+  ];
+  return <>
+    <section className="ax-stats" aria-label="Yönetim özeti">
+      <Stat icon={<CheckCircle2 size={16} />} label="Aktif firmalar" value={active.length} note={firms.length + " toplam firma"} tone="emerald"/>
+      <Stat icon={<CalendarClock size={16} />} label="Üyelik yenilemeleri" value={expiring.length} note="Biten / 30 gün içinde" tone={expiring.length ? "amber" : "blue"}/>
+      <Stat icon={<Inbox size={16} />} label="Açık demo talepleri" value={openDemos?.length ?? "—"} note={demos.error ? "Yüklenemedi" : demos.loading ? "Yükleniyor" : "Takipte"} tone="blue"/>
+      <Stat icon={<ShieldAlert size={16}/>} label="Önemli denetim işlemleri" value={criticalCount} note={connectionIssue ? "Bağlantı kontrol edilmeli" : "Silme / çıkarma kaydı"} tone={connectionIssue ? "amber" : "blue"}/>
+    </section>
+    <section className="admin-card">
+      <div className="admin-card-head"><div><h2>İlgilenilmesi gerekenler</h2><p>Ayrıntılar ilgili çalışma alanında.</p></div></div>
+      <ul className="ax-list">{attention.map(item => <li key={item.target}><button type="button" className="ax-list-main" onClick={() => navigate(item.target)}><b>{item.label}</b><small>{item.detail}</small></button><strong>{item.value}</strong><button type="button" className="admin-ghost" onClick={() => navigate(item.target)} aria-label={item.label + " – aç"}>Aç</button></li>)}</ul>
+      {demos.error && <ErrorBox message={demos.error} onRetry={demos.reload}/>}
+      {insights.error && <ErrorBox message={insights.error} onRetry={insights.reload}/>}
+    </section>
+    {!insights.error && stale.length > 0 && <section className="admin-card"><div className="admin-card-head"><div><h2>Kullanım desteği gerekebilecek firmalar</h2><p>Son 7 günde giriş yapmayan firmalar.</p></div><button className="admin-text-button" onClick={() => navigate("security-logins")}>Girişler</button></div>
+      <ul className="ax-list">{stale.slice(0, 5).map(({firm, health}) => <li key={firm.id}><button className="ax-list-main" onClick={() => onOpenFirm(firm)}><b>{firm.companyName}</b><small>{health.daysSinceLogin === null ? "Henüz giriş yok" : health.daysSinceLogin + " gündür giriş yok"}</small></button><HealthBadge {...health}/>{firm.phone && <a className="icon-ghost" href={whatsappUrl(firm.phone, "Merhaba " + firm.companyName + ", MARH-LAB tarafında yardımcı olabileceğimiz bir konu var mı? Kısa bir kullanım desteği için her zaman buradayız.")} target="_blank" rel="noreferrer" title="WhatsApp’tan yaz" aria-label={firm.companyName + " firmasına WhatsApp’tan yaz"}><MessageCircle size={15}/></a>}</li>)}</ul>
+    </section>}
+  </>;
+}
+
+function GrowthInsights() {
+  const insights = useLoad(() => adminApi.insights());
   const growth = growthByMonth(insights.data?.global.tenant_created || [], 6);
   const weekly = lastWeeks(insights.data?.global.quotes_by_week || {}, 12);
-  return (
-    <>
-      <section className="ax-stats">
-        <Stat icon={<Wallet size={16} />} label="Aylık tekrarlayan gelir (MRR)" value={summary ? formatTry(summary.mrr) : "—"} note={summary ? summary.payingFirms + " ücretli firma" : billing.error ? "Yüklenemedi" : "Yükleniyor"} tone="emerald" />
-        <Stat icon={<CheckCircle2 size={16} />} label="Bu ay ödenen" value={summary ? formatTry(summary.paidThisMonth.amount) : "—"} note={summary ? summary.paidThisMonth.count + " ödeme" : ""} tone="blue" />
-        <Stat icon={<CalendarClock size={16} />} label="Gecikmiş ödeme" value={summary ? formatTry(summary.overdue.amount) : "—"} note={summary ? summary.overdue.count + " kayıt · " + summary.overdue.tenantIds.length + " firma" : ""} tone={summary && summary.overdue.count ? "rose" : "amber"} />
-        <Stat icon={<Activity size={16} />} label="Riskli firma" value={insights.data ? risky : "—"} note={insights.data ? "Sağlık puanı 40'ın altında" : ""} tone={risky ? "amber" : "violet"} />
-      </section>
-      <section className="dashboard-grid ax-grid-2">
-        <div className="admin-card">
-          <div className="admin-card-head"><div><div className="admin-eyebrow">FİRMA SAĞLIĞI</div><h2>7+ gündür girmeyen firmalar</h2><p>Son giriş, bu haftaki teklif ve kullanılan modüllerden hesaplanan puan.</p></div><button className="admin-text-button" onClick={() => navigate("security-logins")}>Giriş geçmişi</button></div>
-          {insights.loading ? <Skeleton /> : insights.error ? <ErrorBox message={insights.error} onRetry={insights.reload} /> : !stale.length ? <Empty icon={<CheckCircle2 size={20} />} title="Herkes aktif" text="Son 7 günde giriş yapmayan aktif firma yok." /> : (
-            <ul className="ax-list">{stale.slice(0, 8).map(({ firm, lastLoginAt, health }) => (
-              <li key={firm.id}>
-                <button className="ax-list-main" onClick={() => onOpenFirm(firm)}><b>{firm.companyName}</b><small>{health.daysSinceLogin === null ? "Hiç giriş yapmadı" : health.daysSinceLogin + " gündür giriş yok"} · {lastLoginAt ? dt(lastLoginAt) : "—"}</small></button>
-                <HealthBadge {...health} />
-                {firm.phone && <a className="icon-ghost" href={whatsappUrl(firm.phone, "Merhaba " + firm.companyName + ", MARH-LAB tarafında yardımcı olabileceğimiz bir konu var mı? Kısa bir kullanım desteği için her zaman buradayız.")} target="_blank" rel="noreferrer" title="WhatsApp'tan yaz" aria-label={firm.companyName + " firmasına WhatsApp'tan yaz"}><MessageCircle size={15} /></a>}
-              </li>))}</ul>
-          )}
-        </div>
-        <div className="admin-card">
-          <div className="admin-card-head"><div><div className="admin-eyebrow">BÜYÜME</div><h2>Firma sayısı ve teklif hacmi</h2><p>Son 6 ay toplam firma · son 12 hafta tüm firmaların teklifleri.</p></div></div>
-          {insights.loading ? <Skeleton rows={4} /> : insights.error ? <ErrorBox message={insights.error} onRetry={insights.reload} /> : <>
-            <Bars label="Toplam firma (ay)" data={growth.map((g) => ({ key: g.month, value: g.total, label: g.month.slice(5) + "/" + g.month.slice(2, 4) }))} />
-            <Bars label="Haftalık teklif" data={weekly.map((w) => ({ key: w.week, value: w.count, label: w.week.slice(8, 10) + "." + w.week.slice(5, 7) }))} />
-          </>}
-        </div>
-      </section>
-    </>
-  );
+  return <section className="admin-card"><div className="admin-card-head"><div><h2>Firma sayısı ve teklif hacmi</h2><p>Son 6 ay toplam firma · son 12 hafta tüm firmaların teklifleri.</p></div></div>
+    {insights.loading ? <Skeleton rows={4}/> : insights.error ? <ErrorBox message={insights.error} onRetry={insights.reload}/> : <><Bars label="Toplam firma (ay)" data={growth.map(g => ({key:g.month,value:g.total,label:g.month.slice(5)+"/"+g.month.slice(2,4)}))}/><Bars label="Haftalık teklif" data={weekly.map(w => ({key:w.week,value:w.count,label:w.week.slice(8,10)+"."+w.week.slice(5,7)}))}/></>}
+    </section>;
 }
 
 // ------------------------------------------------------------------ billing
@@ -123,6 +122,7 @@ export function BillingSection({ firms, showToast, serviceName }: { firms: Extra
   const [subEdit, setSubEdit] = useState<Subscription | null>(null);
   const [payEdit, setPayEdit] = useState<Payment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [billingTab, setBillingTab] = useState("subscriptions");
   const today = todayIso();
   const subs = billing.data?.subscriptions || [];
   const payments = billing.data?.payments || [];
@@ -141,10 +141,11 @@ export function BillingSection({ firms, showToast, serviceName }: { firms: Extra
         <Stat icon={<CalendarClock size={16} />} label="Bu ay bekleyen" value={formatTry(summary.dueThisMonth.amount)} note={summary.dueThisMonth.count + " kayıt" + (summary.missingThisMonth.length ? " · " + summary.missingThisMonth.length + " firmaya kayıt açılmadı" : "")} tone="violet" />
         <Stat icon={<AlertTriangle size={16} />} label="Gecikmiş" value={formatTry(summary.overdue.amount)} note={summary.overdue.count + " kayıt"} tone={summary.overdue.count ? "rose" : "amber"} />
       </section>
-      <section className="admin-card">
+      <div className="admin-section-tabs" role="group" aria-label="Abonelik bölümleri">{[["subscriptions","Abonelikler"],["renewals","Yenilemeler"],["payments","Ödeme geçmişi"],["growth","Büyüme"]].map(([id,label]) => <button key={id} type="button" aria-pressed={billingTab === id} onClick={() => setBillingTab(id)}>{label}</button>)}</div>
+      {billingTab === "subscriptions" && <section className="admin-card">
         <div className="admin-card-head"><div><div className="admin-eyebrow">ABONELİK</div><h2>Firmalar ve ödemeler</h2><p>Paket ve aylık ücret firma başına tutulur. "Ödeme ekle" bir sonraki dönemi hazır doldurur.</p></div><button className="admin-ghost" onClick={billing.reload} disabled={billing.loading}><RefreshCw size={14} className={billing.loading ? "refresh-icon-spinning" : ""} />Yenile</button></div>
         {!firms.length ? <Empty icon={<Wallet size={20} />} title="Henüz firma yok" text="Firma açtığınızda abonelik ve ödemeleri buradan takip edebilirsiniz." /> : (
-          <div className="ax-table-wrap"><table className="ax-table">
+          <div className="ax-table-wrap" role="region" aria-label="Abonelik ve ödeme tablosu" tabIndex={0}><table className="ax-table">
             <thead><tr><th>Firma</th><th>Paket / ücret</th><th>Bu ay</th><th>Son ödeme</th><th aria-label="İşlemler" /></tr></thead>
             <tbody>{firms.map((firm) => {
               const sub = subs.find((s) => s.tenant_id === firm.id);
@@ -169,21 +170,20 @@ export function BillingSection({ firms, showToast, serviceName }: { firms: Extra
             })}</tbody>
           </table></div>
         )}
-      </section>
-      <section className="dashboard-grid ax-grid-2">
-        <div className="admin-card">
+      </section>}
+      {billingTab === "renewals" && <section className="admin-card">
           <div className="admin-card-head"><div><div className="admin-eyebrow">YENİLEME</div><h2>Süresi dolan / yaklaşan üyelikler</h2><p>Hazır WhatsApp hatırlatma metniyle.</p></div></div>
           {!expiring.length ? <Empty icon={<CheckCircle2 size={20} />} title="Yaklaşan yenileme yok" text="30 gün içinde süresi dolan firma bulunmuyor." /> : <ul className="ax-list">{expiring.map(({ f, s }) => (
             <li key={f.id}><div className="ax-list-main"><b>{f.companyName}</b><small>{s.label}</small></div><a className="admin-ghost ax-wa" href={whatsappUrl(f.phone, reminderMessage({ kind: s.state === "expired" ? "expired" : "expiring", companyName: f.companyName, expiresAt: f.expiresAt, serviceName }))} target="_blank" rel="noreferrer"><MessageCircle size={14} />Hatırlat</a></li>
           ))}</ul>}
-        </div>
-        <div className="admin-card">
+        </section>}
+        {billingTab === "payments" && <section className="admin-card">
           <div className="admin-card-head"><div><div className="admin-eyebrow">GEÇMİŞ</div><h2>Son ödeme kayıtları</h2></div></div>
           {!payments.length ? <Empty icon={<CircleDollarSign size={20} />} title="Ödeme kaydı yok" text="Firmanın satırındaki “Ödeme” ile ilk kaydı ekleyin." /> : <ul className="ax-list">{payments.slice(0, 12).map((p) => (
             <li key={p.id}><div className="ax-list-main"><b>{firmById.get(p.tenant_id)?.companyName || "Firma"} · {formatTry(p.amount)}</b><small>{p.period.slice(0, 7)} · vade {d(p.due_date)}{p.paid_at ? " · ödendi " + d(p.paid_at) : ""}{p.method ? " · " + p.method : ""}</small></div><span className={"ax-pill is-" + paymentStatus(p, today)}>{STATUS_LABELS[paymentStatus(p, today)]}</span><button className="icon-ghost" onClick={() => setPayEdit(p)} aria-label="Düzenle" title="Düzenle"><Wallet size={14} /></button></li>
           ))}</ul>}
-        </div>
-      </section>
+        </section>}
+      {billingTab === "growth" && <GrowthInsights/>}
       {subEdit && <SubscriptionDialog sub={subEdit} firm={firmById.get(subEdit.tenant_id)} busy={busy} onClose={() => setSubEdit(null)} onSave={async (next) => { if (await save(() => adminApi.saveSubscription(next), "Abonelik kaydedildi.")) setSubEdit(null); }} />}
       {payEdit && <PaymentDialog payment={payEdit} firm={firmById.get(payEdit.tenant_id)} busy={busy} onClose={() => setPayEdit(null)} onDelete={payEdit.id ? async () => { if (await save(() => adminApi.deletePayment(payEdit.id!), "Ödeme kaydı silindi.")) setPayEdit(null); } : undefined} onSave={async (next) => { if (await save(() => adminApi.savePayment(next), "Ödeme kaydedildi.")) setPayEdit(null); }} />}
     </>
@@ -358,7 +358,7 @@ export function SecuritySection({ firms, showToast, mode }: { firms: ExtrasFirm[
 }
 
 function LoginTable({ events, nameOf, compact = false }: { events: LoginEvent[]; nameOf?: (id: string | null) => string; compact?: boolean }) {
-  return <div className="ax-table-wrap"><table className={"ax-table ax-login-table" + (compact ? " is-compact" : "")}>
+  return <div className="ax-table-wrap" role="region" aria-label="Firma giriş geçmişi tablosu" tabIndex={0}><table className={"ax-table ax-login-table" + (compact ? " is-compact" : "")}>
     <thead><tr><th>Zaman</th>{nameOf && <th>Firma</th>}<th>Olay</th><th>IP</th><th>Konum</th><th>Cihaz</th></tr></thead>
     <tbody>{events.map((e, i) => <tr key={String(e.id ?? i)} className={e.event === "login_failed" ? "is-failed" : ""}>
       <td data-label="Zaman">{dt(e.created_at)}</td>
@@ -450,7 +450,7 @@ export function PackagesSection({ firms, showToast }: { firms: ExtrasFirm[]; sho
       </section>
       <section className="admin-card">
         <div className="admin-card-head"><div><div className="admin-eyebrow">ÖZELLİK MATRİSİ</div><h2>Hangi pakette ne var?</h2><p>Özellikler paketten gelir. Firma çekmecesinden tek firmaya muhasebe istisnası verilebilir.</p></div><div className="ax-head-actions"><button className="admin-ghost" onClick={data.reload} disabled={data.loading}><RefreshCw size={14} className={data.loading ? "refresh-icon-spinning" : ""} />Yenile</button><button className="admin-primary" onClick={() => setEdit({ id: "", name: "", description: "", price_label: "", monthly_price: null, yearly_price: null, features: { quotes: true, customers: true, pdf_share: true }, sort_order: (packages.length + 1) * 10, is_active: true })}><Plus size={14} />Yeni paket</button></div></div>
-        <div className="ax-table-wrap"><table className="ax-table ax-matrix">
+        <div className="ax-table-wrap" role="region" aria-label="Paket özellik matrisi" tabIndex={0}><table className="ax-table ax-matrix">
           <thead><tr><th>Özellik</th>{packages.map((p) => <th key={p.id} title={p.name}>{p.name}</th>)}</tr></thead>
           <tbody>
             {FEATURE_KEYS.map((k) => <tr key={k}><td><b>{FEATURE_LABELS[k].label}</b><small>{FEATURE_LABELS[k].hint}</small></td>{packages.map((p) => <td key={p.id} className={p.features?.[k] ? "is-yes" : "is-no"} aria-label={p.features?.[k] ? "Var" : "Yok"}>{p.features?.[k] ? <Check size={15} /> : <X size={14} />}</td>)}</tr>)}
@@ -500,7 +500,7 @@ function PackageDialog({ pkg, busy, isNew, onClose, onSave }: { pkg: PlanPackage
   );
 }
 
-export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange }: { firm: ExtrasFirm; showToast: Toast; onResetPassword?: () => void; onPlanChange?: (planName: string) => void }) {
+export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange, tab }: { firm: ExtrasFirm; showToast: Toast; onResetPassword?: () => void; onPlanChange?: (planName: string) => void; tab: string }) {
   const cloud = isUuid(firm.id);
   const data = useLoad(async () => {
     if (!cloud) return null;
@@ -508,9 +508,9 @@ export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange }: {
     return { insight: insights.tenants[firm.id], events, branding: branding.find((b) => b.tenant_id === firm.id), consent: consents.find((c) => c.tenant_id === firm.id), features: features === null ? null : (features.find((f) => f.tenant_id === firm.id) || { tenant_id: firm.id, finance_enabled: true }), packages };
   }, [firm.id]);
   const [revoke, setRevoke] = useState(false);
-  if (!cloud) return <div className="ax-firm-extras"><p className="admin-field-note">Bu firma buluta kaydedildikten sonra kullanım, giriş geçmişi ve marka ayarları burada görünür.</p></div>;
-  if (data.loading && !data.data) return <div className="ax-firm-extras"><Skeleton rows={4} /></div>;
-  if (data.error) return <div className="ax-firm-extras"><ErrorBox message={data.error} onRetry={data.reload} /></div>;
+  if (!cloud) return <div className="ax-firm-extras" hidden={tab === "general"}><p className="admin-field-note">Bu firma buluta kaydedildikten sonra kullanım, giriş geçmişi ve marka ayarları burada görünür.</p></div>;
+  if (data.loading && !data.data) return <div className="ax-firm-extras" hidden={tab === "general"}><Skeleton rows={4} /></div>;
+  if (data.error) return <div className="ax-firm-extras" hidden={tab === "general"}><ErrorBox message={data.error} onRetry={data.reload} /></div>;
   const insight = data.data?.insight;
   const lastLogin = insight?.last_login_at || data.data?.events.find((e) => e.event === "login_success" || e.event === "session_resume")?.created_at || null;
   const health = healthScore({ lastLoginAt: lastLogin, quotesThisWeek: countThisWeek(insight?.quotes_by_day || {}), modules: insight?.modules || [] });
@@ -520,7 +520,7 @@ export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange }: {
   const alerts = detectSuspicious(data.data?.events || []);
   return (
     <div className="ax-firm-extras">
-      <section className="ax-firm-block">
+      <section className="ax-firm-block" hidden={tab !== "usage"}>
         <header><h3><Activity size={15} />Sağlık ve kullanım</h3><HealthBadge {...health} /></header>
         <p className="ax-reasons">{health.reasons.join(" · ")}</p>
         <div className="ax-modules">{HEALTH_MODULES.map((m) => <span key={m} className={(insight?.modules || []).includes(m) ? "is-on" : ""}>{moduleName(m)}</span>)}</div>
@@ -530,14 +530,14 @@ export function FirmExtras({ firm, showToast, onResetPassword, onPlanChange }: {
           <div className="ax-span"><small>Aktif saatler (son 30 gün, TSİ)</small><Bars highlightLast={false} label="Aktif saatler" data={hours.map((value: number, h: number) => ({ key: String(h), value, label: h % 3 === 0 ? String(h).padStart(2, "0") : "" }))} /></div>
         </div>
       </section>
-      <section className="ax-firm-block">
+      <section className="ax-firm-block" hidden={tab !== "security"}>
         <header><h3><ShieldCheck size={15} />Giriş güvenliği</h3><div className="ax-head-actions"><button className="admin-danger" onClick={() => setRevoke(true)} disabled={firm.hasLogin === false}><LogOut size={14} />Tüm oturumları kapat</button>{onResetPassword && <button className="admin-ghost" onClick={onResetPassword}><KeyRound size={14} />Şifreyi sıfırla</button>}</div></header>
         {alerts.length > 0 && <ul className="ax-alerts is-compact">{alerts.slice(0, 3).map((a, i) => <li key={i} className={"is-" + a.severity}><span className="ax-alert-ic">{a.severity === "danger" ? <ShieldAlert size={15} /> : <AlertTriangle size={15} />}</span><div className="ax-list-main"><b>{a.title}</b><small>{dt(a.at)} · {a.detail}</small></div></li>)}</ul>}
         {data.data?.events.length ? <LoginTable compact events={data.data.events.slice(0, 8)} /> : <p className="admin-field-note">Henüz giriş kaydı yok.</p>}
       </section>
-      <PlanFeaturesBlock firm={firm} features={data.data?.features ?? null} packages={data.data?.packages || []} showToast={showToast} onSaved={data.reload} onPlanChange={onPlanChange} />
-      <BrandingBlock firm={firm} branding={data.data?.branding} showToast={showToast} onSaved={data.reload} />
-      <section className="ax-firm-block">
+      <div hidden={tab !== "subscription"}><PlanFeaturesBlock firm={firm} features={data.data?.features ?? null} packages={data.data?.packages || []} showToast={showToast} onSaved={data.reload} onPlanChange={onPlanChange} /></div>
+      <div hidden={tab !== "brand"}><BrandingBlock firm={firm} branding={data.data?.branding} showToast={showToast} onSaved={data.reload} /> </div>
+      <section className="ax-firm-block" hidden={tab !== "brand"}>
         <header><h3><Scale size={15} />Sözleşme onayı</h3></header>
         {data.data?.consent ? <p className="ax-consent"><span className={"ax-pill " + (data.data.consent.version === TERMS_VERSION ? "is-paid" : "is-due_soon")}>Sürüm {data.data.consent.version}{data.data.consent.version === TERMS_VERSION ? " (güncel)" : " (eski)"}</span> {dt(data.data.consent.accepted_at)}{data.data.consent.ip_address ? " · IP " + data.data.consent.ip_address : ""}</p> : <p className="admin-field-note">Henüz onay yok; firma ilk girişte sözleşmeyi onaylayacak.</p>}
       </section>

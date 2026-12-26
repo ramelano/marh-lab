@@ -243,3 +243,29 @@
     gap: 0.75rem;
   }
 }
+
+/* Sipariş, fiyat ve borç ekranlarının bağlama göre sadeleştirilmiş görünümü. */
+.glass-module-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.glass-module-nav{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--ds-line,#334155);padding-bottom:8px}
+.glass-module-nav button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid transparent;border-radius:8px;color:var(--ds-muted,#cbd5e1);font-size:14px;font-weight:700}
+.glass-module-nav button.is-active{background:var(--ds-selected,#1e293b);border-color:var(--ds-accent,#75b6ff);color:var(--ds-accent,#75b6ff)}
+.glass-price-editor{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));padding:16px;border:1px solid var(--ds-line,#334155);border-radius:12px}
+.glass-price-editor label{display:grid;gap:4px;font-size:13px;font-weight:600}
+.glass-price-editor>div{grid-column:1/-1}
+.glass-price-list{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.glass-price-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--ds-line,#334155)}
+.glass-price-list small{display:block;font-size:12px;color:var(--ds-muted,#cbd5e1)}
+.glass-price-list button{min-width:44px;min-height:44px}
+.glass-debt-summary{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;padding:16px;border:1px solid var(--ds-line,#334155);border-radius:12px;background:var(--ds-surface,#18181d)}
+.glass-debt-summary span{font-size:14px;color:var(--ds-muted,#cbd5e1)}
+.glass-debt-summary strong{font-size:24px}
+.glass-detail>summary{min-height:44px;display:list-item;align-content:center;font-size:13px;font-weight:700;cursor:pointer;color:var(--ds-text,#f4f5f7)}
+.glass-detail[open]>summary{margin-bottom:8px}
+.glass-order-list{display:grid;grid-template-columns:1fr;gap:8px}
+.glass-order-search{max-width:360px}
+#glass-order-editor :is(input:not([type=checkbox]),select,button){min-height:44px}
+#glass-order-editor input[type=checkbox]{min-width:20px;min-height:20px}
+#glass-order-editor .glass-share-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#glass-order-editor .glass-share-actions>.glass-detail{min-width:0}
+#glass-order-editor .glass-share-actions a{min-height:44px}
+@media(max-width:640px){.glass-price-list li{grid-template-columns:minmax(0,1fr) auto}.glass-price-list li>div:last-child{grid-column:1/-1}.glass-module-nav button{flex:1 1 auto}.glass-order-search{max-width:none}#glass-order-editor .glass-share-actions{grid-template-columns:1fr}}
