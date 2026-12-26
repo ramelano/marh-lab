@@ -104,7 +104,16 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   const editing = liveOrders.find((row) => row.id === editingId) || null;
   const reviewContext = JSON.stringify([editingId, view, editing ? glassOrderReviewFingerprint(editing) : null, workshop.cutAllowanceMm, quotes.find(q => q.id === editing?.quoteId)?.items]);
   useEffect(() => setApprovedFingerprint(null), [reviewContext]);
+  useEffect(() => {
+    if (editingId && (view === "orders" || view === "debt")) {
+      document.getElementById("glass-order-editor")?.scrollIntoView({ block: "start", behavior: "auto" });
+    }
+  }, [editingId, view]);
   const payable = supplierPayableTotal(liveOrders, livePrices, payments);
+  const pendingOrders = liveOrders.filter(order => order.orderStatus === "draft");
+  const issuedOrders = liveOrders.filter(order => order.orderStatus !== "draft");
+  const openDebtReview = (id: string) => { setView("debt"); setEditingId(id); setApprovedFingerprint(null); };
+  const switchView = (next: "orders" | "prices" | "debt") => { setEditingId(null); setView(next); setPayOrderId(""); };
 
   useEffect(() => {
     if (!openOrderId) return;
@@ -230,9 +239,9 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           <p className="text-xs text-slate-400 mt-1">{cloudHint}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setView("orders")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "orders" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>Siparişler</button>
-          <button type="button" onClick={() => setView("prices")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "prices" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>m² Fiyat Listesi</button>
-          <button type="button" onClick={() => setView("debt")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "debt" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>Camcı Borç</button>
+          <button type="button" onClick={() => switchView("orders")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "orders" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>Siparişler</button>
+          <button type="button" onClick={() => switchView("prices")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "prices" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>m² Fiyat Listesi</button>
+          <button type="button" onClick={() => switchView("debt")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "debt" ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-slate-200"}`}>Camcı Borç{pendingOrders.length > 0 && <span className="glass-pending-count" aria-label={pendingOrders.length + " onay bekleyen"}>{pendingOrders.length}</span>}</button>
           <button type="button" onClick={startNew} className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950"><Plus className="w-4 h-4" /> Yeni Cam Siparişi</button>
         </div>
       </div>
@@ -263,11 +272,33 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
         </div>
       )}
 
-      {view === "debt" && (
+      {view === "debt" && !editing && (
         <div className="space-y-3">
-          {liveOrders.filter((order) => order.orderStatus !== "draft").length === 0 ? (
+          <section className="glass-pending-panel" aria-label="Onay bekleyen cam siparişleri">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-extrabold">Onay bekleyen siparişler</h3>
+              <span className="glass-pending-count">{pendingOrders.length}</span>
+            </div>
+            <p className="text-xs">Taslaklar henüz borç değildir. Camcıya gerçekten verilen siparişi inceleyip onaylayın.</p>
+            {pendingOrders.length === 0 && <p className="text-xs">Bekleyen sipariş yok.</p>}
+            {pendingOrders.map(order => {
+              const cost = calcGlassOrderCost(order, livePrices);
+              return <article key={order.id} className="glass-pending-row">
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-sky-300">{order.orderCode}</div>
+                  <div className="text-sm font-bold">{order.customerName || order.jobName || "Taslak sipariş"}</div>
+                  <div className="text-xs text-slate-400">{order.projectTitle || order.quoteCode || "Bağımsız iş"} · {cost.totalQty} adet</div>
+                  <div className="text-xs font-bold mt-1">{glassSupplierOrderReady(order) ? "Ölçü onayı gerekli" : "Eksik / hatalı ölçü var"}</div>
+                </div>
+                <div className="text-right min-w-0"><div className="text-xs text-slate-400">Taslak tutarı</div><div className="glass-money text-sm font-black">{formatTl(cost.payable)}</div></div>
+                <button type="button" className="glass-pending-action rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950" onClick={() => openDebtReview(order.id)}>İncele ve siparişi onayla</button>
+              </article>;
+            })}
+          </section>
+          <h3 className="text-sm font-extrabold px-1">Verilen siparişler ve ödemeler</h3>
+          {issuedOrders.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-sm text-slate-400">Sipariş verildi olarak işaretlenen cam işleri burada cari borç olarak görünür.</div>
-          ) : liveOrders.filter((order) => order.orderStatus !== "draft").map((order) => {
+          ) : issuedOrders.map((order) => {
             const balance = orderBalance(order, livePrices, payments);
             const profit = jobGlassProfit(order, livePrices);
             return (
@@ -292,7 +323,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950" onClick={() => { setPayOrderId(order.id); setPayAmount(""); setPayAccount(""); setPayAttempt(false); }}>Ödeme kaydet</button>
-                    <button type="button" className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white" onClick={() => { setView("orders"); setEditingId(order.id); }}>Siparişi aç</button>
+                    <button type="button" className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white" onClick={() => openDebtReview(order.id)}>Siparişi aç</button>
                   </div>
                   {payOrderId === order.id && <div className="space-y-2 rounded-xl border border-slate-700 p-3">
                     <label className="block text-xs font-bold">Ödenen tutar (₺)
@@ -358,7 +389,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
                       <span className="rounded-full bg-slate-800 px-2 py-0.5 text-slate-200">{GLASS_ORDER_STATUS_LABELS[order.orderStatus]}</span>
-                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-200">{GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]}</span>
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-200">{order.orderStatus === "draft" ? "Onay bekliyor · borç değil" : GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]}</span>
                     </div>
                   </button>
                 );
@@ -368,7 +399,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
         </div>
       )}
 
-      {view === "orders" && editing && (
+      {(view === "orders" || view === "debt") && editing && (
         <OrderEditor
           order={editing}
           prices={livePrices}
@@ -394,6 +425,8 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           }}
           showToast={showToast}
           onBack={() => setEditingId(null)}
+          backLabel={view === "debt" ? "Camcı Borç listesi" : "Sipariş listesi"}
+          onOpenDebt={() => switchView("debt")}
           onPaste={() => setPasteOpen(true)}
           onDuplicate={() => {
             const copy = duplicateGlassOrder(editing, liveOrders);
@@ -426,7 +459,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, pdfReady, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onMarkOrdered, onReturnDraft, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, pdfReady, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onMarkOrdered, onReturnDraft, onBack, backLabel, onOpenDebt, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -447,6 +480,8 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   onMarkOrdered: () => void;
   onReturnDraft: () => void;
   onBack: () => void;
+  backLabel: string;
+  onOpenDebt: () => void;
   onPaste: () => void;
   onDuplicate: () => void;
   onPrint: () => void;
@@ -505,9 +540,9 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+    <div id="glass-order-editor" className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={onBack} className="text-xs font-bold text-sky-300">← Sipariş listesi</button>
+        <button type="button" onClick={onBack} className="text-xs font-bold text-sky-300">← {backLabel}</button>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={onPaste} className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white">Toplu Ölçü Yapıştır</button>
           <button type="button" onClick={onDuplicate} className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white"><Copy className="w-3.5 h-3.5" /> Çoğalt</button>
@@ -612,34 +647,6 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         )}
       </div>
 
-      <section id="glass-measure-review" tabIndex={-1} className="ml-measure-review" data-approved={approved} data-invalid={reviewAttempt && !documentReady} aria-label="Üretim öncesi ölçü onayı">
-        <strong>{approved ? "✓ Ölçüler bu oturumda onaylandı" : "Üretim öncesi ölçü onayı gerekli"}</strong>
-        <p>Camcıya göndermeden önce en, boy, adet, renk, cam özelliği ve delikleri üretici teknik ölçüleri ile karşılaştırın. Tahmini değerler otomatik olarak doğru kabul edilmez.</p>
-        <label><input type="checkbox" checked={approved} disabled={!measuresValid} onChange={e => onApprove(e.target.checked)} /> Bu siparişin tüm ölçülerini ve cam özelliklerini kontrol ettim, camcıya gönderilmesini onaylıyorum.</label>
-        <p>Onay yalnızca bu oturum içindir; ölçü, sipariş veya bağlı teklif değişirse ve ekran yeniden açılırsa tekrar gerekir.</p>
-      </section>
-      <div className="glass-document-options">
-        <label><input type="checkbox" checked={includeSupplierCost} onChange={e => onIncludeSupplierCost(e.target.checked)}/> Camcı maliyetini belgeye ekle</label>
-        <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
-      </div>
-      <div className="glass-share-actions">
-        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onSharePdf)} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
-          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : pdfReady ? "Hazır PDF’yi paylaş" : "Camcı PDF’sini hazırla"}
-        </button>
-        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onDownloadPdf)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
-          <Download className="w-4 h-4" /> {pdfReady ? "Hazır PDF indir" : "PDF hazırla / indir"}
-        </button>
-        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onPrint)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
-          <Printer className="w-4 h-4" /> Yazdır
-        </button>
-        <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} role="button" tabIndex={0} onClick={e=>{if(!documentReady){e.preventDefault();requireReview(()=>{});}}} onKeyDown={e=>{if(!documentReady&&(e.key==="Enter"||e.key===" ")){e.preventDefault();requireReview(()=>{});}}} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
-          <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
-        </a>
-      </div>
-      {documentReady && <p role="status" className="text-xs text-sky-300">{pdfReady ? "PDF hazır. Paylaş’a dokunarak dosyayı gönderin veya İndir’i seçin." : "Telefon ve tablet için önce PDF’yi hazırlayın; hazır olduğunda paylaşın ya da indirin."}</p>}
-      {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : order.lines.length ? "Belge oluşturmak için yukarıdaki kırmızı işaretli cam ölçülerini düzeltin." : "Belge oluşturmak için en az bir cam satırı ekleyin."}</p>}
-      <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
-
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl bg-slate-950 p-3 min-w-0"><div className="text-[11px] text-slate-500">TOPLAM ADET</div><div className="glass-money font-black text-white">{cost.totalQty}</div></div>
         <div className="rounded-xl bg-slate-950 p-3 min-w-0"><div className="text-[11px] text-slate-500">TOPLAM M2</div><div className="glass-money font-black text-white">{cost.totalM2.toFixed(2)}</div></div>
@@ -653,14 +660,46 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={order.vatEnabled} onChange={(e) => onChange({ ...order, vatEnabled: e.target.checked })} /> Cama KDV ekle (%{order.vatRate})</label>
 
 
-        <span className="text-xs text-slate-400">Ödeme: {GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>
+        <span className="text-xs text-slate-400">Ödeme: {order.orderStatus === "draft" ? "Henüz borç oluşmadı" : GLASS_PAYMENT_STATUS_LABELS[balance.paymentStatus]} • Net kâr {formatTl(profit.net)} • Marj %{profit.marginPct}</span>
       </div>
-      <div className="rounded-xl border border-slate-700 p-3 space-y-2">
-        <strong className="text-sm">{order.orderStatus==="draft"?"Taslak kaydedildi · borç henüz oluşmadı":"Sipariş verildi · borç muhasebe özetinde"}</strong>
-        <p className="text-xs text-slate-400">PDF hazırlamak veya paylaşmak borç oluşturmaz. Siparişi camcıya gerçekten verdiğinizde işaretleyin.</p>
-        {order.orderStatus==="draft" && <button type="button" onClick={()=>requireReview(onMarkOrdered)} className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950">Cam siparişi verildi · {formatTl(cost.payable)}</button>}
-        {order.orderStatus!=="draft" && <button type="button" onClick={onReturnDraft} className="text-xs font-bold text-rose-300">Yanlış işaretlendi / sipariş iptal edildi</button>}
-      </div>
+      <section className="glass-workflow" aria-label="Cam siparişini onayla ve gönder">
+        <h3 className="text-base font-extrabold">Onay ve gönderim</h3>
+        <section id="glass-measure-review" tabIndex={-1} className="ml-measure-review" data-approved={approved} data-invalid={reviewAttempt && !documentReady} aria-label="Üretim öncesi ölçü onayı">
+          <strong>{approved ? "✓ Ölçüler bu oturumda onaylandı" : "Üretim öncesi ölçü onayı gerekli"}</strong>
+          <p>Camcıya göndermeden önce en, boy, adet, renk, cam özelliği ve delikleri üretici teknik ölçüleri ile karşılaştırın. Tahmini değerler otomatik olarak doğru kabul edilmez.</p>
+          <label><input type="checkbox" checked={approved} disabled={!measuresValid} onChange={e => onApprove(e.target.checked)} /> Bu siparişin tüm ölçülerini ve cam özelliklerini kontrol ettim, camcıya gönderilmesini onaylıyorum.</label>
+          <p>Onay yalnızca bu oturum içindir; ölçü, sipariş veya bağlı teklif değişirse ve ekran yeniden açılırsa tekrar gerekir.</p>
+        </section>
+        <div className="glass-document-options">
+          <label><input type="checkbox" checked={includeSupplierCost} onChange={e => onIncludeSupplierCost(e.target.checked)}/> Camcı maliyetini belgeye ekle</label>
+          <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
+        </div>
+        {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : order.lines.length ? "Belge oluşturmak için yukarıdaki kırmızı işaretli cam ölçülerini düzeltin." : "Belge oluşturmak için en az bir cam satırı ekleyin."}</p>}
+        <div className="glass-share-actions">
+          <button type="button" disabled={pdfBusy} onClick={() => requireReview(onSharePdf)} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
+            <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : pdfReady ? "Hazır PDF’yi paylaş" : "Camcı PDF’sini hazırla"}
+          </button>
+          <button type="button" disabled={pdfBusy} onClick={() => requireReview(onDownloadPdf)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
+            <Download className="w-4 h-4" /> {pdfReady ? "Hazır PDF indir" : "PDF hazırla / indir"}
+          </button>
+          <button type="button" disabled={pdfBusy} onClick={() => requireReview(onPrint)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
+            <Printer className="w-4 h-4" /> Yazdır
+          </button>
+          <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} role="button" tabIndex={0} onClick={e=>{if(!documentReady){e.preventDefault();requireReview(()=>{});}}} onKeyDown={e=>{if(!documentReady&&(e.key==="Enter"||e.key===" ")){e.preventDefault();requireReview(()=>{});}}} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
+            <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
+          </a>
+        </div>
+        {documentReady && <p role="status" className="text-xs text-sky-300">{pdfReady ? "PDF hazır. Paylaş’a dokunarak dosyayı gönderin veya İndir’i seçin." : "Telefon ve tablet için önce PDF’yi hazırlayın; hazır olduğunda paylaşın ya da indirin."}</p>}
+        <div className="glass-order-confirmation">
+          <strong className="text-sm">{order.orderStatus==="draft"?"Taslak kaydedildi · borç henüz oluşmadı":"Sipariş verildi · borç muhasebe özetinde"}</strong>
+          <p className="text-xs text-slate-400">{order.orderStatus === "draft" ? "PDF paylaşımı borç oluşturmaz. Camcıya gerçekten sipariş verdiğinizde aşağıdaki düğmeyi kullanın." : "Sipariş kaydı ön muhasebe ve ana ekranla eşleşir. Ödemeleri Camcı Borç bölümünden takip edin."}</p>
+          {order.orderStatus==="draft" && <button type="button" onClick={()=>requireReview(onMarkOrdered)} className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950">Cam siparişi verildi · {formatTl(cost.payable)}</button>}
+          {order.orderStatus!=="draft" && <button type="button" onClick={onOpenDebt} className="rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950">Camcı Borç ve ödemeleri aç</button>}
+          {order.orderStatus!=="draft" && <button type="button" onClick={onReturnDraft} className="text-xs font-bold text-rose-300">Yanlış işaretlendi / sipariş iptal edildi</button>}
+        </div>
+        <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
+
+      </section>
       <button type="button" onClick={onDelete} className="text-xs font-bold text-rose-300">Siparişi sil</button>
     </div>
   );
