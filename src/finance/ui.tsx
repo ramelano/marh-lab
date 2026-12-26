@@ -57,9 +57,9 @@ export function normalizeMoneyEntry(value: string): string {
   return Number.isFinite(amount)?formatMoneyEntry(amount):value;
 }
 
-export function MoneyAmountInput({value,onChange,autoFocus=false,label="Tutar (KDV dahil)"}:{value:string;onChange:(v:string)=>void;autoFocus?:boolean;label?:string}) {
+export function MoneyAmountInput({value,onChange,autoFocus=false,label="Tutar (KDV dahil)",attempted=false}:{value:string;onChange:(v:string)=>void;autoFocus?:boolean;label?:string;attempted?:boolean}) {
   const amount=parseMoneyEntry(value);
-  const invalid=Boolean(value.trim())&&(!Number.isFinite(amount)||amount<=0);
+  const invalid=(attempted||Boolean(value.trim()))&&(!Number.isFinite(amount)||amount<=0);
   return <label className="fx-amount">
     <span>{label}</span>
     <div className="fx-amount-control" data-invalid={invalid}><i aria-hidden="true">₺</i>
