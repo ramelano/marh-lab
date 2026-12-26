@@ -26,14 +26,14 @@ export function ExportMenu({ build, company, label = "Dışa aktar", disabled = 
   };
   return (
     <div className="fx-export" ref={ref}>
-      <button type="button" className="fx-btn is-ghost is-sm" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title={label}>
+      <button type="button" className="fx-btn is-ghost is-sm" disabled={disabled} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)} title={label}>
         <Download className="w-4 h-4" />{!compact && <span>{label}</span>}
       </button>
       {open && (
-        <div className="fx-export-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => run("xlsx")}><FileSpreadsheet className="w-4 h-4" /><span><b>Excel</b><small>.xlsx — tablo olarak</small></span></button>
-          <button type="button" role="menuitem" onClick={() => run("csv")}><FileText className="w-4 h-4" /><span><b>CSV</b><small>Diğer programlar için</small></span></button>
-          <button type="button" role="menuitem" onClick={() => run("pdf")}><Printer className="w-4 h-4" /><span><b>PDF / Yazdır</b><small>Yazdır → PDF olarak kaydet</small></span></button>
+        <div className="fx-export-menu" role="group" aria-label="Dışa aktarma biçimleri">
+          <button type="button" onClick={() => run("xlsx")}><FileSpreadsheet className="w-4 h-4" /><span><b>Excel</b><small>.xlsx — tablo olarak</small></span></button>
+          <button type="button" onClick={() => run("csv")}><FileText className="w-4 h-4" /><span><b>CSV</b><small>Diğer programlar için</small></span></button>
+          <button type="button" onClick={() => run("pdf")}><Printer className="w-4 h-4" /><span><b>PDF / Yazdır</b><small>Yazdır → PDF olarak kaydet</small></span></button>
         </div>
       )}
     </div>

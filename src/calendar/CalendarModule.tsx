@@ -46,9 +46,9 @@ export function CalendarModule({ quotes, glassOrders, onOpenQuote, onOpenGlass, 
         </div>
       </header>
 
-      <div className="wc-tabs" role="tablist" aria-label="Takvim süzgeçleri">
+      <div className="wc-tabs" role="group" aria-label="Takvim süzgeçleri">
         {CALENDAR_FILTERS.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={filter === item.id} className={filter === item.id ? "is-active" : ""} onClick={() => { setFilter(item.id); setSelectedDay(null); }}>
+          <button key={item.id} type="button" aria-pressed={filter === item.id} className={filter === item.id ? "is-active" : ""} onClick={() => { setFilter(item.id); setSelectedDay(null); }}>
             {item.label}
           </button>
         ))}
@@ -61,13 +61,13 @@ export function CalendarModule({ quotes, glassOrders, onOpenQuote, onOpenGlass, 
           <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} aria-label="Sonraki ay">›</button>
         </div>
         <div className="wc-weekdays">{WEEKDAYS.map((day) => <span key={day}>{day}</span>)}</div>
-        <div className="wc-grid" role="grid" aria-label="Aylık takvim">
+        <div className="wc-grid" role="group" aria-label="Aylık takvim">
           {cells.map((cell) => {
             const has = marked.has(cell.iso);
             return (
               <button
                 key={cell.iso + String(cell.inMonth)}
-                type="button"
+                type="button" aria-label={new Date(cell.iso + "T12:00:00").toLocaleDateString("tr-TR", {day: "numeric", month:"long", year:"numeric"}) + (has ? " · Planlı iş var" : "")} aria-pressed={selectedDay === cell.iso}
                 className={"wc-day" + (cell.inMonth ? "" : " is-out") + (has ? " has-job" : "") + (selectedDay === cell.iso ? " is-selected" : "")}
                 onClick={() => setSelectedDay((prev) => prev === cell.iso ? null : cell.iso)}
               >
@@ -101,10 +101,9 @@ export function CalendarModule({ quotes, glassOrders, onOpenQuote, onOpenGlass, 
       </article>
 
       {undatedQuotes.length > 0 && (
-        <article className="wc-card lg-glass lg-refract">
-          <h2>Teslim tarihi girilmemiş işler</h2>
+        <details className="wc-card ml-disclosure"><summary>Planlanacak işler ({undatedQuotes.length})</summary>
           <ul className="wc-list">
-            {undatedQuotes.slice(0, 6).map((quote) => (
+            {undatedQuotes.map((quote) => (
               <li key={String(quote.id)}>
                 <div>
                   <strong>{String(quote.customerName || "Müşteri")}</strong>
@@ -117,14 +116,13 @@ export function CalendarModule({ quotes, glassOrders, onOpenQuote, onOpenGlass, 
               </li>
             ))}
           </ul>
-        </article>
+        </details>
       )}
 
       {visible.some((job) => job.quoteId || job.glassOrderId) && (
-        <article className="wc-card lg-glass lg-refract">
-          <h2>Tarihi güncelle</h2>
+        <details className="wc-card ml-disclosure"><summary>Planlı işlerin tarihlerini güncelle</summary>
           <ul className="wc-list">
-            {visible.slice(0, 4).map((job) => (
+            {visible.map((job) => (
               <li key={"edit-" + job.id}>
                 <div>
                   <strong>{job.orderCode}</strong>
@@ -144,7 +142,7 @@ export function CalendarModule({ quotes, glassOrders, onOpenQuote, onOpenGlass, 
               </li>
             ))}
           </ul>
-        </article>
+        </details>
       )}
     </section>
   );
