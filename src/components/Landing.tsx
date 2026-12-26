@@ -3,11 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight, Calculator, Check, ChevronDown, Clock, FileText, Layers, Lock, MessageCircle, Palette, PenTool,
-  Plus, RefreshCw, Ruler, Send, Smartphone, Sparkles, Users, WalletCards,
+  Plus, RefreshCw, Ruler, Send, Smartphone, Sparkles, Users, WalletCards, LayoutGrid, Sun, Moon, Menu, X,
 } from "lucide-react";
 import { PRODUCT_BRAND, firmInitials, salesWhatsAppUrl } from "../lib/brand";
 import { openDemoDialog } from "./DemoRequestDialog";
 import InteractiveQuoteDemo from "./InteractiveQuoteDemo";
+import { DesignHeadline, DesignSpotlight } from "./DesignMotion";
 import { fetchPublicPackages } from "../lib/member-api";
 import { DEFAULT_PACKAGES, FEATURE_KEYS, FEATURE_LABELS, priceText, type PlanPackage } from "../lib/plans";
 import { LegalLinks, useLegalInfo } from "./LegalPage";
@@ -54,11 +55,11 @@ function LoginButton({ onLogin, className = "", label = "Firma Girişi" }: { onL
 }
 
 /** Mini teknik çizim: kanat çizgileri ve ölçü oku (CSS ile çizilmiş, görsel dosya yok). */
-function MiniCad({ panels = 5 }: { panels?: number }) {
+function MiniCad({ panels = 5, width = 5600 }: { panels?: number; width?: number }) {
   return (
     <svg className="lp-cad" viewBox="0 0 200 92" aria-hidden="true">
       <line x1="10" y1="8" x2="190" y2="8" className="lp-cad-dim" />
-      <text x="100" y="6" textAnchor="middle" className="lp-cad-txt">L = 5600 mm</text>
+      <text x="100" y="6" textAnchor="middle" className="lp-cad-txt">L = {width} mm</text>
       <rect x="10" y="16" width="180" height="66" rx="2" className="lp-cad-frame" />
       {Array.from({ length: panels }).map((_, i) => (
         <rect key={i} x={13 + i * (174 / panels)} y="19" width={174 / panels - 3} height="60" rx="1.5" className="lp-cad-panel" style={{ animationDelay: i * 120 + "ms" }} />
@@ -68,40 +69,38 @@ function MiniCad({ panels = 5 }: { panels?: number }) {
   );
 }
 
-function PhoneMock() {
-  return (
-    <div className="lp-phone" aria-label="Uygulama önizlemesi (örnek veri)" role="img">
-      <div className="lp-phone-screen">
-        <div className="lp-ph-mesh" aria-hidden="true" />
-        <div className="lp-ph-island" aria-hidden="true" />
-        <div className="lp-ph-top lp-ph-glass">
-          <span className="lp-ph-mark">ÖC</span>
-          <span className="lp-ph-firm">Örnek Cam Balkon</span>
-          <span className="lp-ph-sync"><RefreshCw className="w-3 h-3" aria-hidden="true" /></span>
-        </div>
-        <div className="lp-ph-card lp-ph-glass">
-          <div className="lp-ph-eyebrow">Bu ay</div>
-          <div className="lp-ph-stats">
-            <div><b>3</b><span>bekleyen teklif</span></div>
-            <div><b>₺38.680</b><span>tahsilat</span></div>
-          </div>
-        </div>
-        <div className="lp-ph-card lp-ph-glass lp-ph-quote">
-          <div className="lp-ph-row"><span className="lp-ph-code">PRJ-797</span><span className="lp-ph-chip">Giyotin</span></div>
-          <div className="lp-ph-title">Motorlu Giyotin • Salon</div>
-          <MiniCad panels={3} />
-          <div className="lp-ph-row lp-ph-total"><span>13,44 m²</span><b>₺178.752</b></div>
-        </div>
-        <div className="lp-ph-send"><Send className="w-3.5 h-3.5" aria-hidden="true" /> WhatsApp'tan Gönder</div>
-        <div className="lp-ph-tabbar lp-ph-glass" aria-hidden="true">
-          <Layers className="w-3.5 h-3.5" /><Users className="w-3.5 h-3.5" /><span className="lp-ph-fab"><Plus className="w-3.5 h-3.5" /></span><WalletCards className="w-3.5 h-3.5" /><Clock className="w-3.5 h-3.5" />
+/** Interactive, clearly labeled example dashboard, never connected to firm data. */
+const EXAMPLE_TABS = [
+  {label:"Genel bakış",icon:LayoutGrid}, {label:"Teklifler",icon:FileText},
+  {label:"Müşteriler",icon:Users}, {label:"Muhasebe",icon:WalletCards},
+];
+function WorkspaceMock() {
+  const [active,setActive]=useState("Genel bakış");
+  return <div className="design-preview">
+    <div className="design-preview-caption"><span>ÜRÜN ÖNİZLEMESİ</span><span>ÖRNEK VERİ</span></div>
+    <div className="design-preview-frame">
+      <div className="design-preview-bar"><span className="design-window-dots" aria-hidden="true"><i/><i/><i/></span><span><Layers size={14}/> MARH-LAB / Çalışma alanı</span><span>Demo</span></div>
+      <div className="design-preview-body">
+        <aside className="design-preview-sidebar">
+          <div className="design-preview-firm"><span>Ö</span><b>Örnek firma<small>Çalışma alanı</small></b></div>
+          <nav aria-label="Örnek ekran modülleri">{EXAMPLE_TABS.map(({label,icon:Icon})=><button type="button" key={label} aria-pressed={active===label} onClick={()=>setActive(label)}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}</nav>
+          <span className="design-preview-offline"><Lock size={13}/> Bağımsız demo</span>
+        </aside>
+        <div className="design-preview-main">
+          <div className="design-preview-heading"><div><small>ÇALIŞMA ALANI</small><h2>{active}</h2></div><span><Check size={14}/> Demo</span></div>
+          {active==="Genel bakış" && <><div className="design-preview-stats">{[["Toplam teklif","24"],["Onaylanan","16"],["Teklif tutarı","₺148.900"]].map(([label,value])=><div key={label}><small>{label}</small><b>{value}</b><small>Bu ay • Örnek</small></div>)}</div><div className="design-preview-grid"><div className="design-preview-card"><div className="design-preview-cardhead"><b>Son teklifler</b><button onClick={()=>setActive("Teklifler")}>İncele</button></div>{[["Giyotin · Salon","₺68.500","Hazırlanıyor"],["Katlanır · Teras","₺42.800","Gönderildi"],["Sürme · Mutfak","₺37.600","Onaylandı"]].map(([name,price,status])=><div className="design-preview-row" key={name}><span><b>{name}</b><small>{status}</small></span><strong>{price}</strong></div>)}</div><div className="design-preview-card"><div className="design-preview-cardhead"><b>Teknik çizim</b><Ruler size={16}/></div><MiniCad panels={4} width={3200}/><div className="design-preview-row"><span>Giyotin sistem</span><b>7,68 m²</b></div></div></div></>}
+          {active==="Teklifler" && <div className="design-preview-card"><div className="design-preview-cardhead"><b>Örnek teklif</b><FileText size={16}/></div><MiniCad panels={4} width={3200}/><div className="design-preview-row"><span>Teknik çizim</span><b>7,68 m²</b></div><a className="lp-btn lp-btn-primary" href="#dene">Ölçüyle dene</a></div>}
+          {active==="Müşteriler" && <div className="design-preview-card">{["A","B","C"].map((label,i)=><div className="design-preview-row" key={label}><b>Örnek Müşteri {label}</b><span>{3-i} teklif</span></div>)}</div>}
+          {active==="Muhasebe" && <div className="design-preview-card"><div className="design-preview-cardhead"><b>Finansal özet</b><WalletCards size={16}/></div><div className="design-preview-stats is-two"><div><small>Alacaklar</small><b>₺48.600</b></div><div><small>Borçlar</small><b>₺18.200</b></div></div><div className="design-preview-chart" aria-label="Örnek haftalık nakit akışı">{[38,65,48,79,57,89,68].map((n,i)=><i key={i} style={{height:n+"%"}}/>)}</div></div>}
+          <div className="design-preview-footer"><span>Örnek arayüz</span><span>Gerçek kayıt kullanılmıyor</span></div>
         </div>
       </div>
     </div>
-  );
+  </div>;
 }
 
-export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () => void; logoUrl?: string; showcase?: React.ReactNode }) {
+export default function Landing({ onLogin, logoUrl, showcase, theme, onThemeToggle }: { onLogin: () => void; logoUrl?: string; showcase?: React.ReactNode; theme:"light"|"dark"; onThemeToggle:()=>void }) {
+  const [menuOpen,setMenuOpen]=useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const legal = useLegalInfo();
   const [packages,setPackages] = useState<PlanPackage[]>(DEFAULT_PACKAGES);
@@ -114,24 +113,10 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
     return () => {active=false;};
   }, []);
 
-  // Scroll-reveal: yalnız JS çalışınca gizler; IntersectionObserver yoksa hepsi görünür kalır.
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const items = Array.from(root.querySelectorAll<HTMLElement>("[data-reveal]"));
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduce || typeof IntersectionObserver === "undefined") { items.forEach((el) => el.classList.add("is-in")); return; }
-    root.classList.add("lp-reveal-ready");
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); }
-    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
-    items.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
 
   return (
     <div ref={rootRef} className="lp no-print flex-1 flex flex-col">
-      <div className="lp-aurora" aria-hidden="true"><span /><span /><span /></div>
+
 
       <header className="lp-header">
         <nav className="lg-glass lg-refract lp-nav" aria-label="Ana menü">
@@ -139,8 +124,8 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
             <span className="lg-mark lp-mark">{logoUrl ? <img src={logoUrl} alt="" /> : firmInitials(PRODUCT_BRAND.name.replace(/-/g, " "))}</span>
             <span className="lp-brand-name">{PRODUCT_BRAND.name}</span>
           </a>
-          <div className="lp-links">
-            <a href="#dene">Hemen deneyin</a>
+          <div id="landing-links" className={"lp-links"+(menuOpen?" is-open":"")} onClick={()=>setMenuOpen(false)}>
+            <a href="#dene">Ürünü keşfet</a>
             <a href="#paketler">Paketler</a>
             <a href="#ozellikler">Özellikler</a>
             <a href="#vitrin">Sistem vitrini</a>
@@ -148,7 +133,8 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
           </div>
           <div className="lp-nav-actions">
             <LoginButton onLogin={onLogin} className="lp-btn-sm" label="Giriş Yap" />
-            <DemoButton className="lp-btn-sm lp-hide-sm">Demo İste</DemoButton>
+            <button type="button" className="design-icon-btn" onClick={onThemeToggle} aria-label={theme==="dark"?"Açık temaya geç":"Koyu temaya geç"}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button>
+            <button type="button" className="design-icon-btn design-mobile-menu" aria-label={menuOpen?"Menüyü kapat":"Menüyü aç"} aria-controls="landing-links" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}>{menuOpen?<X size={19}/>:<Menu size={19}/>}</button>
           </div>
         </nav>
       </header>
@@ -156,27 +142,17 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
       <main id="top">
         {/* HERO */}
         <section className="lp-hero">
-          <div className="lp-shape lp-shape-a" aria-hidden="true" />
-          <div className="lp-shape lp-shape-b" aria-hidden="true" />
-          <div className="lp-hero-copy" data-reveal>
-            <span className="lp-eyebrow"><Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Cam balkon firmaları için teklif yazılımı</span>
-            <h1 className="lp-h1">Teklifi sahada verin.<br /><span className="lp-grad">İşi rakipten önce alın.</span></h1>
-            <p className="lp-lead">Ölçüyü girin. Maliyet, teknik çizim ve firmanızın antetli PDF teklifi ölçülerinizle hızlıca hazır. PDF dosyasını paylaşın veya WhatsApp özetini gönderin.</p>
+          <div className="lp-hero-copy">
+            <span className="lp-eyebrow"><i aria-hidden="true"/> Cam balkon işletmeleri için</span>
+            <h1 className="lp-h1"><DesignHeadline text="İşinizin kontrolü sizde."/><span className="lp-grad">Her şey tek yerde.</span></h1>
+            <p className="lp-lead">Teklif hazırlayın, teknik çizimi oluşturun, müşterilerinizi ve muhasebenizi yönetin. Sahada da ofiste de aynı çalışma alanı.</p>
             <div className="lp-cta-row">
-              <a className="lp-btn lp-btn-primary lp-btn-lg" href="#dene"><Calculator className="w-5 h-5" /> Hemen dene <ArrowRight className="w-4 h-4" /></a>
-              <DemoButton className="lp-btn-lg" />
+              <a className="lp-btn lp-btn-primary lp-btn-lg" href="#dene">İnteraktif demoyu deneyin</a>
+              <a className="lp-btn lp-btn-glass lp-btn-lg" href="#ozellikler">Özellikleri inceleyin</a>
             </div>
-            <ul className="lp-trust">
-              <li><Check className="w-4 h-4" aria-hidden="true" /> Kurulum yok</li>
-              <li><Check className="w-4 h-4" aria-hidden="true" /> Telefon, tablet ve bilgisayarda</li>
-              <li><Check className="w-4 h-4" aria-hidden="true" /> Türkçe ve firmanıza özel</li>
-            </ul>
+            <ul className="lp-trust"><li><Smartphone className="w-4 h-4" aria-hidden="true" /> Tarayıcıda çalışır · Mobil uyumlu</li></ul>
           </div>
-          <div className="lp-hero-visual" data-reveal>
-            <PhoneMock />
-            <div className="lp-float lp-float-a lg-glass"><span className="lp-dot-ok"><Check className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>PDF hazır</b><span>Örnek çıktı</span></div></div>
-            <div className="lp-float lp-float-b lg-glass"><span className="lp-dot-wa"><MessageCircle className="w-3.5 h-3.5" aria-hidden="true" /></span><div><b>Teklif gönderildi</b><span>Paylaşım önizlemesi</span></div></div>
-          </div>
+          <div className="lp-hero-visual"><WorkspaceMock /></div>
         </section>
 
         <section id="dene" className="lp-section" aria-labelledby="lp-demo-title">
@@ -191,11 +167,11 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
           </div>
           <div className="lp-grid-3">
             {PAINS.map((p, i) => (
-              <article key={p.title} className="lp-card lp-pain" data-reveal style={{ transitionDelay: i * 90 + "ms" }}>
+              <DesignSpotlight key={p.title} theme={theme} className="lp-card lp-pain">
                 <span className="lp-before"><s>{p.before}</s></span>
                 <h3>{p.title}</h3>
                 <p>{p.text}</p>
-              </article>
+              </DesignSpotlight>
             ))}
           </div>
         </section>
@@ -331,14 +307,9 @@ export default function Landing({ onLogin, logoUrl, showcase }: { onLogin: () =>
       <footer className="lp-footer">
         <span>{legal.service_name || PRODUCT_BRAND.name} • Cam balkon teklif, CAD ve muhasebe yazılımı</span>
         <LegalLinks className="lp-footer-legal" />
-        <span>Görsellerdeki firma ve rakamlar örnektir.</span>
+        <span>Görsellerdeki firma ve rakamlar örnektir. · <a href="./react-bits-license.txt">React Bits lisansı</a></span>
       </footer>
 
-      {/* Telefonda başparmak hizasında yüzen CTA kapsülü */}
-      <div className="lp-sticky lg-glass" role="region" aria-label="Hızlı işlemler">
-        <DemoButton className="lp-sticky-main" />
-        <LoginButton onLogin={onLogin} className="lp-sticky-alt" label="Giriş" />
-      </div>
     </div>
   );
 }

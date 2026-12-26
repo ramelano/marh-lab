@@ -1766,6 +1766,7 @@ function EmptyState({ icon: Icon, title, text, actionLabel, onAction, compact = 
 
 export default function App() {
   const [viewMode, setViewMode] = useState("landing");
+  const [landingTheme, setLandingTheme] = useState<"dark" | "light">("dark");
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   // Girişten sonra bulut verileri gelene kadar tam ekran "Verileriniz yükleniyor" ekranı.
@@ -3495,16 +3496,16 @@ export default function App() {
   const formatMoney = (value) => `₺${Number(value || 0).toLocaleString("tr-TR")}`;
 
   // Liquid glass theme layer: a signed-in firm sees its own accent; landing/admin use the product brand.
-  const uiTheme = viewMode === "member" ? normalizeMemberTheme(firmSettings.memberTheme) : viewMode === "admin" && adminUiSettings.mode === "light" ? "light" : "dark";
+  const uiTheme = viewMode === "member" ? normalizeMemberTheme(firmSettings.memberTheme) : viewMode === "admin" ? (adminUiSettings.mode === "light" ? "light" : "dark") : landingTheme;
   const activeAccent = viewMode === "member" ? resolveFirmAccent(firmSettings) : PRODUCT_BRAND.accent;
   // iPhone Safari tints its toolbar with theme-color; keep it in step with the glass theme.
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", uiTheme === "light" ? "#eef2f8" : "#060912");
+    if (meta) meta.setAttribute("content", uiTheme === "light" ? "#f7f8fa" : "#09090b");
   }, [uiTheme]);
 
   return (
-    <div data-lg-view={viewMode} className={`lg-root ${uiTheme === "light" ? "lg-light" : "lg-dark"} app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px", ...brandCssVars(activeAccent) } as React.CSSProperties}>
+    <div data-lg-view={viewMode} data-design-accent={activeAccent.toLowerCase() === PRODUCT_BRAND.accent.toLowerCase() ? "default" : "custom"} className={`lg-root ${uiTheme === "light" ? "lg-light" : "lg-dark"} app-ui-shell app-ui-mode-${adminUiSettings.mode} app-ui-density-${adminUiSettings.density} app-ui-contrast-${adminUiSettings.contrast} min-h-screen text-slate-100 font-sans selection:bg-amber-500/30 selection:text-amber-200 flex flex-col`} style={{ "--app-radius": adminUiSettings.radius === "compact" ? "10px" : adminUiSettings.radius === "soft" ? "22px" : "15px", ...brandCssVars(activeAccent) } as React.CSSProperties}>
       <div className="lg-wallpaper" aria-hidden="true" style={wallpaperView.active && wallpaperView.url ? { backgroundImage: `url("${wallpaperView.url}")` } : undefined} />
       <div className="lg-wallpaper-scrim" aria-hidden="true" />
       {runtimeNotice && <div className="no-print mx-auto mt-3 w-[min(96%,1000px)] rounded-xl border border-amber-500/60 bg-amber-950/80 p-4 text-amber-100 shadow-xl" role="alert" aria-live="assertive"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-bold">Bir sorun oluştu</div><p className="mt-1 text-sm">{friendlyErrorMessage(runtimeNotice)}</p><details className="mt-2 text-xs text-amber-200/80"><summary className="cursor-pointer select-none">Ayrıntı</summary><p className="mt-1 whitespace-pre-wrap break-words font-mono">{runtimeNotice}</p></details></div><button type="button" className="rounded-lg px-2 py-1 text-amber-100 hover:bg-amber-900" aria-label="Uyarıyı kapat" onClick={() => setRuntimeNotice("")}>Kapat</button></div></div>}
@@ -3641,7 +3642,7 @@ export default function App() {
       {/* VIEW 1: MARH-LAB PAZARLAMA & SAAS VİTRİN ANA EKRANI                  */}
       {/* ==================================================================== */}
       {viewMode === "landing" && (
-        <Landing onLogin={openLoginModal} logoUrl={adminBrandSettings.logoUrl} showcase={(
+        <Landing theme={landingTheme} onThemeToggle={() => setLandingTheme(t => t === "dark" ? "light" : "dark")} onLogin={openLoginModal} logoUrl={adminBrandSettings.logoUrl} showcase={(
             <div className="lg:col-span-6">
               <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
