@@ -1,3 +1,5 @@
+import { noticeTone, type NoticeTone } from "./lib/notifications";
+import { linkedGlassFinanceEntries, glassPaymentAccountId } from "./lib/glass-finance";
 import { referenceMaterialPlan, materialPreviewCost } from "./lib/giosafe-materials";
 import { matchingDocumentReference, selectedDocumentReference, documentStockMm, referenceSeriesLabel, documentReferenceNote, documentReferenceGlassFeature } from "./lib/document-reference";
 import { quoteItemFieldErrors } from "./lib/form-validation";
@@ -1748,8 +1750,7 @@ function normalizeTrashEntry(value: any) {
 // ============================================================================
 
 // Bildirimin hata/uyarı mı, başarı mı olduğunu metinden ayırt eder (başarıda onay animasyonu gösterilir).
-const PROBLEM_TOAST = /hata|başarısız|olmalı|bırakılamaz|geçersiz|kaydedilemedi|saklanamadı|işlenemedi|erişilemedi|ayarlı değil|kullanılmış|hâlâ|bulunamadı/i;
-const isProblemToast = (msg: string) => PROBLEM_TOAST.test(msg);
+
 
 // Dostça boş durum: ne olduğunu söyler ve bir sonraki adımı tek dokunuşla sunar.
 function EmptyState({ icon: Icon, title, text, actionLabel, onAction, compact = false }: { icon: React.ComponentType<{ className?: string }>; title: string; text: string; actionLabel?: string; onAction?: () => void; compact?: boolean }) {
@@ -1954,10 +1955,15 @@ export default function App() {
   const [memberTab, setMemberTab] = useState("studio");
   const [mobileMemberMenuOpen, setMobileMemberMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
-  const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 3200);
+  const [toastTone, setToastTone] = useState<NoticeTone>("info");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeToast = () => { if (toastTimer.current) clearTimeout(toastTimer.current); setToastMsg(""); };
+  const showToast = (msg: string, tone: NoticeTone = noticeTone(msg)) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToastTone(tone); setToastMsg(msg);
+    toastTimer.current = setTimeout(() => setToastMsg(""), tone === "warning" ? 8000 : 5000);
   };
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
@@ -2721,7 +2727,9 @@ export default function App() {
   const customersExportSpec = (list: any[]) => ({ name: "musteriler-" + todayTR(), title: "Müşteri listesi", subtitle: list.length + " müşteri", sheets: [{ name: "Müşteriler", rows: customerExportRows(list) }] });
   const approvedQuotes = useMemo(() => quotes.filter((q) => q.status === "approved"), [quotes]);
   // Ön muhasebe: tek kaynak. Onaylı teklifler "tahsilat bekleyen iş", giderler alacağı etkilemez.
-  const allFinanceEntries = financeEntries as FinanceEntry[];
+  const projectedGlassEntries = useMemo(() => linkedGlassFinanceEntries(glassOrders, glassPayments, financeEntries as FinanceEntry[]), [glassOrders, glassPayments, financeEntries]);
+  const allFinanceEntries = useMemo(() => [...financeEntries as FinanceEntry[], ...projectedGlassEntries], [financeEntries, projectedGlassEntries]);
+  const isLinkedGlassEntry = (id: string) => glassPayments.some(p => p.id === id && !p.isDeleted && glassPaymentAccountId(p));
   const todayDate = todayTR();
   const financeJobs = useMemo(() => approvedQuotes.map((quote) => ({ id: String(quote.id), orderCode: String(quote.orderCode || ""), customerName: String(quote.customerName || ""), total: quoteTotal(quote), date: quote.date, projectTitle: quote.projectTitle || "" })), [approvedQuotes]);
   const financeCustomers = useMemo(() => customers.map((customer) => ({ id: String(customer.id), name: String(customer.name || "") })), [customers]);
@@ -2741,7 +2749,7 @@ export default function App() {
     quotes.map((q) => ({ ...q, total: quoteTotal(q) })),
     allFinanceEntries,
     new Date(),
-    liveGlassOrders.map((order) => ({
+    liveGlassOrders.filter(order => order.orderStatus !== "draft").map((order) => ({
       id: order.id,
       orderCode: order.orderCode,
       customerName: order.customerName,
@@ -3170,7 +3178,7 @@ export default function App() {
     } finally { setPdfBusy(false); }
   };
   const exportBackup = () => {
-    const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras });
+    const backup = buildBackup({ firmSettings, customers, quotes, trash, financeEntries, deletedFinanceIds, deletedFinanceAt: readFinanceDeletionTimes(firmSettings.username), financeExtras, glassOrders, glassPrices, glassPayments, workshopSettings });
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const stamp = new Date().toISOString().slice(0, 10);
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${firmSettings.username}-marhlab-yedek-${stamp}.json`; a.click(); URL.revokeObjectURL(a.href);
@@ -3335,6 +3343,7 @@ export default function App() {
   };
 
   const deleteFinanceEntry = (entry) => {
+    if (isLinkedGlassEntry(entry.id)) { showToast("Bu ödeme Cam Siparişi → Camcı Borç bölümünden yönetilir.", "warning"); return; }
     if (isLocked(entry.date, financeLockedUntil)) { showToast("Bu kayıt kapanmış döneme ait; silmek için Ön Muhasebe › Ayarlar'dan dönem kilidini açın."); return; }
     const amountSummary = `₺${Number(entry.amount || 0).toLocaleString("tr-TR")}`;
     const dateSummary = entry.date || "Tarihsiz";
@@ -3359,6 +3368,7 @@ export default function App() {
 
   // Ön muhasebe: kayıt ekle/düzenle (Para Geldi / Para Çıktı formundan).
   const saveFinanceRecord = (entry: FinanceEntry, extra?: MoneyExtra) => {
+    if (isLinkedGlassEntry(entry.id)) { showToast("Bu ödeme Cam Siparişi → Camcı Borç bölümünden yönetilir.", "warning"); return; }
     const isNew = !financeEntries.some((item) => item.id === entry.id);
     if (isLocked(entry.date, financeLockedUntil)) { showToast("Bu tarih kapanmış döneme ait; kayıt kaydedilmedi."); return; }
     if (extra?.cheque) {
@@ -3383,7 +3393,7 @@ export default function App() {
   const updateFinanceExtras = (fn: (prev: FinanceExtras) => FinanceExtras) => setFinanceExtras((prev) => fn(prev));
   const updateFinanceSettings = (patch: { financeVatEnabled?: boolean; financeDefaultVatRate?: number; financeLockedUntil?: string; financeReceiptPrefix?: string }) => setFirmSettings((prev) => ({ ...prev, ...patch }));
   const importFinanceEntries = (list: FinanceEntry[]) => {
-    const existing = new Set(financeEntries.map((item) => String(item.id)));
+    const existing = new Set(allFinanceEntries.map((item) => String(item.id)));
     const fresh = list.filter((item) => !existing.has(String(item.id))).map((item) => normalizeFinanceEntry({ ...item, accountId: item.accountId || financeDefaultAccountId }));
     setFinanceEntries((prev) => [...fresh, ...prev]);
     showToast(fresh.length + " kayıt içe aktarıldı.");
@@ -3573,9 +3583,10 @@ export default function App() {
 
       {/* BİLDİRİM TOAST */}
       {toastMsg && (
-        <div role="status" aria-live="polite" className="no-print pointer-events-none fixed z-[95] left-1/2 -translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] w-max max-w-[92vw] sm:left-auto sm:right-5 sm:translate-x-0 sm:top-auto sm:bottom-5 lg-glass lg-toast lg-refract bg-slate-900 border border-amber-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
-          {isProblemToast(toastMsg) ? <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" /> : <span className="lg-toast-check" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M7 12.5l3.2 3.2L17 9" /></svg></span>}
-          <span>{toastMsg.replace(/^✅\s*/, "")}</span>
+        <div role={toastTone === "warning" ? "alert" : "status"} aria-live={toastTone === "warning" ? "assertive" : "polite"} className="no-print ml-global-notice" data-tone={toastTone}>
+          <span className="ml-notice-icon" aria-hidden="true">{toastTone === "warning" ? <AlertTriangle /> : toastTone === "success" ? <CheckCircle2 /> : <AlertTriangle />}</span>
+          <div className="ml-notice-copy"><strong>{toastTone === "warning" ? "Dikkat" : toastTone === "success" ? "İşlem başarılı" : "Bilgilendirme"}</strong><span>{toastMsg.replace(/^✅\s*/, "")}</span></div>
+          <button type="button" className="ml-notice-close" onClick={closeToast} aria-label="Bildirimi kapat">×</button>
         </div>
       )}
 
@@ -3731,7 +3742,7 @@ export default function App() {
       {/* VIEW 2: ÜYE ÇALIŞMA ALANI (TEKLİF & 3D CAD STÜDYOSU)                 */}
       {/* ==================================================================== */}
       {viewMode === "member" && (
-        <div className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${normalizeMemberTheme(firmSettings.memberTheme)} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
+        <div data-member-tab={memberTab} className={`no-print flex-1 flex flex-col justify-between member-mobile-shell member-theme-${normalizeMemberTheme(firmSettings.memberTheme)} member-accent-${firmSettings.memberAccentTheme || DEFAULT_ACCENT_ID}`}>
           <div>
             {adminSupportFirm && <div className="admin-support-banner"><strong>Admin Teknik Destek Modu — {adminSupportFirm.companyName}</strong><span>Bu oturum yönetici desteği için açıldı.</span><button type="button" onClick={() => { setAdminSupportFirm(null); setTenantCloudReady(false); navigateRoute({ viewMode: "admin", overlay: null }); }}>Kontrol Kulesine Dön</button></div>}
             <header className="member-header max-w-[1440px] mx-auto px-3 sm:px-6 pt-4">
@@ -4790,6 +4801,9 @@ export default function App() {
                   onPrices={setGlassPrices}
                   onOrders={setGlassOrders}
                   onPayments={setGlassPayments}
+                  accounts={financeEnabled ? financeAccounts.filter(a => !a.isArchived && (a.type === "cash" || a.type === "bank")) : []}
+                  today={todayDate} lockedUntil={financeLockedUntil}
+                  confirm={(options) => setConfirmDialog(options)}
                   showToast={showToast}
                 />
               </Suspense>
@@ -5001,7 +5015,7 @@ export default function App() {
                 accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
                 company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }}
                 vatEnabled={Boolean(firmSettings.financeVatEnabled)} defaultVatRate={Number(firmSettings.financeDefaultVatRate ?? 20)} today={todayDate} receipts={financeReceipts}
-                onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} onSaveEntry={(entry) => saveFinanceRecord(entry)}
+                onOpenMoney={(intent) => { if (intent.entry && isLinkedGlassEntry(intent.entry.id)) { showToast("Bu ödeme Cam Siparişi → Camcı Borç bölümünden yönetilir.", "warning"); return; } setMoneyIntent(intent); }} onDeleteEntry={deleteFinanceEntry} onSaveEntry={(entry) => saveFinanceRecord(entry)}
                 onUpdateExtras={updateFinanceExtras} onUpdateSettings={updateFinanceSettings} onOpenStatement={openFinanceStatement}
                 showToast={showToast} confirm={(options) => setConfirmDialog(options)} tab={financeTab} onTabChange={setFinanceTab}
                 chequeAccountId={financeChequeAccountId} lockedUntil={financeLockedUntil} receiptPrefix={String(firmSettings.financeReceiptPrefix || "MKB")}
@@ -5518,14 +5532,14 @@ export default function App() {
       {financeCustomer && viewMode === "member" && (financeEnabled ? (
         <StatementSheet customerKey={String(financeCustomer.name || "").trim().toLocaleLowerCase("tr")} jobs={financeJobs} entries={allFinanceEntries} customers={financeCustomers} receivables={receivables} accounts={financeAccounts}
           company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} today={todayDate}
-          onClose={closeOverlay} onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} />
+          onClose={closeOverlay} onOpenMoney={(intent) => { if (intent.entry && isLinkedGlassEntry(intent.entry.id)) { showToast("Bu ödeme Cam Siparişi → Camcı Borç bölümünden yönetilir.", "warning"); return; } setMoneyIntent(intent); }} onDeleteEntry={deleteFinanceEntry} />
       ) : (
         <div className="no-print fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3" onClick={closeOverlay}><div onClick={(event) => event.stopPropagation()} className="w-full max-w-lg"><FinanceLockedCard /></div></div>
       ))}
       {statementKey && viewMode === "member" && financeEnabled && (
         <StatementSheet customerKey={statementKey} jobs={financeJobs} entries={allFinanceEntries} customers={financeCustomers} receivables={receivables} accounts={financeAccounts}
           company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }} today={todayDate}
-          onClose={() => setStatementKey("")} onOpenMoney={(intent) => setMoneyIntent(intent)} onDeleteEntry={deleteFinanceEntry} />
+          onClose={() => setStatementKey("")} onOpenMoney={(intent) => { if (intent.entry && isLinkedGlassEntry(intent.entry.id)) { showToast("Bu ödeme Cam Siparişi → Camcı Borç bölümünden yönetilir.", "warning"); return; } setMoneyIntent(intent); }} onDeleteEntry={deleteFinanceEntry} />
       )}
       {moneyIntent && viewMode === "member" && financeEnabled && (
         <MoneyDialog intent={moneyIntent} jobs={receivables.jobs} customers={financeCustomers} accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
