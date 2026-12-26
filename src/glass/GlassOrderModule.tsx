@@ -35,6 +35,8 @@ import {
 } from "../lib/glass-order";
 import type { WorkshopSettings } from "../lib/workshop-settings";
 import { persistPhone } from "../lib/phone";
+import { sharePreparedFile, type PreparedShareResult } from "../lib/prepared-file-share";
+import { downloadPdfFile } from "../lib/glass-order-pdf";
 
 type CustomerLike = { id: string; name: string; phone?: string; address?: string; addresses?: string[] };
 type QuoteLike = { id: string; orderCode?: string; customerName?: string; customerPhone?: string; customerAddress?: string; projectTitle?: string; status?: string; items?: QuoteGlassItem[]; salePrice?: number };
@@ -85,6 +87,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   const [inkSaver, setInkSaver] = useState(workshop.pdfGlassWhite);
   const [includeSupplierCost, setIncludeSupplierCost] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [preparedPdf, setPreparedPdf] = useState<{ key: string; file: File } | null>(null);
   const [approvedFingerprint, setApprovedFingerprint] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [payAmount, setPayAmount] = useState("");
@@ -132,6 +135,10 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   };
 
   const pdfOptions = { companyName, companyEmail, companyPhone, contactName, logoUrl, prices: livePrices, inkSaver, includeSupplierCost };
+  const pdfKey = (order: GlassOrder) => JSON.stringify([glassOrderReviewFingerprint(order), order, pdfOptions]);
+  const currentPdfKey = editing && glassOrderCanIssue(editing, approvedFingerprint) ? pdfKey(editing) : "";
+  const readyPdf = preparedPdf?.key === currentPdfKey ? preparedPdf.file : null;
+  useEffect(() => { if (preparedPdf && preparedPdf.key !== currentPdfKey) setPreparedPdf(null); }, [currentPdfKey, preparedPdf]);
   // Open within the click gesture so Edge/Chrome do not block the window.
   // The dedicated document is outside the application's .no-print ancestor.
   const printNow = async (order: GlassOrder) => {
@@ -157,46 +164,34 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
     return generateGlassOrderPdf(order, pdfOptions);
   };
 
-  const downloadPdf = async (order: GlassOrder) => {
+  // PDF generation is asynchronous, but Web Share requires a recent user gesture.
+  // Prepare once; the next tap shares the exact file synchronously, or downloads it.
+  const preparePdf = async (order: GlassOrder) => {
+    if (!glassOrderCanIssue(order, approvedFingerprint) || pdfBusy) return;
     setPdfBusy(true);
     try {
-      const { downloadPdfFile } = await import("../lib/glass-order-pdf");
       const pdf = await buildPdf(order);
-      downloadPdfFile(pdf.file);
-      showToast("PDF indirildi.");
+      setPreparedPdf({ key: pdfKey(order), file: pdf.file });
+      showToast("PDF hazır. Paylaş veya İndir düğmesine dokunun.");
     } catch {
       showToast("PDF oluşturulamadı. Tekrar deneyin veya Yazdır seçeneğini kullanın.");
-    } finally {
-      setPdfBusy(false);
-    }
+    } finally { setPdfBusy(false); }
   };
-
-  const sharePdf = async (order: GlassOrder) => {
-    setPdfBusy(true);
-    try {
-      const pdf = await buildPdf(order);
-      const shareData = {
-        files: [pdf.file],
-        title: `${companyName || "MARH-LAB"} ${order.orderCode} CAM SİPARİŞİ`,
-        text: `${order.orderCode} cam siparişi PDF`,
-      };
-      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdf.file] }) && typeof navigator.share === "function") {
-        try {
-          await navigator.share(shareData);
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError") return;
-          throw error;
-        }
-        return;
+  const downloadPdf = (order: GlassOrder) => {
+    if (!readyPdf) { void preparePdf(order); return; }
+    downloadPdfFile(readyPdf);
+    showToast("PDF indirme başlatıldı. Dosyayı camcı sohbetine ekleyebilirsiniz.");
+  };
+  const sharePdf = (order: GlassOrder) => {
+    if (!readyPdf) { void preparePdf(order); return; }
+    const file = readyPdf;
+    // Do not await anything before invoking native share.
+    const result = sharePreparedFile(navigator, file, `${companyName || "MARH-LAB"} ${order.orderCode} CAM SİPARİŞİ`);
+    void result.then((status: PreparedShareResult) => {
+      if (status === "unsupported" || status === "failed") {
+        showToast("Dosya paylaşımı açılamadı. Hazır PDF’yi İndir ile alıp WhatsApp’a ekleyin.");
       }
-      const { downloadPdfFile } = await import("../lib/glass-order-pdf");
-      downloadPdfFile(pdf.file);
-      showToast("Camcı PDF’si indirildi. Camcı sohbetine dosya olarak ekleyin.");
-    } catch {
-      showToast("PDF paylaşımı tamamlanamadı.");
-    } finally {
-      setPdfBusy(false);
-    }
+    });
   };
 
   return (
@@ -332,6 +327,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           includeSupplierCost={includeSupplierCost}
           onIncludeSupplierCost={setIncludeSupplierCost}
           pdfBusy={pdfBusy}
+          pdfReady={Boolean(readyPdf)}
           approved={glassOrderCanIssue(editing, approvedFingerprint)}
           onApprove={checked => setApprovedFingerprint(checked && glassSupplierOrderReady(editing) ? glassOrderReviewFingerprint(editing) : null)}
           onSharePdf={() => sharePdf(editing)}
@@ -371,7 +367,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, pdfReady, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -383,6 +379,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   includeSupplierCost: boolean;
   onIncludeSupplierCost: (value: boolean) => void;
   pdfBusy: boolean;
+  pdfReady: boolean;
   approved: boolean;
   onApprove: (checked: boolean) => void;
   onSharePdf: () => void;
@@ -410,6 +407,13 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
     return message ? <span className="ml-field-error" id={`glass-error-${surface}-${line.id}-${field}`}>{message}</span> : null;
   };
   const documentReady = measuresValid && approved;
+  const requireReview = (action: () => void) => {
+    if (documentReady) { action(); return; }
+    showToast(measuresValid ? "Önce üretim ölçülerini onaylayın." : "Önce eksik veya hatalı cam ölçülerini düzeltin.");
+    const target = document.getElementById("glass-measure-review");
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    target?.focus({ preventScroll: true });
+  };
   const patchLine = (id: string, patch: Partial<GlassOrder["lines"][number]>) => onChange({ ...order, lines: order.lines.map((line) => line.id === id ? { ...line, ...patch } : line) });
   const linkedQuote = quotes.find((row) => String(row.id) === String(order.quoteId)) || null;
   const fillFromQuote = (quote: QuoteLike | null, force: boolean) => {
@@ -544,7 +548,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         )}
       </div>
 
-      <section className="ml-measure-review" data-approved={approved} aria-label="Üretim öncesi ölçü onayı">
+      <section id="glass-measure-review" tabIndex={-1} className="ml-measure-review" data-approved={approved} aria-label="Üretim öncesi ölçü onayı">
         <strong>{approved ? "✓ Ölçüler bu oturumda onaylandı" : "Üretim öncesi ölçü onayı gerekli"}</strong>
         <p>Camcıya göndermeden önce en, boy, adet, renk, cam özelliği ve delikleri üretici teknik ölçüleri ile karşılaştırın. Tahmini değerler otomatik olarak doğru kabul edilmez.</p>
         <label><input type="checkbox" checked={approved} disabled={!measuresValid} onChange={e => onApprove(e.target.checked)} /> Bu siparişin tüm ölçülerini ve cam özelliklerini kontrol ettim, camcıya gönderilmesini onaylıyorum.</label>
@@ -555,19 +559,20 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         <label><input type="checkbox" checked={inkSaver} onChange={e => onInkSaver(e.target.checked)}/> Az mürekkepli belge</label>
       </div>
       <div className="glass-share-actions">
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onSharePdf} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
-          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : "Camcı PDF’sini paylaş"}
+        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onSharePdf)} className="glass-share-primary inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 disabled:opacity-60">
+          <Share2 className="w-4 h-4" /> {pdfBusy ? "PDF hazırlanıyor…" : pdfReady ? "Hazır PDF’yi paylaş" : "Camcı PDF’sini hazırla"}
         </button>
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onDownloadPdf} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
-          <Download className="w-4 h-4" /> Camcı PDF indir
+        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onDownloadPdf)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-60">
+          <Download className="w-4 h-4" /> {pdfReady ? "Hazır PDF indir" : "PDF hazırla / indir"}
         </button>
-        <button type="button" disabled={pdfBusy || !documentReady} onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
+        <button type="button" disabled={pdfBusy} onClick={() => requireReview(onPrint)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 px-4 py-3 text-sm font-bold text-white">
           <Printer className="w-4 h-4" /> Yazdır
         </button>
         <a href={documentReady ? glassWhatsAppUrl(order, prices, companyName, workshop.supplierWhatsapp) : undefined} aria-disabled={!documentReady} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-300">
           <MessageCircle className="w-4 h-4" /> Camcıya WhatsApp
         </a>
       </div>
+      {documentReady && <p role="status" className="text-xs text-sky-300">{pdfReady ? "PDF hazır. Paylaş’a dokunarak dosyayı gönderin veya İndir’i seçin." : "Telefon ve tablet için önce PDF’yi hazırlayın; hazır olduğunda paylaşın ya da indirin."}</p>}
       {!documentReady && <p role="status" className="glass-document-warning">{measuresValid ? "Belge oluşturmak için üretim öncesi ölçüleri onaylayın." : order.lines.length ? "Belge oluşturmak için yukarıdaki kırmızı işaretli cam ölçülerini düzeltin." : "Belge oluşturmak için en az bir cam satırı ekleyin."}</p>}
       <p className="text-[11px] text-slate-400">Müşteri adı, telefonu, adresi ve satış tutarı camcı belgesine eklenmez. WhatsApp metni Ayarlar’daki camcı numarasına açılır{workshop.supplierWhatsapp ? "." : " — numara yoksa sohbet seçilir."}</p>
 

@@ -369,18 +369,19 @@ function footer(ctx:CanvasRenderingContext2D,order:GlassOrder,index:number,count
   text(ctx,`${order.orderCode||"Sipariş"}  ·  Sayfa ${index+1}/${count}`,A4_CANVAS_WIDTH-MARGIN,A4_CANVAS_HEIGHT-43,23,p.muted,650,"right",630);
 }
 function canvasToJpegBytes(canvas:HTMLCanvasElement):Promise<Uint8Array>{
-  return new Promise((resolve,reject)=>canvas.toBlob(async blob=>{if(!blob){reject(new Error("Sayfa görüntüsü alınamadı."));return;}try{resolve(new Uint8Array(await blob.arrayBuffer()));}catch(error){reject(error);}},"image/jpeg",.94));
+  return new Promise((resolve,reject)=>{ const timer=window.setTimeout(()=>reject(new Error("PDF sayfası zamanında hazırlanamadı.")),20000); try { canvas.toBlob(async blob=>{window.clearTimeout(timer);if(!blob){reject(new Error("Sayfa görüntüsü alınamadı."));return;}try{resolve(new Uint8Array(await blob.arrayBuffer()));}catch(error){reject(error);}},"image/jpeg",.94); } catch(error) {window.clearTimeout(timer);reject(error);} });
 }
 
 export async function renderGlassOrderJpegPages(order: GlassOrder, options: GlassOrderPdfOptions = {}): Promise<JpegPdfPage[]> {
   if(typeof document==="undefined")throw new Error("Belge üretimi tarayıcıda çalışır.");
   const p=palette(Boolean(options.inkSaver));
   const logo=await loadLogo(options.logoUrl||"");
-  const {ctx}=createPageCanvas();
+  const {canvas: measureCanvas,ctx}=createPageCanvas();
   const rows=rowsFor(ctx,order);
   ctx.font=`550 27px ${FONT}`;
   const note=String(order.notes||"").trim();
   const pages=paginate(rows,note?wrap(ctx,note,CONTENT_WIDTH-36):[],Boolean(options.includeSupplierCost));
+  measureCanvas.width=0; measureCanvas.height=0;
   const result:JpegPdfPage[]=[];
   for(const [index,page] of pages.entries()){
     const {canvas,ctx}=createPageCanvas();header(ctx,order,options,logo,p);
@@ -390,7 +391,8 @@ export async function renderGlassOrderJpegPages(order: GlassOrder, options: Glas
     if(page.note.length)y=drawNotes(ctx,page.note,y,p);
     if(page.cost)drawCost(ctx,order,options,y,p);
     footer(ctx,order,index,pages.length,p);
-    result.push({bytes:await canvasToJpegBytes(canvas),width:canvas.width,height:canvas.height});
+    try { result.push({bytes:await canvasToJpegBytes(canvas),width:canvas.width,height:canvas.height}); }
+    finally { canvas.width=0; canvas.height=0; }
   }
   return result;
 }
@@ -451,5 +453,5 @@ export function downloadPdfFile(file: File) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }

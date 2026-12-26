@@ -624,3 +624,27 @@ export function importEntriesFromCsv(text: string, makeId: (line: number) => str
   });
   return out;
 }
+
+/** Liabilities are separate ledger groups: a glass invoice may also be entered as a cari bill.
+ * Never sum these groups automatically without an explicit link/deduplication. */
+export function liabilityOverview(parties: FinanceParty[], bills: FinanceBill[], entries: FinanceEntry[], dues: DueItem[], glassDebt: number) {
+  const balances = partyBalances(parties, bills, entries);
+  return {
+    partyDebt: round2(balances.reduce((sum, row) => sum + Math.max(0, row.balance), 0)),
+    glassDebt: round2(Math.max(0, Number(glassDebt) || 0)),
+    otherDue: round2(dues.filter(d => d.direction === "out" && d.source !== "bill").reduce((sum, d) => sum + d.amount, 0)),
+  };
+}
+/** Salary accruals use ordinary cari debts; payments are matched by the existing FIFO, including committed cheques. */
+export function salaryOverview(parties: FinanceParty[], bills: FinanceBill[], entries: FinanceEntry[], month: string) {
+  const paid = billPayments(bills, entries, parties);
+  const rows = bills.filter(b => !b.isDeleted && b.category === "Maaş").map(bill => ({
+    bill, name: parties.find(p => p.id === bill.partyId)?.name || "Silinmiş cari",
+    remaining: round2(Math.max(0, bill.amount - (paid.get(bill.id) || 0))),
+  })).sort((a,b) => b.bill.date.localeCompare(a.bill.date));
+  return {
+    rows, outstanding: round2(rows.reduce((sum, row) => sum + row.remaining, 0)),
+    accruedThisMonth: round2(rows.filter(r => monthOf(r.bill.date) === month).reduce((sum,r) => sum + r.bill.amount,0)),
+    paidThisMonth: round2(entries.filter(e => e.category === "Maaş" && e.kind === "expense" && isRealized(e) && monthOf(e.date) === month).reduce((sum,e) => sum + e.amount,0)),
+  };
+}

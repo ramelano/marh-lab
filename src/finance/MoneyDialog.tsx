@@ -5,7 +5,7 @@ import { DOCUMENT_TYPES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHODS,
 import { Field, Sheet, MoneyAmountInput, formatMoneyEntry, parseMoneyEntry, tl, dateTR } from "./ui";
 import type { ReceiptApi } from "./receipts";
 
-export type MoneyIntent = { direction: "in" | "out"; entry?: FinanceEntry; quoteId?: string; customerKey?: string; installment?: FinanceInstallment; amount?: number; partyId?: string; method?: string };
+export type MoneyIntent = { direction: "in" | "out"; entry?: FinanceEntry; quoteId?: string; customerKey?: string; installment?: FinanceInstallment; amount?: number; partyId?: string; method?: string; category?: string };
 export type MoneyExtra = { cheque?: FinanceCheque };
 const CHEQUE_METHODS = ["Çek", "Senet"];
 type Target = { type: "job"; jobId: string } | { type: "customer"; key: string } | { type: "none" };
@@ -35,7 +35,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
   const [target, setTarget] = useState<Target>(initialTarget);
   const [step, setStep] = useState(() => (editing || intent.quoteId || intent.installment || (intent.partyId && !isIn) ? 2 : 1));
   const [kind, setKind] = useState<string>(editing?.kind || (isIn ? "income" : "expense"));
-  const [category, setCategory] = useState(editing?.category || (intent.partyId && !isIn ? "Tedarikçi ödemesi" : ""));
+  const [category, setCategory] = useState(editing?.category || intent.category || (intent.partyId && !isIn ? "Tedarikçi ödemesi" : ""));
   const liveParties = parties.filter((p) => !p.isDeleted && (!p.isArchived || p.id === (intent.partyId || editing?.partyId)));
   const [partyId, setPartyId] = useState(intent.partyId || editing?.partyId || "");
   const editingCheque = Boolean(editing?.chequeId);
@@ -53,7 +53,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
   const [method, setMethod] = useState(editing ? editing.paymentMethod || "" : intent.method || "Nakit");
   const [accountId, setAccountId] = useState(editing?.accountId || defaultAccountId || accounts[0]?.id || "");
   const [date, setDate] = useState(editing?.date || today);
-  const [vatRate, setVatRate] = useState<number | null>(editing ? (editing.vatRate ?? null) : vatEnabled ? defaultVatRate : null);
+  const [vatRate, setVatRate] = useState<number | null>(editing ? (editing.vatRate ?? null) : intent.category === "Maaş" ? null : vatEnabled ? defaultVatRate : null);
   const [description, setDescription] = useState(editing?.description && editing.description !== "Açıklama eklenmedi" ? editing.description : intent.installment?.description || "");
   const [payee, setPayee] = useState(!isIn ? editing?.customerName || "" : "");
   const [costJobId, setCostJobId] = useState(() => (!isIn ? jobByQuote(editing?.quoteId, editing?.quoteCode)?.job.id || "" : ""));
@@ -77,7 +77,7 @@ export function MoneyDialog({ intent, jobs, customers, accounts, defaultAccountI
     if (!date) { showToast("Tarih seçin."); return; }
     if (isLocked(date, lockedUntil) || (editing && isLocked(editing.date, lockedUntil))) { showToast("Bu tarih kapanmış döneme ait (" + lockedUntil.split("-").reverse().join(".") + " ve öncesi). Ayarlar'dan dönem kilidini açabilirsiniz."); return; }
     if (newCheque && !chequeDue) { showToast("Çek/senet vade tarihini girin."); setStep(2); return; }
-    if (category === "Tedarikçi ödemesi" && !partyId && !payee.trim()) { showToast("Kime ödendiğini seçin."); setStep(3); return; }
+    if ((category === "Tedarikçi ödemesi" || category === "Maaş") && !partyId && !payee.trim()) { showToast("Kime ödendiğini seçin."); setStep(3); return; }
     if (isRefund && !customerName) { showToast("İade için müşteri seçin."); setStep(1); return; }
     setBusy(true);
     let attachmentPath = editing?.attachmentPath || "";

@@ -399,7 +399,7 @@ const GLASS_OPTIONS = [
 const GLASS_COLORS = [
   { id: "Şeffaf", label: "Şeffaf", fill: "#bae6fd", opacity: 0.32, stroke: "#0284c7" },
   { id: "Füme", label: "Füme", fill: "#475569", opacity: 0.44, stroke: "#1e293b" },
-  { id: "Şeffaf+Füme", label: "Şeffaf+Füme", fill: "#64748b", opacity: 0.38, stroke: "#0f172a" },
+  { id: "Şeffaf+Füme", label: "Şeffaf+Füme", fill: "#8bc6dc", opacity: 0.72, stroke: "#4f8198" },
   { id: "Bronz", label: "Bronz", fill: "#92400e", opacity: 0.36, stroke: "#78350f" },
   { id: "Mavi", label: "Reflekte Mavi", fill: "#0369a1", opacity: 0.38, stroke: "#075985" },
   { id: "Yeşil", label: "Reflekte Yeşil", fill: "#047857", opacity: 0.35, stroke: "#065f46" },
@@ -4997,7 +4997,7 @@ export default function App() {
 
             {memberTab === "accounting" && <Suspense fallback={<FinanceChunkFallback />}>{financeEnabled ? (
               <FinanceModule
-                entries={allFinanceEntries} extras={financeExtras} jobs={financeJobs} customers={financeCustomers} receivables={receivables}
+                entries={allFinanceEntries} extras={financeExtras} jobs={financeJobs} customers={financeCustomers} receivables={receivables} glassDebt={glassDebt}
                 accounts={financeAccounts} defaultAccountId={financeDefaultAccountId}
                 company={{ name: firmSettings.companyName || firmSettings.username, line: [firmSettings.phone, firmSettings.address].filter(Boolean).join(" • ") }}
                 vatEnabled={Boolean(firmSettings.financeVatEnabled)} defaultVatRate={Number(firmSettings.financeDefaultVatRate ?? 20)} today={todayDate} receipts={financeReceipts}
