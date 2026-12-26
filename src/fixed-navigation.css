@@ -1,0 +1,138 @@
+/* Persistent workspace navigation. Fixed rails stay outside scrolling content and
+   reserve their own layout width; narrow screens keep accessible overlay drawers. */
+/* The legacy shell entrance animates transform/filter, which changes the fixed
+   descendants' containing block. Keep the shell itself untransformed. */
+.lg-root .admin-shell { animation: none; overflow: clip; }
+@media screen and (min-width: 901px) {
+  .lg-root .admin-shell {
+    --workspace-admin-rail: 252px;
+    --workspace-admin-inset: 24px;
+    --workspace-admin-gap: 24px;
+    padding-inline-start: calc(var(--workspace-admin-inset) + var(--workspace-admin-rail) + var(--workspace-admin-gap));
+    padding-inline-end: var(--workspace-admin-inset);
+    gap: 0;
+    overflow: clip;
+  }
+  .lg-root .admin-shell.sidebar-collapsed { --workspace-admin-rail: 76px; }
+  .lg-root .admin-shell .admin-sidebar {
+    position: fixed;
+    inset: var(--workspace-admin-inset) auto var(--workspace-admin-inset) var(--workspace-admin-inset);
+    width: var(--workspace-admin-rail);
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    flex: none;
+    margin: 0;
+    z-index: 35;
+    overflow: hidden;
+  }
+  .lg-root .admin-shell .admin-main { width: 100%; min-width: 0; flex: 1 1 auto; max-width: 1500px; }
+  .lg-root .admin-shell .admin-drawer-backdrop { display: none; }
+}
+/* The admin rail's middle section scrolls independently; the footer is reachable
+   on short displays instead of being clipped by a fixed minimum height. */
+.lg-root .admin-shell .admin-nav-groups { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media screen and (max-height: 580px) {
+  .lg-root .admin-shell .admin-sidebar { overflow-y: auto; overscroll-behavior: contain; }
+  .lg-root .admin-shell .admin-nav-groups { flex: 0 0 auto; overflow: visible; }
+}
+@media screen and (max-width: 900px) {
+  .lg-root .admin-shell .admin-sidebar, .lg-root .admin-shell.sidebar-collapsed .admin-sidebar {
+    inset: max(12px, env(safe-area-inset-top, 0px)) auto max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    height: auto; min-height: 0; max-height: none;
+  }
+  html:has(.lg-root[data-lg-view="admin"]), body:has(.lg-root[data-lg-view="admin"]), #root:has(.lg-root[data-lg-view="admin"]) { overflow-x: clip; }
+  .lg-root .admin-shell .admin-topbar { position: sticky; top: max(8px, env(safe-area-inset-top, 0px)); z-index: 40; }
+  .lg-root .admin-shell .admin-topbar .admin-menu-button { min-width: 40px; min-height: 40px; }
+}
+
+/* Reuse the member drawer and its existing draft-safe navigation callbacks on desktop.
+   The rail itself is persistent and leaves the original member header for actions. */
+.lg-root[data-lg-view="member"] .member-mobile-shell {
+  --workspace-member-rail: 228px;
+  --workspace-member-inset: 16px;
+  --workspace-member-gap: 14px;
+  overflow-x: clip;
+}
+.lg-root .member-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px 12px; }
+.lg-root .member-sidebar-heading > div { min-width: 0; display: grid; gap: 3px; }
+.lg-root .member-sidebar-heading span { font-size: 10px; font-weight: 900; letter-spacing: .12em; color: var(--lg-text-muted); }
+.lg-root .member-sidebar-heading strong { font-size: 15px; font-weight: 800; color: var(--lg-text); }
+.lg-root .member-sidebar-close { display: none; border: 0; background: var(--lg-well); border-radius: 12px; width: 44px; height: 44px; color: var(--lg-text); place-items: center; }
+.lg-root .member-sidebar-new { display: flex; align-items: center; gap: 9px; padding: 11px 12px; margin: 0 0 8px; min-height: 44px; border-radius: 14px; font-weight: 800; font-size: 13px; background: var(--brand); color: var(--brand-on); text-align: left; }
+@media screen and (min-width: 901px) {
+  .lg-root[data-lg-view="member"] .member-mobile-shell {
+    padding-inline-start: calc(var(--workspace-member-inset) + var(--workspace-member-rail) + var(--workspace-member-gap));
+    min-width: 0;
+  }
+  .lg-root .member-mobile-dock {
+    display: block;
+    position: fixed;
+    inset: max(var(--workspace-member-inset), env(safe-area-inset-top, 0px)) auto max(var(--workspace-member-inset), env(safe-area-inset-bottom, 0px)) var(--workspace-member-inset);
+    width: var(--workspace-member-rail);
+    z-index: 36;
+    pointer-events: auto;
+  }
+  .lg-root .member-mobile-dock-panel {
+    width: 100%; height: 100%; min-height: 0;
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 16px 11px;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-radius: 26px;
+    background: var(--lg-sheet-veil, rgba(12, 21, 35, .94));
+    border: 1px solid var(--lg-hairline);
+    box-shadow: var(--lg-bevel), var(--lg-shadow-lg);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+  }
+  .lg-root.lg-light .member-mobile-dock-panel { background: var(--lg-sheet-veil, rgba(255, 255, 255, .94)); }
+  .lg-root .member-mobile-dock-panel > button { flex-shrink: 0; }
+  .lg-root .member-mobile-dock-item, .lg-root .member-mobile-dock-back {
+    display: flex; align-items: center; gap: 10px; min-height: 43px;
+    width: 100%; padding: 9px 11px; border: 1px solid transparent;
+    border-radius: 13px; text-align: left; font-size: 13px; font-weight: 700; color: var(--lg-text);
+  }
+  .lg-root .member-mobile-dock-item svg, .lg-root .member-mobile-dock-back svg { color: var(--brand); flex: 0 0 auto; }
+  .lg-root .member-mobile-dock-item b { margin-inline-start: auto; font-size: 11px; }
+  .lg-root .member-mobile-dock-item:hover { background: var(--lg-fill-ctl-hover); }
+  .lg-root .member-mobile-dock-back { display: none; }
+  .lg-root .member-mobile-dock-logout { margin-top: auto; flex-shrink: 0; }
+  .lg-root .member-mobile-dock-handle, .lg-root .member-mobile-dock-scrim, .lg-root .member-mobile-menu-trigger { display: none !important; }
+}
+/* Portrait tablets and phones: slide-out from the left, no width stolen from content.
+   Sticky header and the existing iOS tab bar stay accessible while scrolling. */
+@media screen and (max-width: 900px) {
+  html:has(.lg-root[data-lg-view="member"]), body:has(.lg-root[data-lg-view="member"]), #root:has(.lg-root[data-lg-view="member"]) { overflow-x: clip; }
+  .lg-root .member-mobile-dock { display: block; position: fixed; inset: 0 auto 0 0; width: min(86vw, 292px); z-index: 90; pointer-events: none; }
+  .lg-root .member-mobile-dock-panel {
+    display: flex; flex-direction: column; gap: 5px; position: absolute; inset: 0 auto 0 0;
+    width: 100%; max-width: 292px; padding: max(14px, env(safe-area-inset-top, 0px)) 12px max(16px, env(safe-area-inset-bottom, 0px));
+    overflow-y: auto; overscroll-behavior: contain;
+    background: var(--lg-sheet-veil, rgba(12, 21, 35, .97)); border-radius: 0 26px 26px 0;
+    border: 1px solid var(--lg-hairline); box-shadow: var(--lg-bevel), var(--lg-shadow-lg);
+    transform: translateX(-105%); visibility: hidden; pointer-events: none;
+    transition: transform 180ms ease, visibility 180ms;
+  }
+  .lg-root .member-mobile-dock.is-open .member-mobile-dock-panel { transform: translateX(0); visibility: visible; pointer-events: auto; }
+  .lg-root .member-mobile-dock-panel > * { flex-shrink: 0; }
+  .lg-root .member-mobile-dock-item, .lg-root .member-mobile-dock-back { display:flex; align-items:center; gap:11px; width:100%; min-height:44px; padding:9px 11px; color:var(--lg-text); font-size:13px; font-weight:700; text-align:left; border-radius:13px; }
+  .lg-root .member-mobile-dock-item svg, .lg-root .member-mobile-dock-back svg { color:var(--brand); flex:none; }
+  .lg-root .member-mobile-dock-item b { margin-left:auto; font-size:11px; }
+  .lg-root .member-sidebar-close { display: grid; }
+  .lg-root .member-mobile-dock-handle { display: none !important; }
+  .lg-root .member-mobile-dock-back { display: none; }
+  .lg-root .member-mobile-dock-logout { margin-top: auto; }
+  .lg-root .member-mobile-dock-scrim { display: block; position: fixed; inset: 0; z-index: 89; width: 100%; height: 100%; background: var(--lg-scrim); border: 0; }
+  .lg-root .member-mobile-menu-trigger { display: inline-flex !important; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  .lg-root .member-header { position: sticky; top: 0; z-index: 40; width: 100%; }
+}
+@media screen and (min-width: 769px) and (max-width: 900px) {
+  .lg-root .member-mobile-dock-panel { backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%); }
+  .lg-root .member-header-card { flex-wrap: wrap; }
+  .lg-root .member-desktop-actions { min-width: 0; flex: 1 1 auto; }
+  .lg-root .member-mobile-menu-trigger { background: var(--lg-well); border-radius: 12px; color: var(--lg-text); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-root .member-mobile-dock-panel { transition: none; }
+}

@@ -3769,55 +3769,12 @@ export default function App() {
                   </div>
                 </div>
 
-                <nav className="member-desktop-nav flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
-                  {memberTab !== "home" && <button
-                    type="button"
-                    onClick={() => requestMemberNavigation("home")}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-bold transition"
-                  >
-                    ← <span className="hidden sm:inline">Geri (Modüller)</span><span className="sm:hidden">Modüller</span>
-                  </button>}
-                  {memberTab !== "home" && isQuoteSection ? (
-                    <>
-                      <button type="button" onClick={() => resetForNewQuote()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition">
-                        <Plus className="w-3.5 h-3.5" /> Yeni Teklif / CAD
-                      </button>
-                      <button type="button" onClick={() => requestMemberNavigation("studio")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "studio" ? "is-active bg-slate-800 text-amber-300" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <Compass className="w-3.5 h-3.5" /> Teklif &amp; CAD
-                      </button>
-                      <button type="button" onClick={() => requestMemberNavigation("pending")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab !== "studio" ? "is-active bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <FileText className="w-3.5 h-3.5" /> Formlar <span>({quotes.length})</span>
-                      </button>
-                      {memberTab === "studio" && <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition">
-                        <FileText className="w-3.5 h-3.5" /> A4 Teklif PDF
-                      </button>}
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => requestMemberNavigation("pending")} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-300 hover:bg-slate-800/70"><FileText className="w-3.5 h-3.5" /> Formlar</button>
-                      <button type="button" onClick={() => requestMemberNavigation("archive")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "archive" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <Users className="w-3.5 h-3.5" /> Müşteri Arşivi
-                      </button>
-                      {financeEnabled && <button type="button" onClick={() => requestMemberNavigation("accounting")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "accounting" ? "is-active bg-emerald-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <WalletCards className="w-3.5 h-3.5" /> Ön Muhasebe
-                      </button>}
-                      <button type="button" onClick={() => requestMemberNavigation("glass")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "glass" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <Layers className="w-3.5 h-3.5" /> Cam Siparişi
-                      </button>
-                      <button type="button" onClick={() => requestMemberNavigation("stats")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "stats" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <BarChart3 className="w-3.5 h-3.5" /> İstatistikler
-                      </button>
-                      <button type="button" onClick={() => requestMemberNavigation("calendar")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "calendar" ? "is-active bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <CalendarDays className="w-3.5 h-3.5" /> Takvim
-                      </button>
-                      <button type="button" onClick={() => requestMemberNavigation("settings")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${memberTab === "settings" ? "is-active bg-violet-500 text-slate-950" : "text-slate-300 hover:bg-slate-800/70"}`}>
-                        <Settings className="w-3.5 h-3.5" /> Ayarlar
-                      </button>
-                    </>
-                  )}
-                </nav>
+
 
                 <div className="member-desktop-actions flex flex-wrap items-center justify-end gap-2">
+                  {isQuoteSection && <button type="button" onClick={() => resetForNewQuote()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold transition"><Plus className="w-3.5 h-3.5" /> Yeni Teklif / CAD</button>}
+                  {memberTab === "studio" && <button type="button" onClick={openCurrentInPdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition"><FileText className="w-3.5 h-3.5" /> A4 Teklif PDF</button>}
+
                   <button
                     type="button"
                     onClick={syncLocalDataToCloud}
@@ -3850,7 +3807,7 @@ export default function App() {
                   <span className="lg-sync-label">{syncBusy || syncState === "syncing" ? "Eşitleniyor…" : syncState === "synced" ? "Eşitlendi" : "Eşitle"}</span>
                   <span className={"lg-sync-dot is-" + (syncBusy ? "syncing" : syncState)} aria-hidden="true" />
                 </button>
-                <button type="button" className="member-mobile-menu-trigger" onClick={() => navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label="Modül menüsünü aç">
+                <button type="button" className="member-mobile-menu-trigger" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"} aria-controls="member-workspace-nav" aria-expanded={mobileMemberMenuOpen}>
                   <Menu className="w-5 h-5" />
                 </button>
               </div>
@@ -3891,10 +3848,16 @@ export default function App() {
               <button type="button" className="member-mobile-dock-handle" onClick={() => mobileMemberMenuOpen ? closeOverlay() : navigateRoute({ viewMode: "member", overlay: "member-menu" })} aria-label={mobileMemberMenuOpen ? "Modül menüsünü kapat" : "Modül menüsünü aç"}>
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="member-mobile-dock-panel lg-refract" role="navigation" aria-label="Üye çalışma alanı modülleri">
+              <nav className="member-mobile-dock-panel lg-refract" aria-label="Üye çalışma alanı modülleri" id="member-workspace-nav">
+                <div className="member-sidebar-heading">
+                  <div><span>MARH-LAB</span><strong>Çalışma Alanı</strong></div>
+                  <button type="button" className="member-sidebar-close" onClick={closeOverlay} aria-label="Menüyü kapat"><X className="w-5 h-5" /></button>
+                </div>
+                <button type="button" className="member-sidebar-new" onClick={() => resetForNewQuote()}><Plus className="w-4 h-4" /> Yeni Teklif</button>
+
                 {[
                   { tab: "home", label: "Modüller", icon: Layers },
-                  { tab: "studio", label: "Yeni Teklif", icon: Plus },
+                  { tab: "studio", label: "Teklif & CAD", icon: Compass },
                   { tab: "pending", label: "Formlar", icon: FileText, count: pendingQuotes.length },
                   { tab: "archive", label: "Müşteri Arşivi", icon: Users },
                   { tab: "accounting", label: "Ön Muhasebe", icon: WalletCards },
@@ -3903,7 +3866,7 @@ export default function App() {
                   { tab: "calendar", label: "Takvim", icon: CalendarDays },
                   { tab: "settings", label: "Ayarlar", icon: Settings },
                 ].filter((item) => financeEnabled || item.tab !== "accounting").map(({ tab, label, icon: Icon, count }) => (
-                  <button key={tab} type="button" className={`member-mobile-dock-item ${(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "is-active" : ""}`} onClick={() => navigateFromMobileDock(tab)}>
+                  <button key={tab} type="button" className={`member-mobile-dock-item ${(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "is-active" : ""}`} aria-current={(memberTab === tab || (tab === "pending" && memberTab === "approved")) ? "page" : undefined} onClick={() => navigateFromMobileDock(tab)}>
                     <Icon className="w-4 h-4" />
                     <span>{label}</span>
                     {typeof count === "number" && <b>{count}</b>}
@@ -3917,7 +3880,7 @@ export default function App() {
                   <LogOut className="w-4 h-4" aria-hidden="true" />
                   <span>Çıkış Yap</span>
                 </button>
-              </div>
+              </nav>
             </div>
             {mobileMemberMenuOpen && <button type="button" className="member-mobile-dock-scrim" aria-label="Menüyü kapat" onClick={closeOverlay} />}
 
