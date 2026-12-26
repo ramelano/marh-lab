@@ -4,18 +4,18 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Briefcase, Truck
 import {
   ACCOUNT_TYPE_LABELS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, KIND_LABELS, PAYMENT_METHODS, UNSPECIFIED_METHOD, VAT_RATES,
   accountBalances, addMonths, cashFlow, computeReceivables, customerStatement, displayCustomerName, dueItems, expenseByCategory, filterEntries,
-  categoryMatrix, docLabel, isLocked, isIncomingKind, isRealized, methodLabel, monthBounds, monthLabel, monthOf, monthRange, monthlySeries, periodTotals, resolveAccountId, round2, splitInstallments, vatPart, vatSummary,
+  categoryMatrix, liabilityOverview, docLabel, isLocked, isIncomingKind, isRealized, methodLabel, monthBounds, monthLabel, monthOf, monthRange, monthlySeries, periodTotals, resolveAccountId, round2, splitInstallments, vatPart, vatSummary,
   type AccountType, type CustomerLike, type DueItem, type FinanceAccount, type FinanceEntry, type FinanceExtras, type FinanceInstallment, type FinanceRecurring, type FinanceTransfer, type JobLike, type JobStatus,
 } from "./model";
 import { Empty, Field, Progress, Segmented, Sheet, dateTR, parseAmount, relativeDue, tl } from "./ui";
 import { exportCsv, exportExcel, openHtml, openStatement, receiptHtml } from "./exports";
 import { ComparisonBars } from "../components/ComparisonBars";
 import { ExportMenu } from "./ExportMenu";
-import { CashCountSection, ChequesPane, DataExportCard, ImportCard, PartiesPane, PeriodLockCard } from "./Advanced";
+import { CashCountSection, ChequesPane, DataExportCard, ImportCard, PartiesPane, PayrollPane, PeriodLockCard } from "./Advanced";
 import type { MoneyIntent } from "./MoneyDialog";
 import type { ReceiptApi } from "./receipts";
 
-export type FinanceTab = "overview" | "receivables" | "parties" | "ledger" | "accounts" | "cheques" | "dues" | "reports" | "settings";
+export type FinanceTab = "overview" | "receivables" | "parties" | "payroll" | "ledger" | "accounts" | "cheques" | "dues" | "reports" | "settings";
 type Receivables = ReturnType<typeof computeReceivables>;
 type Confirm = (o: { title: string; message: string; confirmLabel: string; onConfirm: () => void }) => void;
 const lower = (v: unknown) => String(v || "").trim().toLocaleLowerCase("tr");
@@ -23,7 +23,7 @@ const nowIso = () => new Date().toISOString();
 const softDelete = <T extends { isDeleted?: boolean; deletedAt?: string | null; updatedAt?: string }>(item: T): T => ({ ...item, isDeleted: true, deletedAt: nowIso(), updatedAt: nowIso() });
 
 export type FinanceModuleProps = {
-  entries: FinanceEntry[]; extras: FinanceExtras; jobs: JobLike[]; customers: CustomerLike[]; receivables: Receivables;
+  entries: FinanceEntry[]; extras: FinanceExtras; glassDebt?: number; jobs: JobLike[]; customers: CustomerLike[]; receivables: Receivables;
   accounts: FinanceAccount[]; defaultAccountId: string; company: { name: string; line?: string };
   vatEnabled: boolean; defaultVatRate: number; today: string; receipts: ReceiptApi | null;
   onOpenMoney: (i: MoneyIntent) => void; onDeleteEntry: (e: FinanceEntry) => void; onSaveEntry: (e: FinanceEntry) => void;
@@ -64,6 +64,7 @@ export function FinanceModule(props: FinanceModuleProps) {
         { value: "overview", label: "Özet", icon: LayoutGrid },
         { value: "receivables", label: "Alacaklar", icon: Briefcase, badge: receivables.open.length },
         { value: "parties", label: "Cariler", icon: Truck },
+        { value: "payroll", label: "Maaşlar", icon: Users },
         { value: "ledger", label: "Hareketler", icon: FileText },
         { value: "accounts", label: "Kasa & Banka", icon: Landmark },
         { value: "cheques", label: "Çek / Senet", icon: Banknote, badge: chequeCount },
@@ -74,6 +75,7 @@ export function FinanceModule(props: FinanceModuleProps) {
       {tab === "overview" && <Overview {...props} dues={dues} />}
       {tab === "receivables" && <ReceivablesPane {...props} />}
       {tab === "parties" && <PartiesPane {...advanced} />}
+      {tab === "payroll" && <PayrollPane {...advanced} />}
       {tab === "cheques" && <ChequesPane {...advanced} />}
       {tab === "ledger" && <LedgerPane {...props} />}
       {tab === "accounts" && <AccountsPane {...props} />}
@@ -93,6 +95,7 @@ function Overview(props: FinanceModuleProps & { dues: DueItem[] }) {
   const m = useMemo(() => periodTotals(entries, b.from, b.to), [entries, b.from, b.to]);
   const recent = useMemo(() => [...entries].sort((x, y) => String(y.date).localeCompare(String(x.date)) || String(y.updatedAt || "").localeCompare(String(x.updatedAt || ""))).slice(0, 6), [entries]);
   const customersById = useMemo(() => new Map(props.customers.map((c) => [String(c.id), c])), [props.customers]);
+  const liability = liabilityOverview(extras.parties, extras.bills, entries, dues, props.glassDebt || 0);
   const upcoming = dues.filter((d) => d.overdue || d.date <= addMonths(today, 1)).slice(0, 5);
   return (
     <div className="fx-stack-lg">
@@ -113,6 +116,17 @@ function Overview(props: FinanceModuleProps & { dues: DueItem[] }) {
           <ul className="fx-card-list"><li><span>Gelir</span><em>{tl(m.revenue)}</em></li><li><span>Gider</span><em>{tl(m.expense)}</em></li><li><span>{monthLabel(month, true)}</span><em /></li></ul>
         </button>
       </div>
+
+      <section className="fx-panel">
+        <header><h2><Wallet className="w-4 h-4"/> Borç durumumuz</h2><button type="button" className="fx-link" onClick={() => props.onTabChange("parties")}>Cariler <ChevronRight className="w-4 h-4"/></button></header>
+        <div className="fx-kpis">
+          <div><small>Kayıtlı toplam cari borcu</small><b className="is-out">{tl(liability.partyDebt)}</b></div>
+          <div><small>Camcı modülündeki borç</small><b className="is-out">{tl(liability.glassDebt)}</b></div>
+          <div><small>Diğer vadeli çıkışlar</small><b>{tl(liability.otherDue)}</b></div>
+        </div>
+        <p className="fx-hint">Cari borcu maaş borçları dahil tüm kayıtlı cari borçlarını kapsar. Camcı borcu ayrıca gösterilir; aynı borç cariye de kaydedilmiş olabilir. Vadeli çıkışlar ayrı takip edilir. Çifte sayımı önlemek için bu üç tutar otomatik toplanmaz.</p>
+        <button type="button" className="fx-btn is-ghost is-sm" onClick={() => props.onTabChange("payroll")}><Users className="w-4 h-4"/> Maaş takibini aç</button>
+      </section>
 
       <section className="fx-panel">
         <header><h2><Briefcase className="w-4 h-4" /> Tahsilat bekleyen işler</h2>{receivables.open.length > 4 && <button type="button" className="fx-link" onClick={() => props.onTabChange("receivables")}>Tümü ({receivables.open.length}) <ChevronRight className="w-4 h-4" /></button>}</header>
@@ -137,7 +151,7 @@ function Overview(props: FinanceModuleProps & { dues: DueItem[] }) {
 
 function actOnDue(d: DueItem, props: FinanceModuleProps) {
   if (d.cheque) { props.onTabChange("cheques"); return; }
-  if (d.bill) { props.onOpenMoney({ direction: "out", partyId: d.bill.partyId, amount: d.amount }); return; }
+  if (d.bill) { props.onOpenMoney({ direction: "out", partyId: d.bill.partyId, amount: d.amount, category: d.bill.category === "Maaş" ? "Maaş" : undefined }); return; }
   if (d.installment) props.onOpenMoney({ direction: d.direction, installment: d.installment, quoteId: d.installment.quoteId, amount: d.amount });
   else if (d.entry) props.confirm({ title: "Vadeli kaydı kapat", message: (d.entry.description || "Kayıt") + " • " + tl(d.amount) + " ödendi olarak işaretlensin mi? Kasaya bugün itibarıyla değil, kaydın kendi tarihiyle yansır.", confirmLabel: "Evet, ödendi", onConfirm: () => props.onSaveEntry({ ...d.entry!, isClosed: true, updatedAt: nowIso() }) });
 }
