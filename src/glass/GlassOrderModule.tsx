@@ -388,6 +388,10 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
           onDownloadPdf={() => downloadPdf(editing)}
           onChange={saveOrder}
           onMarkOrdered={() => markOrdered(editing)}
+          onReturnDraft={() => {
+            if (payments.some(p=>p.orderId===editing.id&&!p.isDeleted)) { showToast("Ödemesi bulunan sipariş taslağa dönemez; önce ödeme kayıtlarını kontrol edin."); return; }
+            confirm({title:"Siparişi taslağa döndür",message:"Camcıya gerçekten verilen sipariş iptal edildiyse veya yanlış işaretlendiyse taslağa döndürebilirsiniz. Açık camcı borcu özetlerden kaldırılır.",confirmLabel:"Taslağa döndür",onConfirm:()=>{setApprovedFingerprint(null);saveOrder({...editing,orderStatus:"draft"});showToast("Sipariş taslağa döndü; camcı borcu güncellendi.");}});
+          }}
           showToast={showToast}
           onBack={() => setEditingId(null)}
           onPaste={() => setPasteOpen(true)}
@@ -422,7 +426,7 @@ export function GlassOrderModule({ companyName, companyEmail, companyPhone, cont
   );
 }
 
-function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, pdfReady, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onMarkOrdered, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
+function OrderEditor({ order, prices, customers, quotes, payments, workshop, inkSaver, onInkSaver, includeSupplierCost, onIncludeSupplierCost, pdfBusy, pdfReady, approved, onApprove, onSharePdf, onDownloadPdf, onChange, onMarkOrdered, onReturnDraft, onBack, onPaste, onDuplicate, onPrint, onDelete, companyName, showToast }: {
   order: GlassOrder;
   prices: GlassSupplierPrice[];
   customers: CustomerLike[];
@@ -441,6 +445,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
   onDownloadPdf: () => void;
   onChange: (order: GlassOrder) => void;
   onMarkOrdered: () => void;
+  onReturnDraft: () => void;
   onBack: () => void;
   onPaste: () => void;
   onDuplicate: () => void;
@@ -654,6 +659,7 @@ function OrderEditor({ order, prices, customers, quotes, payments, workshop, ink
         <strong className="text-sm">{order.orderStatus==="draft"?"Taslak kaydedildi · borç henüz oluşmadı":"Sipariş verildi · borç muhasebe özetinde"}</strong>
         <p className="text-xs text-slate-400">PDF hazırlamak veya paylaşmak borç oluşturmaz. Siparişi camcıya gerçekten verdiğinizde işaretleyin.</p>
         {order.orderStatus==="draft" && <button type="button" onClick={()=>requireReview(onMarkOrdered)} className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950">Cam siparişi verildi · {formatTl(cost.payable)}</button>}
+        {order.orderStatus!=="draft" && <button type="button" onClick={onReturnDraft} className="text-xs font-bold text-rose-300">Yanlış işaretlendi / sipariş iptal edildi</button>}
       </div>
       <button type="button" onClick={onDelete} className="text-xs font-bold text-rose-300">Siparişi sil</button>
     </div>
