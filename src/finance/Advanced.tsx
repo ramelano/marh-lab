@@ -131,7 +131,9 @@ function BillDialog({ bill, partyId, initialCategory = "Malzeme", parties, jobs,
   const [amount, setAmount] = useState(bill ? formatMoneyEntry(bill.amount) : "");
   const set = (patch: Partial<FinanceBill>) => setF((p) => ({ ...p, ...patch }));
   const a = parseMoneyEntry(amount);
+  const [attempted,setAttempted] = useState(false);
   const save = () => {
+    setAttempted(true);
     if (!f.partyId) return showToast("Cari seçin.");
     if (!f.date) return showToast("Tarih seçin.");
     if (!Number.isFinite(a) || a <= 0) return showToast("Tutar sıfırdan büyük olmalıdır.");
@@ -143,10 +145,10 @@ function BillDialog({ bill, partyId, initialCategory = "Malzeme", parties, jobs,
     <Sheet onClose={onClose} title={initialCategory === "Maaş" ? "Maaş borcu kaydı" : bill ? "Alışı düzenle" : "Alış / borç ekle"} subtitle={initialCategory === "Maaş" ? "Personele ödenecek tutarı kaydedin. Bu işlem kasadan para çıkarmaz; gerçek ödemeyi ayrıca kaydedin." : "Veresiye aldığınız malzeme veya hizmet. Kasadan para çıkmaz; ödediğinizde “Ödeme yap” deyin."}
       footer={<div className="fx-foot-row"><button type="button" className="fx-btn is-ghost" onClick={onClose}>Vazgeç</button><button type="button" className="fx-btn is-primary" onClick={save}>Kaydet</button></div>}>
       <div className="fx-stack">
-        <Field label="Cari"><select className="fx-input" value={f.partyId} onChange={(e) => set({ partyId: e.target.value })}>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <MoneyAmountInput value={amount} onChange={setAmount} />
+        <Field label="Cari"><select className="fx-input" aria-invalid={attempted&&!f.partyId} value={f.partyId} onChange={(e) => set({ partyId: e.target.value })}>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <MoneyAmountInput value={amount} onChange={setAmount} attempted={attempted} />
         <div className="fx-grid2">
-          <Field label="Tarih"><input className="fx-input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} /></Field>
+          <Field label="Tarih"><input className="fx-input" type="date" aria-invalid={attempted&&(!f.date||isLocked(f.date,lockedUntil))} value={f.date} onChange={(e) => set({ date: e.target.value })} /></Field>
           <Field label="Son ödeme tarihi (isteğe bağlı)" hint="Girerseniz Vadeler'de görünür."><input className="fx-input" type="date" value={f.dueDate || ""} onChange={(e) => set({ dueDate: e.target.value })} /></Field>
           <Field label="Belge türü"><select className="fx-input" value={f.documentType || ""} onChange={(e) => set({ documentType: e.target.value })}><option value="">Belge yok</option>{DOCUMENT_TYPES.filter((d) => d.value !== "makbuz").map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
           <Field label="Belge no"><input className="fx-input" value={f.documentNo || ""} maxLength={60} onChange={(e) => set({ documentNo: e.target.value })} placeholder="Örn. ABC2026000123" /></Field>
